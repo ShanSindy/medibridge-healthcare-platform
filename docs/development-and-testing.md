@@ -111,9 +111,20 @@ fixed expected results (order by start time then id, each filter and their combi
 `0` and empty values as real filters, case-sensitive status, timezone-aware values), the
 return contract (a plain list of plain dicts, or a plain dict or `None`, every row read
 before the connection is released), the REST responses and validation, and appointment
-writes through `get_connection()` before
-pooled reads, including a rejected overlapping booking. The overlap rules themselves stay
-in `tests/test_pg_appointments.py`. `tests/test_patient_reads.py` covers the patient
+writes alternating with pooled reads, including a rejected overlapping booking. The
+overlap rules themselves stay in `tests/test_pg_appointments.py`.
+`tests/test_appointment_writes.py` covers the appointment writes with fixed expectations,
+run against the previous `get_connection()` implementation before the change: returned
+dictionaries and persisted rows, omitted versus explicit null reasons (an update without a
+reason clears it), `None` for missing appointments, cancellation and rescheduling (a
+cancelled slot can be rebooked; moving the cancelled appointment back is refused), the
+overlap rule and foreign keys, the REST status codes and bodies, and concurrent writers
+(an overlapping booking and a booking against a provider being removed, each with commit
+and rollback, and a reschedule waiting for a cancellation). It also checks one managed
+read-write transaction per write with the engine's timeouts, rollback of the write when
+its block fails, the wrapped errors with a clean pooled connection afterwards, and a plain
+500 that changes nothing after the lock timeout (row locks and the overlap check).
+`tests/test_patient_reads.py` covers the patient
 reads with fixed expected results, run against the previous implementation before the
 change: the REST list and lookup, the FHIR Patient read and search (prefix and case
 rules, `%`, `_` and backslash matched literally, identifier `system|value` and value-only
@@ -166,9 +177,11 @@ What is real and what is not:
 **Concurrency.** Each scenario uses three connections: A holds an uncommitted write, B runs
 the real service code in a worker thread, and an autocommit observer waits until
 `pg_blocking_pids()` shows A blocking B before A commits or rolls back. The service module's
-`get_connection` is wrapped for observation only (database identity, backend PID, timeouts);
-it returns the real connection. `PGOPTIONS` gives every connection in these tests, B's
-included, a 30 s lock timeout and a 45 s statement timeout; the observer waits at most 15 s,
+`get_connection` (HL7) or `write_transaction` (appointments) is wrapped for observation only
+(database identity, backend PID, timeouts); it hands over the real connection. `PGOPTIONS`
+gives every connection in these tests a 30 s lock timeout and a 45 s statement timeout; the
+appointment worker runs on a small engine whose transaction-local 20 s and 40 s are
+stricter, and disposes it when done. The observer waits at most 15 s,
 and the worker is joined for at most 60 s. If the worker cannot be shown to have finished,
 the run stops instead of continuing into cleanup. Blocking evidence is attached to each test
 with `record_property`; to see it in a JUnit report, add

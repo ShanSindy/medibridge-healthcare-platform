@@ -329,3 +329,28 @@ Status: proposed. Date: 2026-11-27.
   a limit. Bound values no longer appear in SQLAlchemy's error messages
   (`hide_parameters`); PostgreSQL's own error detail still can (see Milestone 7).
 - Appointment, patient, audit, user and HL7 writes stay on `get_connection()`.
+
+## Amendment: appointment writes (Phase 2, Milestone 9)
+
+Status: proposed. Date: 2026-11-28.
+
+- `create_appointment`, `update_appointment` and `cancel_appointment` run their single
+  INSERT or UPDATE with RETURNING as SQLAlchemy Core statements in
+  `db_engine.write_transaction()`, on the `appointments` table object the reads already
+  use. Each result is read in full inside the block and returned as a plain dictionary
+  (or `None` for a missing appointment), with the same keys, order and values as before.
+  Create still leaves `status` and `created_at` to the column defaults; an update still
+  replaces the times, status and reason (an omitted reason becomes NULL); cancel still
+  sets only the status, whatever it was.
+- The appointments router passes integrity errors, wrapped or native, to
+  `raise_for_constraint()`: the patient and provider foreign keys map to their 404s and
+  the overlap exclusion constraint to its 409, on create; the overlap constraint to its
+  409 on update. Anything else is re-raised unchanged, so the responses are unchanged.
+- Consequences: appointment writes now use the engine's pool and its statement and lock
+  timeouts (30 s and 5 s by default). A write blocked longer than the lock timeout, by a
+  row lock or by an uncommitted overlapping booking the exclusion check must wait for, now
+  fails as a plain 500 and changes nothing, where it used to wait with no
+  application-level limit (server or session timeouts could still apply). Likewise a
+  write that runs longer than the statement timeout (SQLSTATE 57014), or that waits
+  longer than the pool timeout for a free connection (10 s by default), is a plain 500.
+- Patient, audit, user and HL7 writes stay on `get_connection()`.

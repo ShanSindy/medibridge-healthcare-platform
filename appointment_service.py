@@ -1,21 +1,23 @@
 """
 Appointment persistence.
 
-Reads (get_all_appointments, get_appointment_by_id) use the shared SQLAlchemy engine
-through db_engine.read_only_connection(): PostgreSQL read-only transactions with the
-engine's statement and lock timeouts. Writes (create, update, cancel) still use
-database.get_connection(), unchanged; the overlap rule is enforced by PostgreSQL
-(migration 005) and the appointments router translates its psycopg errors.
+Everything runs on the shared SQLAlchemy engine with its statement and lock timeouts.
+Reads (get_all_appointments, get_appointment_by_id) use db_engine.read_only_connection():
+PostgreSQL read-only transactions. Writes (create, update, cancel) use
+db_engine.write_transaction(): one read-write transaction per write, committed when it
+succeeds and rolled back when it raises. The overlap rule (migration 005) and the foreign
+keys are enforced by PostgreSQL; their errors propagate as SQLAlchemy errors with the
+psycopg error in `.orig`, and the appointments router translates the known ones.
 """
 
-from sqlalchemy import bindparam, column, select, table
+from sqlalchemy import bindparam, column, insert, select, table, update
 
-from database import get_connection
-from db_engine import read_only_connection
+from db_engine import read_only_connection, write_transaction
 from models import AppointmentCreate, AppointmentUpdate
 
-# The columns the reads select, in the order of the returned dictionaries. Untyped, so
-# values come back exactly as psycopg returns them (timezone-aware datetimes), as before.
+# The columns the reads select and the writes return, in the order of the returned
+# dictionaries. Untyped, so values come back exactly as psycopg returns them
+# (timezone-aware datetimes), as before.
 APPOINTMENTS = table(
     "appointments",
     column("id"),
@@ -30,51 +32,25 @@ APPOINTMENTS = table(
 
 
 def create_appointment(appointment: AppointmentCreate) -> dict:
-    query = """
-        INSERT INTO appointments (
-            patient_id,
-            provider_id,
-            starts_at,
-            ends_at,
-            reason
-        )
-        VALUES (%s, %s, %s, %s, %s)
-        RETURNING
-            id,
-            patient_id,
-            provider_id,
-            starts_at,
-            ends_at,
-            status,
-            reason,
-            created_at
     """
-
-    values = (
-        appointment.patient_id,
-        appointment.provider_id,
-        appointment.starts_at,
-        appointment.ends_at,
-        appointment.reason,
+    Insert a new appointment; PostgreSQL supplies id, status ('scheduled') and created_at.
+    """
+    statement = (
+        insert(APPOINTMENTS)
+        .values(
+            patient_id=appointment.patient_id,
+            provider_id=appointment.provider_id,
+            starts_at=appointment.starts_at,
+            ends_at=appointment.ends_at,
+            reason=appointment.reason,
+        )
+        .returning(*APPOINTMENTS.c)
     )
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query, values)
-            row = cur.fetchone()
+    with write_transaction() as conn:
+        row = conn.execute(statement).mappings().one()
 
-            columns = [
-                "id",
-                "patient_id",
-                "provider_id",
-                "starts_at",
-                "ends_at",
-                "status",
-                "reason",
-                "created_at",
-            ]
-
-            return dict(zip(columns, row, strict=True))
+    return dict(row)
 
 
 def get_all_appointments(
@@ -128,88 +104,41 @@ def update_appointment(
     appointment_id: int,
     appointment: AppointmentUpdate,
 ) -> dict | None:
-    query = """
-        UPDATE appointments
-        SET
-            starts_at = %s,
-            ends_at = %s,
-            status = %s,
-            reason = %s
-        WHERE id = %s
-        RETURNING
-            id,
-            patient_id,
-            provider_id,
-            starts_at,
-            ends_at,
-            status,
-            reason,
-            created_at
     """
-
-    values = (
-        appointment.starts_at,
-        appointment.ends_at,
-        appointment.status,
-        appointment.reason,
-        appointment_id,
+    Replace the times, status and reason (an omitted reason becomes NULL, as before).
+    Returns None if the appointment does not exist.
+    """
+    statement = (
+        update(APPOINTMENTS)
+        .where(APPOINTMENTS.c.id == appointment_id)
+        .values(
+            starts_at=appointment.starts_at,
+            ends_at=appointment.ends_at,
+            status=appointment.status,
+            reason=appointment.reason,
+        )
+        .returning(*APPOINTMENTS.c)
     )
 
-    columns = [
-        "id",
-        "patient_id",
-        "provider_id",
-        "starts_at",
-        "ends_at",
-        "status",
-        "reason",
-        "created_at",
-    ]
+    with write_transaction() as conn:
+        row = conn.execute(statement).mappings().one_or_none()
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query, values)
-            row = cur.fetchone()
-
-            if row is None:
-                return None
-
-            return dict(zip(columns, row, strict=True))
+    return dict(row) if row is not None else None
 
 
 def cancel_appointment(appointment_id: int) -> dict | None:
-    query = """
-        UPDATE appointments
-        SET status = 'cancelled'
-        WHERE id = %s
-        RETURNING
-            id,
-            patient_id,
-            provider_id,
-            starts_at,
-            ends_at,
-            status,
-            reason,
-            created_at
     """
+    Set the status to 'cancelled', whatever it was; nothing else changes.
+    Returns None if the appointment does not exist.
+    """
+    statement = (
+        update(APPOINTMENTS)
+        .where(APPOINTMENTS.c.id == appointment_id)
+        .values(status="cancelled")
+        .returning(*APPOINTMENTS.c)
+    )
 
-    columns = [
-        "id",
-        "patient_id",
-        "provider_id",
-        "starts_at",
-        "ends_at",
-        "status",
-        "reason",
-        "created_at",
-    ]
+    with write_transaction() as conn:
+        row = conn.execute(statement).mappings().one_or_none()
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query, (appointment_id,))
-            row = cur.fetchone()
-
-            if row is None:
-                return None
-
-            return dict(zip(columns, row, strict=True))
+    return dict(row) if row is not None else None

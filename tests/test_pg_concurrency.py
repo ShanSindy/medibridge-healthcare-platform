@@ -4,15 +4,19 @@ Deterministic concurrency tests against real PostgreSQL.
 Each scenario uses three connections to this session's disposable database:
 
 - A: a direct, identity-checked connection that holds an uncommitted write;
-- B: the application's own connection, opened by the real service code
-  (`appointment_service` or `hl7_service`) in a worker thread;
+- B: the application's own connection, used by the real service code in a worker
+  thread: a pooled engine connection inside `write_transaction()` for
+  `appointment_service`, a `get_connection()` connection for `hl7_service`;
 - an autocommit observer that waits until PostgreSQL reports that B is blocked
   by A (`pg_blocking_pids`), before A is committed or rolled back.
 
-Observation only: the service module's `get_connection` is wrapped so that the
-test can verify the connection's database identity and record its backend PID
-and lock settings. The wrapper returns the real connection; SQL, transactions
-and constraints are untouched.
+Observation only: the service module's `get_connection` (HL7) or `write_transaction`
+(appointments) is wrapped so that the test can verify the connection's database
+identity and record its backend PID and lock settings. The wrapper hands over the real
+connection; SQL, transactions and constraints are untouched. The appointment tests use
+their own small engine (lock and statement timeouts of 20 s and 40 s, stricter than the
+PGOPTIONS session values, so those are the transaction-local values B runs with), and B
+disposes it when done so its backend is seen to close.
 
 Bounds. Every connection opened during these tests, including B's, gets
 `lock_timeout` and `statement_timeout` from PGOPTIONS (set only for the test).
@@ -28,15 +32,19 @@ import queue
 import sys
 import threading
 import time
+from contextlib import contextmanager
 
 import psycopg
 import pytest
 from psycopg import errors
+from sqlalchemy import exc as sa_exc
 
 import appointment_service
+import db_engine
 import hl7_service
 from models import AppointmentCreate
 from tests import db_safety
+from tests.pg_helpers import verified_engine
 
 CONNECT_TIMEOUT_SECONDS = 10
 LOCK_TIMEOUT_MS = 30_000
@@ -123,6 +131,48 @@ def observe_worker_connection(monkeypatch, module, disposable_database):
 
     monkeypatch.setattr(module, "get_connection", observed_get_connection)
     return seen
+
+
+def observe_worker_transaction(monkeypatch, disposable_database):
+    """
+    Wraps `appointment_service.write_transaction`; returns a dict filled in when the worker
+    is inside its transaction. Reads run on that transaction (they do not end it).
+    """
+    real_write_transaction = appointment_service.write_transaction
+    seen = {"connected": threading.Event(), "stopped": threading.Event()}
+
+    @contextmanager
+    def observed_write_transaction():
+        if seen["stopped"].is_set():
+            raise RuntimeError("worker containment is active; no new connections")
+        with real_write_transaction() as conn:
+            verify_identity(conn.connection.driver_connection, disposable_database)
+            seen["pid"], seen["backend_start"], seen["role"] = conn.exec_driver_sql(
+                "SELECT pid, backend_start, usename FROM pg_stat_activity "
+                "WHERE pid = pg_backend_pid()"
+            ).one()
+            for name in ("lock_timeout", "statement_timeout", "transaction_isolation"):
+                key = "isolation" if name == "transaction_isolation" else name
+                seen[key] = conn.exec_driver_sql(f"SHOW {name}").scalar_one()
+            seen["connected"].set()
+            yield conn
+
+    monkeypatch.setattr(appointment_service, "write_transaction", observed_write_transaction)
+    return seen
+
+
+@pytest.fixture
+def appointment_engine(disposable_database, bounded_connections, monkeypatch):
+    """B's engine: one connection, 20 s lock and 40 s statement timeouts."""
+    with verified_engine(
+        disposable_database,
+        DB_POOL_SIZE="1",
+        DB_POOL_MAX_OVERFLOW="0",
+        DB_LOCK_TIMEOUT_SECONDS="20",
+        DB_STATEMENT_TIMEOUT_SECONDS="40",
+    ) as engine:
+        monkeypatch.setattr(db_engine, "_engine", engine)
+        yield engine
 
 
 def run_race(connect, seen, hold, operation, finish, disposable_database):
@@ -273,7 +323,9 @@ def wait_until_backend_gone(connect, pid):
         observer.close()
 
 
-def assert_blocking_evidence(evidence, statement_prefix, record_property):
+def assert_blocking_evidence(
+    evidence, statement_prefix, record_property, lock="30s", statement="45s"
+):
     record_property(
         "blocking_evidence",
         {
@@ -292,8 +344,8 @@ def assert_blocking_evidence(evidence, statement_prefix, record_property):
     assert evidence["a_pid"] in evidence["blocked_by"]
     assert evidence["database_matches"]
     assert evidence["b_query"].lstrip().upper().startswith(statement_prefix)
-    assert evidence["b_lock_timeout"] == "30s"
-    assert evidence["b_statement_timeout"] == "45s"
+    assert evidence["b_lock_timeout"] == lock
+    assert evidence["b_statement_timeout"] == statement
     assert evidence["b_closed"]
 
 
@@ -332,16 +384,22 @@ def hold_appointment(patient_id, provider_id):
     return hold
 
 
-def book_overlapping(patient_id, provider_id):
-    return lambda: appointment_service.create_appointment(
-        AppointmentCreate(
-            patient_id=patient_id,
-            provider_id=provider_id,
-            starts_at="2031-04-01T09:30:00-06:00",
-            ends_at="2031-04-01T10:30:00-06:00",
-            reason="attempted by worker B",
-        )
-    )
+def book_overlapping(patient_id, provider_id, engine):
+    def operation():
+        try:
+            return appointment_service.create_appointment(
+                AppointmentCreate(
+                    patient_id=patient_id,
+                    provider_id=provider_id,
+                    starts_at="2031-04-01T09:30:00-06:00",
+                    ends_at="2031-04-01T10:30:00-06:00",
+                    reason="attempted by worker B",
+                )
+            )
+        finally:
+            engine.dispose()  # close B's pooled connection so its backend is seen to end
+
+    return operation
 
 
 def committed_reasons(connect, provider_id):
@@ -353,44 +411,49 @@ def committed_reasons(connect, provider_id):
 
 
 def test_overlapping_booking_waits_for_and_fails_after_a_commits(
-    connect, schedule, monkeypatch, disposable_database, record_property
+    connect, schedule, monkeypatch, disposable_database, record_property, appointment_engine
 ):
     patient_id, provider_id = schedule
-    seen = observe_worker_connection(monkeypatch, appointment_service, disposable_database)
+    seen = observe_worker_transaction(monkeypatch, disposable_database)
 
     (kind, value), evidence = run_race(
         connect,
         seen,
         hold_appointment(patient_id, provider_id),
-        book_overlapping(patient_id, provider_id),
+        book_overlapping(patient_id, provider_id, appointment_engine),
         "commit",
         disposable_database,
     )
 
-    assert_blocking_evidence(evidence, "INSERT INTO APPOINTMENTS", record_property)
+    assert_blocking_evidence(
+        evidence, "INSERT INTO APPOINTMENTS", record_property, lock="20s", statement="40s"
+    )
     assert kind == "error"
-    assert isinstance(value, errors.ExclusionViolation)
-    assert value.sqlstate == "23P01"
-    assert value.diag.constraint_name == "appointments_no_provider_overlap"
+    assert isinstance(value, sa_exc.IntegrityError)  # the engine's wrapper, psycopg's error inside
+    assert isinstance(value.orig, errors.ExclusionViolation)
+    assert value.orig.sqlstate == "23P01"
+    assert value.orig.diag.constraint_name == "appointments_no_provider_overlap"
     assert committed_reasons(connect, provider_id) == ["held by transaction A"]
 
 
 def test_overlapping_booking_waits_for_and_succeeds_after_a_rolls_back(
-    connect, schedule, monkeypatch, disposable_database, record_property
+    connect, schedule, monkeypatch, disposable_database, record_property, appointment_engine
 ):
     patient_id, provider_id = schedule
-    seen = observe_worker_connection(monkeypatch, appointment_service, disposable_database)
+    seen = observe_worker_transaction(monkeypatch, disposable_database)
 
     (kind, value), evidence = run_race(
         connect,
         seen,
         hold_appointment(patient_id, provider_id),
-        book_overlapping(patient_id, provider_id),
+        book_overlapping(patient_id, provider_id, appointment_engine),
         "rollback",
         disposable_database,
     )
 
-    assert_blocking_evidence(evidence, "INSERT INTO APPOINTMENTS", record_property)
+    assert_blocking_evidence(
+        evidence, "INSERT INTO APPOINTMENTS", record_property, lock="20s", statement="40s"
+    )
     assert kind == "ok", value
     assert value["status"] == "scheduled"
     assert committed_reasons(connect, provider_id) == ["attempted by worker B"]
