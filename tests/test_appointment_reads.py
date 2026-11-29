@@ -5,9 +5,10 @@ disposable database.
 The contract tests use fixed expected results built from the synthetic rows below, and
 additionally compare whole records with the pre-Phase 2 SQL run through psycopg (keys,
 key order, value types). They passed against the legacy implementation before the reads
-moved to the shared engine. Appointment writes (create, update, cancel) stay on
-database.get_connection(); the mixed-path tests use both, and the overlap rules stay
-covered by tests/test_pg_appointments.py.
+moved to the shared engine. Appointment writes (create, update, cancel) run in
+db_engine.write_transaction() (tests/test_appointment_writes.py); the mixed-path tests
+alternate them with the reads, and the overlap rules stay covered by
+tests/test_pg_appointments.py.
 """
 
 import threading
@@ -540,10 +541,10 @@ def test_concurrent_reads_on_a_one_connection_pool_take_it_in_turn(seeded, one_c
     assert one_connection_engine.pool.checkedout() == 0
 
 
-# --- legacy writes and pooled reads together -------------------------------------------------
+# --- writes and pooled reads together --------------------------------------------------------
 
 
-def test_a_legacy_create_update_and_cancel_are_visible_to_pooled_reads(seeded):
+def test_a_create_update_and_cancel_are_visible_to_pooled_reads(seeded):
     starts = datetime(2031, 6, 1, 14, 0, tzinfo=UTC)
     created = create_appointment(
         AppointmentCreate(
@@ -578,7 +579,7 @@ def test_a_rejected_overlapping_booking_changes_nothing_the_reads_see(seeded):
     before = get_all_appointments()
     starts, ends, *_ = SYNTHETIC["a1"][2:]
 
-    with pytest.raises(psycopg.errors.ExclusionViolation):
+    with pytest.raises(sa_exc.IntegrityError) as raised:
         create_appointment(
             AppointmentCreate(
                 patient_id=seeded["p2"],
@@ -588,4 +589,5 @@ def test_a_rejected_overlapping_booking_changes_nothing_the_reads_see(seeded):
             )
         )
 
+    assert isinstance(raised.value.orig, psycopg.errors.ExclusionViolation)
     assert get_all_appointments() == before

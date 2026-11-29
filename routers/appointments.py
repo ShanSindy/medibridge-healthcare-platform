@@ -3,7 +3,8 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from psycopg.errors import ExclusionViolation, ForeignKeyViolation
+from psycopg import errors as pg_errors
+from sqlalchemy import exc as sa_exc
 
 from appointment_service import (
     cancel_appointment,
@@ -19,11 +20,25 @@ from models import Appointment, AppointmentCreate, AppointmentUpdate
 router = APIRouter()
 
 # Constraint violations that are client errors, per operation. Anything not
-# listed still propagates, so unexpected database errors are not masked.
+# listed still propagates, so unexpected database errors are not masked. The service
+# writes on the shared engine, so its errors arrive as SQLAlchemy IntegrityError (the
+# psycopg error in `.orig`); the psycopg form itself is accepted too. raise_for_constraint
+# maps only the constraints listed here and re-raises anything else unchanged.
 APPOINTMENT_REFERENCE_CONSTRAINTS = {
     "appointments_patient_id_fkey": (404, "Patient not found"),
     "appointments_provider_id_fkey": (404, "Provider not found"),
 }
+APPOINTMENT_OVERLAP_CONSTRAINTS = {
+    "appointments_no_provider_overlap": (
+        409,
+        "This provider already has a scheduled appointment during the requested time.",
+    ),
+}
+APPOINTMENT_CREATE_CONSTRAINTS = {
+    **APPOINTMENT_REFERENCE_CONSTRAINTS,
+    **APPOINTMENT_OVERLAP_CONSTRAINTS,
+}
+INTEGRITY_ERRORS = (pg_errors.IntegrityError, sa_exc.IntegrityError)
 
 
 @router.post(
@@ -51,18 +66,8 @@ APPOINTMENT_REFERENCE_CONSTRAINTS = {
 def create_appointment_endpoint(appointment: AppointmentCreate):
     try:
         return create_appointment(appointment)
-
-    except ForeignKeyViolation as exc:
-        raise_for_constraint(exc, APPOINTMENT_REFERENCE_CONSTRAINTS)
-
-    except ExclusionViolation as exc:
-        if exc.diag.constraint_name != "appointments_no_provider_overlap":
-            raise
-
-        raise HTTPException(
-            status_code=409,
-            detail=("This provider already has a scheduled appointment during the requested time."),
-        ) from exc
+    except INTEGRITY_ERRORS as exc:
+        raise_for_constraint(exc, APPOINTMENT_CREATE_CONSTRAINTS)
 
 
 @router.get(
@@ -132,14 +137,8 @@ def update_appointment_endpoint(
             appointment,
         )
 
-    except ExclusionViolation as exc:
-        if exc.diag.constraint_name != "appointments_no_provider_overlap":
-            raise
-
-        raise HTTPException(
-            status_code=409,
-            detail=("This provider already has a scheduled appointment during the requested time."),
-        ) from exc
+    except INTEGRITY_ERRORS as exc:
+        raise_for_constraint(exc, APPOINTMENT_OVERLAP_CONSTRAINTS)
 
     if updated_appointment is None:
         raise HTTPException(
