@@ -39,7 +39,7 @@ Tests enforce these rules (see
 | [token_service.py](../token_service.py) | Issues and verifies HS256 access tokens; reads `JWT_SECRET_KEY` at import |
 | [security.py](../security.py) | Argon2id hashing and verification |
 | [auth_service.py](../auth_service.py) | Username and password check, including a dummy hash check for unknown users |
-| [user_service.py](../user_service.py) | Create and look up users |
+| [user_service.py](../user_service.py) | Create and look up users (shared engine; the provisioning CLI's insert runs on its own connection) |
 | [provider_service.py](../provider_service.py), [appointment_service.py](../appointment_service.py) | SQL for providers and appointments |
 | [patient_service.py](../patient_service.py) | Patient reads: list, lookup, and the FHIR search with its page and total |
 | [audit.py](../audit.py), [audit_service.py](../audit_service.py) | Write audit events (optionally inside the caller's transaction); read them |
@@ -86,6 +86,20 @@ Tests enforce these rules (see
     before. An appointment write blocked beyond the lock timeout, running beyond the
     statement timeout, or waiting beyond the pool timeout for a connection is a plain
     500 that changes nothing.
+  - User lookups (`user_service.get_user_by_username` for sign-in and `get_user_by_id`
+    for every authenticated request) use `db_engine.read_only_connection()`, and
+    `create_user` without a connection uses `db_engine.write_transaction()`. Their
+    database errors are raised as the native psycopg errors alone, as before (the
+    SQLAlchemy wrapper is discarded). Password hashing and verification run outside any
+    database transaction. A pool timeout, a lock timeout or a statement timeout during
+    sign-in or token validation is a plain 500, never an invalid-credentials 401.
+  - The provisioning CLI (`provision_user.py`) is an intentional dedicated-connection
+    exception, not an unfinished migration: it connects to an explicitly given target
+    (never the process environment), verifies the connected database, role and port on
+    that same connection, sets its own connect, lock and statement timeouts, inserts
+    through `create_user(conn=...)` and classifies the commit outcome (rejected versus
+    unknown, never retried). That path uses only native psycopg operations on the CLI's
+    connection; it does not use `get_connection()` or the shared engine.
   - Patient writes (REST create, update, delete, each with its audit event on the same
     connection) and HL7 registration and update, including the MRN lookup that runs
     inside the HL7 registration transaction, still use `get_connection()`. When they
@@ -98,7 +112,7 @@ Tests enforce these rules (see
     for a lock; there is no deadline for a whole request or transaction of several
     statements, and they do not bound the wait for a free connection (pool timeout),
     the connect timeout, or a network stall. `get_connection()` connections, and so
-    every write except the provider and appointment writes, do not inherit this
+    the patient, audit and HL7 writes, do not inherit this
     application-configured, transaction-local policy; existing PostgreSQL
     server or session timeout settings may still apply to them.
   - Provider search runs its page and its total in one READ COMMITTED transaction, as
