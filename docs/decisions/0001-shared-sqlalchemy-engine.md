@@ -354,3 +354,33 @@ Status: proposed. Date: 2026-11-28.
   write that runs longer than the statement timeout (SQLSTATE 57014), or that waits
   longer than the pool timeout for a free connection (10 s by default), is a plain 500.
 - Patient, audit, user and HL7 writes stay on `get_connection()`.
+
+## Amendment: user data access (Phase 2, Milestone 10)
+
+Status: proposed. Date: 2026-11-29.
+
+- `get_user_by_username` and `get_user_by_id` run as SQLAlchemy Core SELECTs in
+  `db_engine.read_only_connection()`; `create_user` without a connection runs its INSERT
+  with RETURNING in `db_engine.write_transaction()`. Keys, order and values of the returned
+  dictionaries are unchanged, and lookup by id still never returns the password hash.
+- Exception contract kept: database errors from these functions are raised as the native
+  psycopg errors (UniqueViolation, CheckViolation, LockNotAvailable and so on, with their
+  diagnostics) alone; SQLAlchemy's wrapper is discarded, so no second copy of the message
+  appears in tracebacks. Existing callers and tests that inspect them are unaffected;
+  SQLAlchemy's own non-driver errors (for example the pool timeout) are new and propagate
+  as they are.
+- Limitation, unchanged from before: PostgreSQL's DETAIL for a CHECK or NOT NULL violation
+  of `users` contains the failing row, including the Argon2id hash (never the password).
+  `hide_parameters` cannot remove it. No API creates users, and the provisioning CLI
+  reports only the SQLSTATE; such errors must not be logged or shown verbatim.
+- Password hashing (Argon2id) and verification stay outside database transactions.
+- The provisioning CLI keeps its dedicated, explicitly targeted and verified psycopg
+  connection and its commit-outcome classification; `create_user(conn=...)` runs a plain
+  psycopg INSERT in the caller's transaction and never touches the shared engine. It does
+  not depend on `database.get_connection()`.
+- Consequences: sign-in and token validation now use the engine's pool (waiting at most
+  the pool timeout) and its statement and lock timeouts. A database failure there is a
+  plain 500, not an invalid-credentials response; previously these calls could wait
+  without an application-level limit.
+- Patient, audit and HL7 writes stay on `get_connection()`. This supersedes the earlier
+  amendments' statements that user writes stay on `get_connection()`.

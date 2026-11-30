@@ -124,6 +124,17 @@ and rollback, and a reschedule waiting for a cancellation). It also checks one m
 read-write transaction per write with the engine's timeouts, rollback of the write when
 its block fails, the wrapped errors with a clean pooled connection afterwards, and a plain
 500 that changes nothing after the lock timeout (row locks and the overlap check).
+`tests/test_user_data_access.py` covers the user data access with fixed expectations, run
+against the previous `get_connection()` implementation before the change: both
+`create_user` modes (returned keys and values, Argon2id hashes stored, native psycopg
+errors for duplicates and invalid roles with nothing persisted, and the supplied
+connection's transaction left to the caller without touching the shared engine), exact
+username lookup, lookups by id without the hash, authentication outcomes, the REST
+sign-in and current-user responses, and two concurrent creations of the same username
+(commit and rollback). It also checks the managed read-only and read-write transactions,
+hashing and verification outside any transaction, rollback and pool recovery, the native
+error raised alone (no wrapper in its chain), the lock timeout, and that a lock
+timeout or an exhausted pool during sign-in or token validation is a 500, not a 401.
 `tests/test_patient_reads.py` covers the patient
 reads with fixed expected results, run against the previous implementation before the
 change: the REST list and lookup, the FHIR Patient read and search (prefix and case
