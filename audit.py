@@ -1,6 +1,20 @@
 import json
 
+from sqlalchemy import column, insert, table
+from sqlalchemy.engine import Connection as EngineConnection
+
 from database import get_connection
+
+# The columns the audit insert writes; untyped, so values go to psycopg as before.
+AUDIT_LOGS = table(
+    "audit_logs",
+    column("user_id"),
+    column("action"),
+    column("resource_type"),
+    column("resource_id"),
+    column("outcome"),
+    column("details"),
+)
 
 
 def log_audit_event(
@@ -16,7 +30,11 @@ def log_audit_event(
     Record an audit event in PostgreSQL.
 
     When connection is provided, use the caller's
-    transaction without committing it.
+    transaction without committing it: either a SQLAlchemy
+    Connection inside db_engine.write_transaction() (the
+    event then commits or rolls back with the caller's write)
+    or a psycopg connection. Without a connection, the event
+    is written and committed on its own connection.
 
     Never include passwords, tokens, or sensitive
     patient information in audit details.
@@ -49,7 +67,18 @@ def log_audit_event(
                 ),
             )
 
-    if connection is not None:
+    if isinstance(connection, EngineConnection):
+        connection.execute(
+            insert(AUDIT_LOGS).values(
+                user_id=user_id,
+                action=action,
+                resource_type=resource_type,
+                resource_id=resource_id,
+                outcome=outcome,
+                details=json.dumps(details) if details is not None else None,
+            )
+        )
+    elif connection is not None:
         insert_event(connection)
     else:
         with get_connection() as conn:

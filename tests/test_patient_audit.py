@@ -8,6 +8,27 @@ from routers import patients as patients_router
 client = TestClient(main.app)
 
 
+class _FakeResult:
+    """The SQLAlchemy result methods the patients router uses, over one fake row."""
+
+    COLUMNS = ("id", "first_name", "last_name", "date_of_birth", "gender")
+
+    def __init__(self, row):
+        self.row = row
+
+    def mappings(self):
+        return self
+
+    def one(self):
+        return dict(zip(self.COLUMNS, self.row, strict=False))
+
+    def one_or_none(self):
+        return None if self.row is None else self.one()
+
+    def scalar_one_or_none(self):
+        return None if self.row is None else self.row[0]
+
+
 def test_patient_creation_records_audit_event(monkeypatch):
     original_overrides = main.app.dependency_overrides.copy()
 
@@ -48,6 +69,9 @@ def test_patient_creation_records_audit_event(monkeypatch):
         def cursor(self):
             return FakeCursor()
 
+        def execute(self, statement, *args, **kwargs):
+            return _FakeResult(FakeCursor().fetchone())
+
     fake_connection = FakeConnection()
     captured_audit = {}
 
@@ -56,7 +80,7 @@ def test_patient_creation_records_audit_event(monkeypatch):
 
     monkeypatch.setattr(
         patients_router,
-        "get_connection",
+        "write_transaction",
         lambda: fake_connection,
     )
 
@@ -143,6 +167,9 @@ def test_patient_creation_rolls_back_when_audit_fails(monkeypatch):
         def cursor(self):
             return FakeCursor()
 
+        def execute(self, statement, *args, **kwargs):
+            return _FakeResult(FakeCursor().fetchone())
+
     fake_connection = FakeConnection()
 
     def failing_audit_logger(**kwargs):
@@ -150,7 +177,7 @@ def test_patient_creation_rolls_back_when_audit_fails(monkeypatch):
 
     monkeypatch.setattr(
         patients_router,
-        "get_connection",
+        "write_transaction",
         lambda: fake_connection,
     )
 
@@ -223,6 +250,9 @@ def test_patient_update_records_audit_event(monkeypatch):
         def cursor(self):
             return FakeCursor()
 
+        def execute(self, statement, *args, **kwargs):
+            return _FakeResult(FakeCursor().fetchone())
+
     fake_connection = FakeConnection()
     captured_audit = {}
 
@@ -231,7 +261,7 @@ def test_patient_update_records_audit_event(monkeypatch):
 
     monkeypatch.setattr(
         patients_router,
-        "get_connection",
+        "write_transaction",
         lambda: fake_connection,
     )
 
@@ -317,6 +347,9 @@ def test_patient_update_rolls_back_when_audit_fails(monkeypatch):
         def cursor(self):
             return FakeCursor()
 
+        def execute(self, statement, *args, **kwargs):
+            return _FakeResult(FakeCursor().fetchone())
+
     fake_connection = FakeConnection()
 
     def failing_audit_logger(**kwargs):
@@ -324,7 +357,7 @@ def test_patient_update_rolls_back_when_audit_fails(monkeypatch):
 
     monkeypatch.setattr(
         patients_router,
-        "get_connection",
+        "write_transaction",
         lambda: fake_connection,
     )
 
@@ -391,6 +424,9 @@ def test_patient_deletion_records_audit_event(monkeypatch):
         def cursor(self):
             return FakeCursor()
 
+        def execute(self, statement, *args, **kwargs):
+            return _FakeResult(FakeCursor().fetchone())
+
     fake_connection = FakeConnection()
     captured_audit = {}
 
@@ -399,7 +435,7 @@ def test_patient_deletion_records_audit_event(monkeypatch):
 
     monkeypatch.setattr(
         patients_router,
-        "get_connection",
+        "write_transaction",
         lambda: fake_connection,
     )
 
@@ -470,6 +506,9 @@ def test_patient_deletion_rolls_back_when_audit_fails(monkeypatch):
         def cursor(self):
             return FakeCursor()
 
+        def execute(self, statement, *args, **kwargs):
+            return _FakeResult(FakeCursor().fetchone())
+
     fake_connection = FakeConnection()
 
     def failing_audit_logger(**kwargs):
@@ -477,7 +516,7 @@ def test_patient_deletion_rolls_back_when_audit_fails(monkeypatch):
 
     monkeypatch.setattr(
         patients_router,
-        "get_connection",
+        "write_transaction",
         lambda: fake_connection,
     )
 

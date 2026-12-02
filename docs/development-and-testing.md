@@ -124,6 +124,14 @@ and rollback, and a reschedule waiting for a cancellation). It also checks one m
 read-write transaction per write with the engine's timeouts, rollback of the write when
 its block fails, the wrapped errors with a clean pooled connection afterwards, and a plain
 500 that changes nothing after the lock timeout (row locks and the overlap check).
+`tests/test_patient_writes.py` covers the REST patient writes with fixed expectations, run
+against the previous `get_connection()` implementation before the change: responses,
+persisted rows and the identifier cascade, exactly one success audit event per successful
+write (actor, action, resource, outcome, details), none for a missing patient or a patient
+with appointments, a real audit-insert failure (an actor id that is not a user) rolling the
+patient change back, and a delete waiting for an uncommitted booking (commit and
+rollback). It also checks the write and its audit event in one managed transaction on one
+connection, and the lock timeout with pool recovery.
 `tests/test_user_data_access.py` covers the user data access with fixed expectations, run
 against the previous `get_connection()` implementation before the change: both
 `create_user` modes (returned keys and values, Argon2id hashes stored, native psycopg
