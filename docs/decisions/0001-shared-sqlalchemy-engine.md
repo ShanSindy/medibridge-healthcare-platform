@@ -403,3 +403,34 @@ Status: proposed. Date: 2026-12-01.
   a write blocked beyond them is a plain 500 that changes nothing and records no event.
   A failed commit is reported as a 500 without claiming whether it was applied.
 - HL7 writes and standalone audit events stay on `get_connection()`.
+
+## Amendment: HL7 transactions (Phase 2, Milestone 12)
+
+Status: proposed. Date: 2026-12-02.
+
+- HL7 registration (ADT^A04) and update (ADT^A08) run in `db_engine.write_transaction()`
+  as SQLAlchemy Core statements: the message tracking insert (ON CONFLICT DO NOTHING on
+  the sender and control ID), the MRN lookup, and the patient and identifier inserts or
+  the patient update share one connection and one transaction, as they shared one
+  `get_connection()` transaction before. The tracking row and the patient change commit
+  together or not at all.
+- What commits is unchanged: a duplicate message and an already-registered MRN commit
+  (so a replay is a duplicate); an A08 for an unknown MRN raises ValueError (400 or ACK
+  AR) and rolls the tracking row back. No tracking or failure row is written outside the
+  transaction, before or after.
+- The concurrent-registration recovery is kept: the patient and identifier inserts run in
+  a savepoint (`conn.begin_nested()`), and only a unique violation of
+  `unique_patient_identifier` (read from SQLAlchemy's wrapped error with `db_errors`) is
+  recovered by re-reading the MRN under READ COMMITTED. Every other error propagates and
+  rolls back the whole transaction.
+- The processed-message lookup (`hl7_tracking.get_processed_hl7_message`, no production
+  caller) reads through `db_engine.read_only_connection()`.
+- Consequences: HL7 processing uses the engine's pool and its statement and lock timeouts.
+  A message blocked beyond them (for example by another transaction registering the same
+  MRN or sending the same control ID for longer than the lock timeout) is a 500 or ACK AE
+  that changes nothing; previously it waited without an application-level limit. A
+  failed commit is reported the same way, without claiming whether it was applied; the
+  sender can resend the message, which is then processed or reported as a duplicate.
+  Database errors now reach the router as SQLAlchemy wrappers (parameters hidden); the
+  responses are unchanged.
+- Standalone audit events and `migrate.py` stay on `get_connection()`.

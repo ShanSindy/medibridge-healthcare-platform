@@ -9,8 +9,9 @@ stay in the routers and fhir.py.
 
 The REST patient writes (create, update, delete, each with its audit event) run in
 db_engine.write_transaction() in routers/patients.py, on the PATIENTS table defined here.
-HL7 registration and update still use database.get_connection() in their own
-transactions, unchanged. The identifier reads used by the FHIR routes stay in database.py.
+HL7 registration and update run in their own db_engine.write_transaction() blocks in
+hl7_service.py, on the same PATIENTS table. The identifier reads used by the FHIR routes
+stay in database.py.
 """
 
 from sqlalchemy import bindparam, column, func, literal_column, select, table

@@ -1,4 +1,24 @@
-from database import get_connection
+"""
+HL7 message tracking: one row per (sending application, sending facility, message control
+ID), recorded in the same transaction as the patient change it belongs to.
+"""
+
+from sqlalchemy import bindparam, column, select, table
+from sqlalchemy.dialects.postgresql import insert
+
+from db_engine import read_only_connection
+
+# Untyped, so values go to and come back from psycopg as before.
+HL7_MESSAGES = table(
+    "hl7_messages",
+    column("id"),
+    column("sending_application"),
+    column("sending_facility"),
+    column("message_control_id"),
+    column("message_type"),
+    column("status"),
+)
+_SOURCE_AND_CONTROL_ID = ("sending_application", "sending_facility", "message_control_id")
 
 
 def get_processed_hl7_message(metadata: dict) -> dict | None:
@@ -6,25 +26,14 @@ def get_processed_hl7_message(metadata: dict) -> dict | None:
     Look up a previously processed HL7 message using
     its sending application, facility, and control ID.
     """
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, message_type, status
-                FROM hl7_messages
-                WHERE sending_application = %s
-                  AND sending_facility = %s
-                  AND message_control_id = %s
-                  AND status = 'processed'
-                """,
-                (
-                    metadata["sending_application"],
-                    metadata["sending_facility"],
-                    metadata["message_control_id"],
-                ),
-            )
+    messages = HL7_MESSAGES.c
+    query = select(messages.id, messages.message_type, messages.status).where(
+        *(messages[name] == bindparam(name) for name in _SOURCE_AND_CONTROL_ID),
+        messages.status == "processed",
+    )
 
-            row = cur.fetchone()
+    with read_only_connection() as conn:
+        row = conn.execute(query, {name: metadata[name] for name in _SOURCE_AND_CONTROL_ID}).first()
 
     if row is None:
         return None
@@ -36,39 +45,27 @@ def get_processed_hl7_message(metadata: dict) -> dict | None:
     }
 
 
-def record_hl7_message(cur, metadata: dict) -> bool:
+def record_hl7_message(conn, metadata: dict) -> bool:
     """
-    Record an HL7 message using an existing database cursor.
+    Record an HL7 message on the caller's connection, inside its transaction
+    (db_engine.write_transaction()).
 
     Returns True if a new message was inserted.
-    Returns False if the sender/control ID already exists.
+    Returns False if the sender/control ID already exists. If another transaction has
+    inserted it but not yet committed, this waits for that transaction to end.
 
     The caller controls the transaction.
     """
-    cur.execute(
-        """
-        INSERT INTO hl7_messages (
-            sending_application,
-            sending_facility,
-            message_control_id,
-            message_type,
-            status
+    statement = (
+        insert(HL7_MESSAGES)
+        .values(
+            {
+                **{name: metadata[name] for name in (*_SOURCE_AND_CONTROL_ID, "message_type")},
+                "status": "processed",
+            }
         )
-        VALUES (%s, %s, %s, %s, 'processed')
-        ON CONFLICT (
-            sending_application,
-            sending_facility,
-            message_control_id
-        )
-        DO NOTHING
-        RETURNING id
-        """,
-        (
-            metadata["sending_application"],
-            metadata["sending_facility"],
-            metadata["message_control_id"],
-            metadata["message_type"],
-        ),
+        .on_conflict_do_nothing(index_elements=list(_SOURCE_AND_CONTROL_ID))
+        .returning(HL7_MESSAGES.c.id)
     )
 
-    return cur.fetchone() is not None
+    return conn.execute(statement).first() is not None

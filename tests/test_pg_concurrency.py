@@ -5,18 +5,17 @@ Each scenario uses three connections to this session's disposable database:
 
 - A: a direct, identity-checked connection that holds an uncommitted write;
 - B: the application's own connection, used by the real service code in a worker
-  thread: a pooled engine connection inside `write_transaction()` for
-  `appointment_service`, a `get_connection()` connection for `hl7_service`;
+  thread: a pooled engine connection inside `write_transaction()` (`appointment_service`
+  and `hl7_service`);
 - an autocommit observer that waits until PostgreSQL reports that B is blocked
   by A (`pg_blocking_pids`), before A is committed or rolled back.
 
-Observation only: the service module's `get_connection` (HL7) or `write_transaction`
-(appointments) is wrapped so that the test can verify the connection's database
-identity and record its backend PID and lock settings. The wrapper hands over the real
-connection; SQL, transactions and constraints are untouched. The appointment tests use
-their own small engine (lock and statement timeouts of 20 s and 40 s, stricter than the
-PGOPTIONS session values, so those are the transaction-local values B runs with), and B
-disposes it when done so its backend is seen to close.
+Observation only: the service module's `write_transaction` is wrapped so that the test
+can verify the connection's database identity and record its backend PID and lock
+settings. The wrapper hands over the real connection; SQL, transactions and constraints
+are untouched. B uses its own small engine (lock and statement timeouts of 20 s and
+40 s, stricter than the PGOPTIONS session values, so those are the transaction-local
+values B runs with), and B disposes it when done so its backend is seen to close.
 
 Bounds. Every connection opened during these tests, including B's, gets
 `lock_timeout` and `statement_timeout` from PGOPTIONS (set only for the test).
@@ -104,41 +103,12 @@ def verify_identity(conn, disposable_database):
     )
 
 
-def observe_worker_connection(monkeypatch, module, disposable_database):
-    """Wraps `module.get_connection`; returns a dict filled in when the worker connects."""
-    real_get_connection = module.get_connection
-    seen = {"connected": threading.Event(), "stopped": threading.Event()}
-
-    def observed_get_connection():
-        if seen["stopped"].is_set():
-            raise RuntimeError("worker containment is active; no new connections")
-        conn = real_get_connection()
-        try:
-            verify_identity(conn, disposable_database)
-            seen["pid"], seen["backend_start"], seen["role"] = conn.execute(
-                "SELECT pid, backend_start, usename FROM pg_stat_activity "
-                "WHERE pid = pg_backend_pid()"
-            ).fetchone()
-            seen["lock_timeout"] = conn.execute("SHOW lock_timeout").fetchone()[0]
-            seen["statement_timeout"] = conn.execute("SHOW statement_timeout").fetchone()[0]
-            seen["isolation"] = conn.execute("SHOW transaction_isolation").fetchone()[0]
-            conn.rollback()  # leave the real service code a fresh transaction
-        except BaseException:
-            conn.close()
-            raise
-        seen["connected"].set()
-        return conn
-
-    monkeypatch.setattr(module, "get_connection", observed_get_connection)
-    return seen
-
-
-def observe_worker_transaction(monkeypatch, disposable_database):
+def observe_worker_transaction(monkeypatch, disposable_database, module=appointment_service):
     """
-    Wraps `appointment_service.write_transaction`; returns a dict filled in when the worker
-    is inside its transaction. Reads run on that transaction (they do not end it).
+    Wraps `module.write_transaction`; returns a dict filled in when the worker is inside
+    its transaction. Reads run on that transaction (they do not end it).
     """
-    real_write_transaction = appointment_service.write_transaction
+    real_write_transaction = module.write_transaction
     seen = {"connected": threading.Event(), "stopped": threading.Event()}
 
     @contextmanager
@@ -157,12 +127,12 @@ def observe_worker_transaction(monkeypatch, disposable_database):
             seen["connected"].set()
             yield conn
 
-    monkeypatch.setattr(appointment_service, "write_transaction", observed_write_transaction)
+    monkeypatch.setattr(module, "write_transaction", observed_write_transaction)
     return seen
 
 
 @pytest.fixture
-def appointment_engine(disposable_database, bounded_connections, monkeypatch):
+def worker_engine(disposable_database, bounded_connections, monkeypatch):
     """B's engine: one connection, 20 s lock and 40 s statement timeouts."""
     with verified_engine(
         disposable_database,
@@ -324,7 +294,7 @@ def wait_until_backend_gone(connect, pid):
 
 
 def assert_blocking_evidence(
-    evidence, statement_prefix, record_property, lock="30s", statement="45s"
+    evidence, statement_prefix, record_property, lock="20s", statement="40s"
 ):
     record_property(
         "blocking_evidence",
@@ -411,7 +381,7 @@ def committed_reasons(connect, provider_id):
 
 
 def test_overlapping_booking_waits_for_and_fails_after_a_commits(
-    connect, schedule, monkeypatch, disposable_database, record_property, appointment_engine
+    connect, schedule, monkeypatch, disposable_database, record_property, worker_engine
 ):
     patient_id, provider_id = schedule
     seen = observe_worker_transaction(monkeypatch, disposable_database)
@@ -420,7 +390,7 @@ def test_overlapping_booking_waits_for_and_fails_after_a_commits(
         connect,
         seen,
         hold_appointment(patient_id, provider_id),
-        book_overlapping(patient_id, provider_id, appointment_engine),
+        book_overlapping(patient_id, provider_id, worker_engine),
         "commit",
         disposable_database,
     )
@@ -437,7 +407,7 @@ def test_overlapping_booking_waits_for_and_fails_after_a_commits(
 
 
 def test_overlapping_booking_waits_for_and_succeeds_after_a_rolls_back(
-    connect, schedule, monkeypatch, disposable_database, record_property, appointment_engine
+    connect, schedule, monkeypatch, disposable_database, record_property, worker_engine
 ):
     patient_id, provider_id = schedule
     seen = observe_worker_transaction(monkeypatch, disposable_database)
@@ -446,7 +416,7 @@ def test_overlapping_booking_waits_for_and_succeeds_after_a_rolls_back(
         connect,
         seen,
         hold_appointment(patient_id, provider_id),
-        book_overlapping(patient_id, provider_id, appointment_engine),
+        book_overlapping(patient_id, provider_id, worker_engine),
         "rollback",
         disposable_database,
     )
@@ -461,6 +431,24 @@ def test_overlapping_booking_waits_for_and_succeeds_after_a_rolls_back(
 
 # --- HL7 duplicate control ID ------------------------------------------------------------
 
+
+def observe_hl7_worker(monkeypatch, disposable_database, engine):
+    """observe_worker_transaction for hl7_service; B's engine is disposed after each block."""
+    seen = observe_worker_transaction(monkeypatch, disposable_database, hl7_service)
+    observed = hl7_service.write_transaction
+
+    @contextmanager
+    def observed_then_disposed():
+        try:
+            with observed() as conn:
+                yield conn
+        finally:
+            engine.dispose()  # close B's pooled connection so its backend is seen to end
+
+    monkeypatch.setattr(hl7_service, "write_transaction", observed_then_disposed)
+    return seen
+
+
 MRN_SYSTEM = "https://medibridge.example.org/mrn"
 MESSAGE = (
     "MSH|^~\\&|SYN_CONC|SYN_FAC|MEDIBRIDGE|MEDIBRIDGE|20311106120000||ADT^A04|SYN-CONC-0001|P|2.5\r"
@@ -470,13 +458,13 @@ MESSAGE = (
 
 
 def test_duplicate_hl7_control_id_waits_and_is_reported_as_duplicate(
-    connect, monkeypatch, disposable_database, record_property
+    connect, monkeypatch, disposable_database, record_property, worker_engine
 ):
     """
     A uses direct SQL to hold the same writes the first message would make (tracking row,
     patient, MRN identifier) without committing. B is the real `register_patient_from_hl7`.
     """
-    seen = observe_worker_connection(monkeypatch, hl7_service, disposable_database)
+    seen = observe_hl7_worker(monkeypatch, disposable_database, worker_engine)
 
     def hold(cursor):
         cursor.execute(
@@ -519,6 +507,32 @@ def test_duplicate_hl7_control_id_waits_and_is_reported_as_duplicate(
         ("SYN-CONC-123",),
     ).fetchone()
     assert counts == (1, 1, 1)
+
+
+def test_duplicate_hl7_control_id_waits_and_is_processed_after_a_rolls_back(
+    connect, monkeypatch, disposable_database, record_property, worker_engine
+):
+    """A holds the first message's writes and rolls back: B then processes the message."""
+    seen = observe_hl7_worker(monkeypatch, disposable_database, worker_engine)
+    held = {}
+
+    (kind, value), evidence = run_race(
+        connect,
+        seen,
+        hold_first_registration(held, "SYN-CONC-0001", "SYN-CONC-123"),
+        lambda: hl7_service.register_patient_from_hl7(MESSAGE),
+        "rollback",
+        disposable_database,
+    )
+
+    assert_blocking_evidence(evidence, "INSERT INTO HL7_MESSAGES", record_property)
+    assert kind == "ok", value
+    assert value["status"] == "created"
+    conn = connect(autocommit=True)
+    assert conn.execute(
+        "SELECT p.id, pi.value, m.message_control_id FROM patients p "
+        "JOIN patient_identifiers pi ON pi.patient_id = p.id CROSS JOIN hl7_messages m"
+    ).fetchall() == [(value["patient_id"], "SYN-CONC-123", "SYN-CONC-0001")]
 
 
 # --- HL7 same MRN, different control IDs ----------------------------------------------
@@ -575,7 +589,7 @@ def assert_one_patient_and_both_messages(connect, mrn, control_ids):
 
 
 def test_concurrent_registrations_of_the_same_mrn_converge_on_one_patient(
-    connect, monkeypatch, disposable_database, record_property
+    connect, monkeypatch, disposable_database, record_property, worker_engine
 ):
     """
     A (direct SQL) holds the writes of a first ADT^A04 for MRN SYN-CONC-777 under control
@@ -583,7 +597,7 @@ def test_concurrent_registrations_of_the_same_mrn_converge_on_one_patient(
     different control ID, so its tracking insert succeeds and it blocks on the identifier.
     After A commits, B must report the existing patient instead of failing.
     """
-    seen = observe_worker_connection(monkeypatch, hl7_service, disposable_database)
+    seen = observe_hl7_worker(monkeypatch, disposable_database, worker_engine)
     held = {}
 
     (kind, value), evidence = run_race(
@@ -614,6 +628,73 @@ def test_concurrent_registrations_of_the_same_mrn_converge_on_one_patient(
     assert conn.execute("SELECT count(*) FROM hl7_messages").fetchone()[0] == 2
 
 
+def test_a_registration_blocked_by_a_rolled_back_registration_creates_the_patient(
+    connect, monkeypatch, disposable_database, record_property, worker_engine
+):
+    """A holds a first registration of the MRN and rolls back: B creates the patient."""
+    seen = observe_hl7_worker(monkeypatch, disposable_database, worker_engine)
+    held = {}
+
+    (kind, value), evidence = run_race(
+        connect,
+        seen,
+        hold_first_registration(held, "SYN-CONC-A", "SYN-CONC-888"),
+        lambda: hl7_service.register_patient_from_hl7(registration("SYN-CONC-B", "SYN-CONC-888")),
+        "rollback",
+        disposable_database,
+    )
+
+    assert_blocking_evidence(evidence, "INSERT INTO PATIENT_IDENTIFIERS", record_property)
+    assert kind == "ok", value
+    assert value["status"] == "created"
+    assert value["patient_id"] != held["patient_id"]
+    conn = connect(autocommit=True)
+    assert conn.execute(
+        "SELECT p.id, pi.value FROM patients p JOIN patient_identifiers pi ON pi.patient_id = p.id"
+    ).fetchall() == [(value["patient_id"], "SYN-CONC-888")]
+    tracked = conn.execute("SELECT message_control_id FROM hl7_messages").fetchall()
+    assert [row[0] for row in tracked] == ["SYN-CONC-B"]
+
+
+def test_an_a08_waits_for_a_concurrent_update_of_the_same_patient(
+    connect, monkeypatch, disposable_database, record_property, worker_engine
+):
+    """A updates the patient without committing; B's A08 waits, then applies after A."""
+    setup = connect(autocommit=True)
+    patient_id = setup.execute(
+        "INSERT INTO patients (first_name, last_name, date_of_birth, gender) "
+        "VALUES ('Morgan', 'Concurrent', '1988-04-12', 'female') RETURNING id"
+    ).fetchone()[0]
+    setup.execute(
+        "INSERT INTO patient_identifiers (patient_id, system, value) VALUES (%s, %s, %s)",
+        (patient_id, MRN_SYSTEM, "SYN-CONC-999"),
+    )
+    seen = observe_hl7_worker(monkeypatch, disposable_database, worker_engine)
+
+    def hold(cursor):
+        cursor.execute("UPDATE patients SET last_name = 'HeldByA' WHERE id = %s", (patient_id,))
+
+    update = registration("SYN-CONC-U", "SYN-CONC-999").replace("ADT^A04", "ADT^A08")
+    (kind, value), evidence = run_race(
+        connect,
+        seen,
+        hold,
+        lambda: hl7_service.update_patient_from_hl7(update.replace("EVN|A04", "EVN|A08")),
+        "commit",
+        disposable_database,
+    )
+
+    assert_blocking_evidence(evidence, "UPDATE PATIENTS", record_property)
+    assert kind == "ok", value
+    assert value == {"status": "updated", "patient_id": patient_id, "mrn": "SYN-CONC-999"}
+    conn = connect(autocommit=True)
+    assert conn.execute(
+        "SELECT last_name, gender FROM patients WHERE id = %s", (patient_id,)
+    ).fetchone() == ("Concurrent", "female")  # B's values, applied after A committed
+    tracked = conn.execute("SELECT message_control_id FROM hl7_messages").fetchall()
+    assert [row[0] for row in tracked] == ["SYN-CONC-U"]
+
+
 @pytest.fixture
 def hl7_client():
     """A TestClient whose caller holds patients:write; no user rows are needed."""
@@ -639,7 +720,7 @@ def hl7_client():
 
 @pytest.mark.parametrize("accept", ["application/json", "application/hl7-v2"])
 def test_concurrent_same_mrn_registration_over_http(
-    accept, connect, monkeypatch, disposable_database, record_property, hl7_client
+    accept, connect, monkeypatch, disposable_database, record_property, hl7_client, worker_engine
 ):
     """
     Real concurrent HTTP path: B is a POST /hl7/adt request through the real route and
@@ -647,7 +728,7 @@ def test_concurrent_same_mrn_registration_over_http(
     recovered result must keep the response contract of the sequential already_exists
     case: 200 with the JSON result, or an AA acknowledgment for B's own control ID.
     """
-    seen = observe_worker_connection(monkeypatch, hl7_service, disposable_database)
+    seen = observe_hl7_worker(monkeypatch, disposable_database, worker_engine)
     held = {}
     message = registration("SYN-HTTP-B", "SYN-HTTP-555")
 

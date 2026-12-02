@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 from database import get_connection
+from db_engine import get_engine
 from hl7_tracking import (
     get_processed_hl7_message,
     record_hl7_message,
@@ -88,34 +89,32 @@ def test_record_hl7_message_prevents_duplicates():
         "message_type": "ADT^A04",
     }
 
-    with get_connection() as conn:
+    with get_engine().connect() as conn:
+        transaction = conn.begin()
         try:
-            with conn.cursor() as cur:
-                first_result = record_hl7_message(cur, metadata)
+            first_result = record_hl7_message(conn, metadata)
 
-                second_result = record_hl7_message(cur, metadata)
+            second_result = record_hl7_message(conn, metadata)
 
-                cur.execute(
-                    """
-                    SELECT COUNT(*)
-                    FROM hl7_messages
-                    WHERE sending_application = %s
-                      AND sending_facility = %s
-                      AND message_control_id = %s
-                    """,
-                    (
-                        metadata["sending_application"],
-                        metadata["sending_facility"],
-                        control_id,
-                    ),
-                )
+            count = conn.exec_driver_sql(
+                """
+                SELECT COUNT(*)
+                FROM hl7_messages
+                WHERE sending_application = %s
+                  AND sending_facility = %s
+                  AND message_control_id = %s
+                """,
+                (
+                    metadata["sending_application"],
+                    metadata["sending_facility"],
+                    control_id,
+                ),
+            ).scalar_one()
 
-                count = cur.fetchone()[0]
-
-                assert first_result is True
-                assert second_result is False
-                assert count == 1
+            assert first_result is True
+            assert second_result is False
+            assert count == 1
 
         finally:
             # Roll back test inserts to keep the database clean.
-            conn.rollback()
+            transaction.rollback()
