@@ -108,9 +108,20 @@ Tests enforce these rules (see
     failure rolls the patient change back with a plain 500. Deleting a patient removes
     its identifiers through the foreign key's ON DELETE CASCADE, in the same statement.
     Lock, statement and pool timeouts are plain 500s that change nothing.
-  - HL7 registration and update, including the MRN lookup that runs inside the HL7
-    registration transaction, and standalone audit events (`log_audit_event` without a
-    connection) still use `get_connection()`.
+  - HL7 registration (ADT^A04) and update (ADT^A08) use `db_engine.write_transaction()`:
+    the message tracking row, the MRN lookup and the patient and identifier inserts (or
+    the patient update) run on one connection in one transaction, and the result, JSON or
+    ACK AA, is returned only after the commit. Duplicate and already-registered messages
+    commit their outcome as before; an A08 for an unknown MRN and any database failure
+    roll everything back, the tracking row included, so the same control ID can be sent
+    again. A concurrent registration of the same MRN is still recovered inside a
+    savepoint and reported as `already_exists`. A lock, statement or pool timeout rolls
+    everything back and is a 500 or an ACK AE; a failed commit is reported the same way,
+    without claiming whether it was applied (the sender can resend the message).
+    The processed-message lookup (`hl7_tracking.get_processed_hl7_message`) reads through
+    `db_engine.read_only_connection()`.
+  - Standalone audit events (`log_audit_event` without a connection) and `migrate.py`
+    still use `get_connection()`.
   - Every engine transaction starts with a transaction-local `statement_timeout` and
     `lock_timeout`: the configured limit (30 s and 5 s by default), or the session's own
     value where that is stricter (0, "disabled", never counts as stricter). They end
@@ -118,7 +129,7 @@ Tests enforce these rules (see
     for a lock; there is no deadline for a whole request or transaction of several
     statements, and they do not bound the wait for a free connection (pool timeout),
     the connect timeout, or a network stall. `get_connection()` connections, and so
-    the HL7 writes and standalone audit events, do not inherit this
+    standalone audit events and `migrate.py`, do not inherit this
     application-configured, transaction-local policy; existing PostgreSQL
     server or session timeout settings may still apply to them.
   - Provider search runs its page and its total in one READ COMMITTED transaction, as

@@ -143,6 +143,17 @@ sign-in and current-user responses, and two concurrent creations of the same use
 hashing and verification outside any transaction, rollback and pool recovery, the native
 error raised alone (no wrapper in its chain), the lock timeout, and that a lock
 timeout or an exhausted pool during sign-in or token validation is a 500, not a 401.
+`tests/test_hl7_transactions.py` covers HL7 intake with fixed expectations, run against the
+previous `get_connection()` implementation before the change: JSON results and ACK AA, AR
+and AE responses, the persisted patient, MRN identifier and tracking rows, duplicate and
+already-registered replays, an A08 for an unknown MRN (nothing recorded, the control ID
+stays usable), an identifier with the same value in another system never matched, real
+PostgreSQL failures while tracking the message, inserting or updating the patient and
+inserting the identifier (everything rolled back, no patient data in the response), a
+failure at commit (a deferred trigger created and dropped by the test) never acknowledged
+as success or as a rejection, and no audit events. It also checks one managed read-write
+transaction per message with no legacy connection, the lock timeout with pool recovery, and
+the read-only processed-message lookup.
 `tests/test_patient_reads.py` covers the patient
 reads with fixed expected results, run against the previous implementation before the
 change: the REST list and lookup, the FHIR Patient read and search (prefix and case
@@ -161,7 +172,7 @@ disposed.
 | Module | What it checks | Tests |
 |---|---|---|
 | `test_pg_appointments.py` | Overlap rules from migration 005 through the real routes: identical, partial, containing and contained intervals, back-to-back, other providers, UTC offsets, cancelled and completed appointments, updates | 14 |
-| `test_pg_concurrency.py` | Two transactions competing for the same appointment slot (A commits or rolls back), the same HL7 control ID, and the same MRN under different control IDs (service call, and real HTTP requests with JSON and HL7 acknowledgment responses) | 6 |
+| `test_pg_concurrency.py` | Two transactions competing for the same appointment slot (A commits or rolls back), the same HL7 control ID (A commits or rolls back), the same MRN under different control IDs (A commits or rolls back; service call, and real HTTP requests with JSON and HL7 acknowledgment responses), and an ADT^A08 waiting for an uncommitted update of the same patient | 9 |
 | `test_pg_patient_audit.py` | Patient handlers commit the change and its audit event together, write none for rejected changes, and roll both back on failure | 7 |
 | `test_pg_providers.py` | Provider CRUD round trip; duplicate emails that differ only in case | 2 |
 | `test_pg_fhir_practitioners.py` | Practitioner and PractitionerRole read, search, paging and 404 against real rows | 6 |
@@ -196,11 +207,11 @@ What is real and what is not:
 **Concurrency.** Each scenario uses three connections: A holds an uncommitted write, B runs
 the real service code in a worker thread, and an autocommit observer waits until
 `pg_blocking_pids()` shows A blocking B before A commits or rolls back. The service module's
-`get_connection` (HL7) or `write_transaction` (appointments) is wrapped for observation only
-(database identity, backend PID, timeouts); it hands over the real connection. `PGOPTIONS`
-gives every connection in these tests a 30 s lock timeout and a 45 s statement timeout; the
-appointment worker runs on a small engine whose transaction-local 20 s and 40 s are
-stricter, and disposes it when done. The observer waits at most 15 s,
+`write_transaction` (appointments and HL7) is wrapped for observation only (database
+identity, backend PID, timeouts); it hands over the real connection. `PGOPTIONS` gives every
+connection in these tests a 30 s lock timeout and a 45 s statement timeout; the worker runs
+on a small engine whose transaction-local 20 s and 40 s are stricter, and disposes it when
+done. The observer waits at most 15 s,
 and the worker is joined for at most 60 s. If the worker cannot be shown to have finished,
 the run stops instead of continuing into cleanup. Blocking evidence is attached to each test
 with `record_property`; to see it in a JUnit report, add

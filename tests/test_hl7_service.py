@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from sqlalchemy import exc as sa_exc
 
 from database import get_connection
 from hl7_service import HL7_MRN_SYSTEM, register_patient_from_hl7, update_patient_from_hl7
@@ -155,10 +156,11 @@ def test_register_patient_from_hl7_transaction_rollback():
         f"{unique_last_name}^Jordan||19950722|F"
     )
 
-    # Force the identifier insertion to fail.
+    # Force the identifier insertion to fail (the engine's wrapper, psycopg's error inside).
     with patch("hl7_service.HL7_MRN_SYSTEM", None):
-        with pytest.raises(psycopg.errors.NotNullViolation):
+        with pytest.raises(sa_exc.IntegrityError) as raised:
             register_patient_from_hl7(message)
+    assert isinstance(raised.value.orig, psycopg.errors.NotNullViolation)
 
     # Confirm neither record was committed.
     with get_connection() as conn:
@@ -562,7 +564,7 @@ def test_register_patient_from_hl7_does_not_absorb_other_unique_violations(
 
     real_insert = hl7_service._insert_patient_with_mrn
 
-    def commit_same_mrn_elsewhere_then_violate_another_constraint(cur, patient):
+    def commit_same_mrn_elsewhere_then_violate_another_constraint(conn, patient):
         with verified_connection() as other:
             winner = other.execute(
                 "INSERT INTO patients (first_name, last_name, date_of_birth, gender) "
@@ -572,8 +574,10 @@ def test_register_patient_from_hl7_does_not_absorb_other_unique_violations(
                 "INSERT INTO patient_identifiers (patient_id, system, value) VALUES (%s, %s, %s)",
                 (winner, HL7_MRN_SYSTEM, patient["mrn"]),
             )
-        cur.execute(provider_sql, ("Sam", "Again", "Cardiology", "sam.specific@example.org"))
-        return real_insert(cur, patient)
+        conn.exec_driver_sql(
+            provider_sql, ("Sam", "Again", "Cardiology", "sam.specific@example.org")
+        )
+        return real_insert(conn, patient)
 
     monkeypatch.setattr(
         hl7_service,
@@ -585,10 +589,11 @@ def test_register_patient_from_hl7_does_not_absorb_other_unique_violations(
         "PID|1||SYN-SPEC-1^^^SYN_FAC^MR||Specific^Robin||19900101|U"
     )
 
-    with pytest.raises(psycopg.errors.UniqueViolation) as raised:
+    with pytest.raises(sa_exc.IntegrityError) as raised:
         register_patient_from_hl7(message)
 
-    assert raised.value.diag.constraint_name == "providers_email_key"
+    assert isinstance(raised.value.orig, psycopg.errors.UniqueViolation)
+    assert raised.value.orig.diag.constraint_name == "providers_email_key"
     with verified_connection() as conn:
         counts = conn.execute(
             "SELECT (SELECT count(*) FROM patients), (SELECT count(*) FROM patient_identifiers), "

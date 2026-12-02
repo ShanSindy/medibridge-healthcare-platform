@@ -1,25 +1,30 @@
-from psycopg.errors import UniqueViolation
+from sqlalchemy import bindparam, insert, select, update
+from sqlalchemy import exc as sa_exc
 
-from database import get_connection
+from database import PATIENT_IDENTIFIERS
+from db_engine import write_transaction
+from db_errors import sqlstate, violated_constraint
 from hl7_parser import (
     extract_hl7_message_metadata,
     parse_hl7_message,
     process_hl7_adt_message,
 )
 from hl7_tracking import record_hl7_message
+from patient_service import PATIENTS
 
 HL7_MRN_SYSTEM = "https://medibridge.example.org/mrn"
 
 # UNIQUE (system, value) on patient_identifiers: one patient per MRN in this system.
 PATIENT_IDENTIFIER_CONSTRAINT = "unique_patient_identifier"
+UNIQUE_VIOLATION = "23505"
 
 
 def register_patient_from_hl7(message: str) -> dict:
     """
     Register a patient from an HL7 ADT^A04 message.
 
-    Patient creation, MRN insertion, and message tracking
-    occur in one database transaction.
+    Patient creation, MRN insertion, and message tracking occur in one
+    db_engine.write_transaction(), committed before this returns.
     """
     segments = parse_hl7_message(message)
 
@@ -29,53 +34,53 @@ def register_patient_from_hl7(message: str) -> dict:
     patient = process_hl7_adt_message(message)
     metadata = extract_hl7_message_metadata(segments)
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            is_new_message = record_hl7_message(cur, metadata)
+    # The duplicate and already_exists results also commit: an already_exists message
+    # stays recorded, so a replay of it is a duplicate.
+    with write_transaction() as conn:
+        is_new_message = record_hl7_message(conn, metadata)
 
-            if not is_new_message:
-                return {
-                    "status": "duplicate",
-                    "mrn": patient["mrn"],
-                    "message_control_id": metadata["message_control_id"],
-                }
+        if not is_new_message:
+            return {
+                "status": "duplicate",
+                "mrn": patient["mrn"],
+                "message_control_id": metadata["message_control_id"],
+            }
 
-            existing_id = _patient_id_for_mrn(cur, patient["mrn"])
+        existing_id = _patient_id_for_mrn(conn, patient["mrn"])
 
-            if existing_id is not None:
-                return _already_exists(existing_id, patient["mrn"])
+        if existing_id is not None:
+            return _already_exists(existing_id, patient["mrn"])
 
-            try:
-                # Savepoint: if a concurrent registration commits the same MRN first,
-                # only the patient and identifier inserts are undone; the message
-                # tracking row and the surrounding transaction stay usable.
-                with conn.transaction():
-                    patient_id = _insert_patient_with_mrn(cur, patient)
-            except UniqueViolation as exc:
-                if exc.diag.constraint_name != PATIENT_IDENTIFIER_CONSTRAINT:
-                    raise
-                # Assumes READ COMMITTED (PostgreSQL's default; not set anywhere by
-                # MediBridge): this statement takes a new snapshot that includes the
-                # committed winner. Under REPEATABLE READ or SERIALIZABLE the winner may
-                # be invisible here, and the violation is then re-raised below.
-                existing_id = _patient_id_for_mrn(cur, patient["mrn"])
-                if existing_id is None:
-                    raise
-                return _already_exists(existing_id, patient["mrn"])
+        try:
+            # Savepoint: if a concurrent registration commits the same MRN first,
+            # only the patient and identifier inserts are undone; the message
+            # tracking row and the surrounding transaction stay usable.
+            with conn.begin_nested():
+                patient_id = _insert_patient_with_mrn(conn, patient)
+        except sa_exc.IntegrityError as exc:
+            if (
+                sqlstate(exc) != UNIQUE_VIOLATION
+                or violated_constraint(exc) != PATIENT_IDENTIFIER_CONSTRAINT
+            ):
+                raise
+            # Assumes READ COMMITTED (PostgreSQL's default; not set anywhere by
+            # MediBridge): this statement takes a new snapshot that includes the
+            # committed winner. Under REPEATABLE READ or SERIALIZABLE the winner may
+            # be invisible here, and the violation is then re-raised below.
+            existing_id = _patient_id_for_mrn(conn, patient["mrn"])
+            if existing_id is None:
+                raise
+            return _already_exists(existing_id, patient["mrn"])
 
     return {"status": "created", "patient_id": patient_id, "mrn": patient["mrn"]}
 
 
-def _patient_id_for_mrn(cur, mrn: str) -> int | None:
-    cur.execute(
-        """
-        SELECT patient_id
-        FROM patient_identifiers
-        WHERE system = %s AND value = %s
-        """,
-        (HL7_MRN_SYSTEM, mrn),
+def _patient_id_for_mrn(conn, mrn: str) -> int | None:
+    identifiers = PATIENT_IDENTIFIERS.c
+    query = select(identifiers.patient_id).where(
+        identifiers.system == bindparam("system"), identifiers.value == bindparam("value")
     )
-    row = cur.fetchone()
+    row = conn.execute(query, {"system": HL7_MRN_SYSTEM, "value": mrn}).first()
     return row[0] if row else None
 
 
@@ -83,42 +88,31 @@ def _already_exists(patient_id: int, mrn: str) -> dict:
     return {"status": "already_exists", "patient_id": patient_id, "mrn": mrn}
 
 
-def _insert_patient_with_mrn(cur, patient: dict) -> int:
-    cur.execute(
-        """
-        INSERT INTO patients
-            (first_name, last_name, date_of_birth, gender)
-        VALUES (%s, %s, %s, %s)
-        RETURNING id
-        """,
-        (
-            patient["first_name"],
-            patient["last_name"],
-            patient["date_of_birth"],
-            patient["gender"],
-        ),
-    )
+def _insert_patient_with_mrn(conn, patient: dict) -> int:
+    patient_id = conn.execute(
+        insert(PATIENTS).values(_demographics(patient)).returning(PATIENTS.c.id)
+    ).scalar_one()
 
-    patient_id = cur.fetchone()[0]
-
-    cur.execute(
-        """
-        INSERT INTO patient_identifiers
-            (patient_id, system, value)
-        VALUES (%s, %s, %s)
-        """,
-        (patient_id, HL7_MRN_SYSTEM, patient["mrn"]),
+    conn.execute(
+        insert(PATIENT_IDENTIFIERS).values(
+            patient_id=patient_id, system=HL7_MRN_SYSTEM, value=patient["mrn"]
+        )
     )
 
     return patient_id
+
+
+def _demographics(patient: dict) -> dict:
+    return {name: patient[name] for name in ("first_name", "last_name", "date_of_birth", "gender")}
 
 
 def update_patient_from_hl7(message: str) -> dict:
     """
     Update an existing patient from an HL7 ADT^A08 message.
 
-    Message tracking and patient updates occur in
-    the same PostgreSQL transaction.
+    Message tracking and the patient update occur in one
+    db_engine.write_transaction(), committed before this returns. An unknown MRN raises
+    ValueError and rolls back the tracking row, so the message can be sent again.
     """
     segments = parse_hl7_message(message)
 
@@ -128,48 +122,35 @@ def update_patient_from_hl7(message: str) -> dict:
     patient = process_hl7_adt_message(message)
     metadata = extract_hl7_message_metadata(segments)
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            # Record the message before modifying patient data.
-            is_new_message = record_hl7_message(cur, metadata)
+    identifiers = PATIENT_IDENTIFIERS.c
+    statement = (
+        update(PATIENTS)
+        .values(_demographics(patient))
+        .where(
+            identifiers.patient_id == PATIENTS.c.id,
+            identifiers.system == HL7_MRN_SYSTEM,
+            identifiers.value == patient["mrn"],
+        )
+        .returning(PATIENTS.c.id)
+    )
 
-            if not is_new_message:
-                return {
-                    "status": "duplicate",
-                    "mrn": patient["mrn"],
-                    "message_control_id": metadata["message_control_id"],
-                }
+    with write_transaction() as conn:
+        # Record the message before modifying patient data.
+        is_new_message = record_hl7_message(conn, metadata)
 
-            # Update the patient identified by the MRN.
-            cur.execute(
-                """
-                UPDATE patients AS p
-                SET
-                    first_name = %s,
-                    last_name = %s,
-                    date_of_birth = %s,
-                    gender = %s
-                FROM patient_identifiers AS pi
-                WHERE pi.patient_id = p.id
-                  AND pi.system = %s
-                  AND pi.value = %s
-                RETURNING p.id
-                """,
-                (
-                    patient["first_name"],
-                    patient["last_name"],
-                    patient["date_of_birth"],
-                    patient["gender"],
-                    HL7_MRN_SYSTEM,
-                    patient["mrn"],
-                ),
-            )
+        if not is_new_message:
+            return {
+                "status": "duplicate",
+                "mrn": patient["mrn"],
+                "message_control_id": metadata["message_control_id"],
+            }
 
-            updated = cur.fetchone()
+        # Update the patient identified by the MRN (UPDATE ... FROM patient_identifiers).
+        updated = conn.execute(statement).first()
 
-            if updated is None:
-                raise ValueError("Cannot update patient: MRN not found.")
+        if updated is None:
+            raise ValueError("Cannot update patient: MRN not found.")
 
-            patient_id = updated[0]
+        patient_id = updated[0]
 
     return {"status": "updated", "patient_id": patient_id, "mrn": patient["mrn"]}
