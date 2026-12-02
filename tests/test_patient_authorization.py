@@ -9,6 +9,27 @@ from tests.pg_helpers import verified_connection
 client = TestClient(main.app)
 
 
+class _FakeResult:
+    """The SQLAlchemy result methods the patients router uses, over one fake row."""
+
+    COLUMNS = ("id", "first_name", "last_name", "date_of_birth", "gender")
+
+    def __init__(self, row):
+        self.row = row
+
+    def mappings(self):
+        return self
+
+    def one(self):
+        return dict(zip(self.COLUMNS, self.row, strict=False))
+
+    def one_or_none(self):
+        return None if self.row is None else self.one()
+
+    def scalar_one_or_none(self):
+        return None if self.row is None else self.row[0]
+
+
 PATIENT_ROUTES = [
     ("GET", "/patients", "read"),
     ("GET", "/patients/1", "read"),
@@ -124,9 +145,12 @@ def test_authorized_roles_can_create_patients(monkeypatch, role):
         def cursor(self):
             return FakeCursor()
 
+        def execute(self, statement, *args, **kwargs):
+            return _FakeResult(FakeCursor().fetchone())
+
     monkeypatch.setattr(
         patients_router,
-        "get_connection",
+        "write_transaction",
         lambda: FakeConnection(),
     )
 

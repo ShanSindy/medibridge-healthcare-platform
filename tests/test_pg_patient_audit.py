@@ -215,11 +215,11 @@ def inject_failure_after_audit(monkeypatch):
 
     def failing_log_audit_event(**kwargs):
         real_log_audit_event(**kwargs)
-        conn = kwargs["connection"]
-        observed["audit_rows_inside_transaction"] = conn.execute(
+        conn = kwargs["connection"]  # the write_transaction() connection of the patient write
+        observed["audit_rows_inside_transaction"] = conn.exec_driver_sql(
             "SELECT count(*) FROM audit_logs WHERE action = %s AND resource_id = %s",
             (kwargs["action"], kwargs["resource_id"]),
-        ).fetchone()[0]
+        ).scalar_one()
         raise InjectedAuditFailure
 
     monkeypatch.setattr(routers.patients, "log_audit_event", failing_log_audit_event)

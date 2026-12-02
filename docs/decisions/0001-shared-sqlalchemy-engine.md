@@ -384,3 +384,22 @@ Status: proposed. Date: 2026-11-29.
   without an application-level limit.
 - Patient, audit and HL7 writes stay on `get_connection()`. This supersedes the earlier
   amendments' statements that user writes stay on `get_connection()`.
+
+## Amendment: patient writes and atomic auditing (Phase 2, Milestone 11)
+
+Status: proposed. Date: 2026-12-01.
+
+- The REST patient create, update and delete run their single INSERT, UPDATE or DELETE
+  with RETURNING as SQLAlchemy Core statements in `db_engine.write_transaction()`, on the
+  `patients` table object of `patient_service`, with the same responses as before.
+- Atomic auditing is kept: `audit.log_audit_event(connection=conn)` now also accepts the
+  write transaction's SQLAlchemy connection and inserts the success event on it, so the
+  patient change and its audit event commit together or not at all (one connection, one
+  transaction owner). Its psycopg-connection and standalone modes are unchanged; no audit
+  event type, actor, resource or detail changes, and no failure events are added.
+- The delete's foreign-key mapping (409 for a patient with appointments) now receives
+  SQLAlchemy's wrapped error; `raise_for_constraint()` maps it by constraint name as before.
+- Consequences: patient writes use the engine's pool and its statement and lock timeouts;
+  a write blocked beyond them is a plain 500 that changes nothing and records no event.
+  A failed commit is reported as a 500 without claiming whether it was applied.
+- HL7 writes and standalone audit events stay on `get_connection()`.

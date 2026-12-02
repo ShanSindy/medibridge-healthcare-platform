@@ -19,7 +19,7 @@ connections, if a request ever created the engine.
 | [routers/system.py](../routers/system.py) | `GET /`, `GET /health` | None |
 | [routers/auth.py](../routers/auth.py) | login, current user, admin check | `auth_service` → `user_service` |
 | [routers/audit_logs.py](../routers/audit_logs.py) | `GET /audit-logs` | `audit_service` (shared SQLAlchemy engine) |
-| [routers/patients.py](../routers/patients.py) | Patient CRUD | Reads: `patient_service` (shared SQLAlchemy engine). Writes: **inline SQL** on `get_connection()` in the handlers, audit rows via `audit.log_audit_event` on the same connection |
+| [routers/patients.py](../routers/patients.py) | Patient CRUD | Reads: `patient_service` (shared SQLAlchemy engine). Writes: SQLAlchemy Core in `db_engine.write_transaction()` in the handlers, audit rows via `audit.log_audit_event` on the same connection |
 | [routers/providers.py](../routers/providers.py) | Provider CRUD | `provider_service` (reads and writes on the shared SQLAlchemy engine) |
 | [routers/appointments.py](../routers/appointments.py) | Appointment create, read, list, update, cancel | `appointment_service` (reads and writes on the shared SQLAlchemy engine) |
 | [routers/hl7.py](../routers/hl7.py) | `POST /hl7/adt` | `hl7_service` (with `hl7_tracking`) |
@@ -100,11 +100,17 @@ Tests enforce these rules (see
     through `create_user(conn=...)` and classifies the commit outcome (rejected versus
     unknown, never retried). That path uses only native psycopg operations on the CLI's
     connection; it does not use `get_connection()` or the shared engine.
-  - Patient writes (REST create, update, delete, each with its audit event on the same
-    connection) and HL7 registration and update, including the MRN lookup that runs
-    inside the HL7 registration transaction, still use `get_connection()`. When they
-    move, they will use `db_engine.write_transaction()` as the provider and appointment
-    writes do.
+  - REST patient writes (create, update, delete) use `db_engine.write_transaction()`: the
+    patient change and its success audit event (`audit.log_audit_event` with the
+    transaction's connection) are written on one connection and commit together or not
+    at all; the response is returned only after the commit. A rejected write (missing
+    patient, patient with appointments) records no success event, and an audit-insert
+    failure rolls the patient change back with a plain 500. Deleting a patient removes
+    its identifiers through the foreign key's ON DELETE CASCADE, in the same statement.
+    Lock, statement and pool timeouts are plain 500s that change nothing.
+  - HL7 registration and update, including the MRN lookup that runs inside the HL7
+    registration transaction, and standalone audit events (`log_audit_event` without a
+    connection) still use `get_connection()`.
   - Every engine transaction starts with a transaction-local `statement_timeout` and
     `lock_timeout`: the configured limit (30 s and 5 s by default), or the session's own
     value where that is stricter (0, "disabled", never counts as stricter). They end
@@ -112,7 +118,7 @@ Tests enforce these rules (see
     for a lock; there is no deadline for a whole request or transaction of several
     statements, and they do not bound the wait for a free connection (pool timeout),
     the connect timeout, or a network stall. `get_connection()` connections, and so
-    the patient, audit and HL7 writes, do not inherit this
+    the HL7 writes and standalone audit events, do not inherit this
     application-configured, transaction-local policy; existing PostgreSQL
     server or session timeout settings may still apply to them.
   - Provider search runs its page and its total in one READ COMMITTED transaction, as
