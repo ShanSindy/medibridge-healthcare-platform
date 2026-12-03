@@ -215,7 +215,7 @@ CONTRACT = [
         "list_appointments_endpoint",
         "list_appointments_endpoint_appointments_get",
         ("admin", "clinician", "scheduler"),
-        "list[Appointment]",
+        "list[AppointmentListItem]",
         None,
         ("Appointments",),
         ["200"],
