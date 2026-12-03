@@ -55,7 +55,7 @@ checked before the request body is validated.
 | GET | `/fhir/PractitionerRole`, `/fhir/PractitionerRole/{role_id}` | `providers:read` | 200 |
 | GET | `/dashboard/summary`, `/dashboard/trends` | `dashboard:read` (admin, clinician) | 200 |
 
-That is 31 operations. Permissions are defined in [permissions.py](../permissions.py); the
+That is 32 operations. Permissions are defined in [permissions.py](../permissions.py); the
 `users:manage` permission is defined but not used by any route.
 
 ## Examples
@@ -442,3 +442,30 @@ unbounded text), `message_type` (exactly `ADT^A04` or `ADT^A08`), and `received_
 `received_to` exclusive). There is no status or control-ID filter; unknown query
 parameters are ignored. Malformed, naive, equal or inverted bounds and out-of-range values
 return `422`.
+
+
+## Frontend API readiness
+
+Status as inspected in `frontend/src` at the synchronized main. The frontend uses demo data
+unless `VITE_DATA_SOURCE=api` is set, and then only for the features marked live. Sign-in
+calls the backend in both modes. Nothing here describes a production-ready integration.
+
+| Feature | Endpoints | Permission | Paging and filters | Ordering | Frontend status |
+|---|---|---|---|---|---|
+| Patient directory | `GET /patients` | `patients:read` (admin, clinician, scheduler) | `family`, `given`, `identifier`, `limit` 1-100, `offset`; `X-Total-Count` when filtered or paged | id | Live with `VITE_DATA_SOURCE=api` (`services/patients.ts`) |
+| Provider directory | `GET /providers`, `GET /providers/{id}` | `providers:read` (all roles) | `name`, `specialty`, `limit`, `offset`, `X-Total-Count` when filtered or paged | id | Live with `VITE_DATA_SOURCE=api` (`services/providers.ts`) |
+| Appointment schedule | `GET /appointments`, `GET /appointments/{id}` | `appointments:read` | `patient_id`, `provider_id`, `status`, `starts_from`, `starts_before`, `limit`, `offset` | starts_at, id | Backend ready; `services/appointments.ts` is demo-only |
+| Dashboard overview | `GET /dashboard/summary` | `dashboard:read` plus domain reads | none | not applicable | Backend ready; `services/dashboard.ts` is demo-only |
+| Dashboard trends | `GET /dashboard/trends` | `dashboard:read` plus domain reads | `from`, `to` (UTC dates, 90-day maximum, 30-day default) | ascending dates, zero-filled | Backend ready; `services/dashboardTrends.ts` derives from demo data |
+| HL7 activity | `GET /hl7/messages` | `integration:read` (admin) | `limit`, `offset`, sender filters, `message_type`, `received_from`, `received_to` | received_at DESC, id DESC | Backend ready; `Hl7IntegrationPage` is static text |
+| Audit log | `GET /audit-logs` | `audit:read` (admin) | `limit`, `offset`, `action`, `resource_type`, `resource_id`, `outcome`, `user_id`, `created_from`, `created_to` | created_at DESC, id DESC | Backend ready; `AuditLogsPage` is static text |
+| FHIR explorer | `GET /fhir/metadata`, `GET /fhir/Patient`, `/fhir/Practitioner`, `/fhir/PractitionerRole` | Bearer token except `/fhir/metadata` | `_count`, `_offset` | bundle order | Static samples; not connected |
+| Sign-in | `POST /auth/login`, `GET /auth/me` | none, then Bearer token | not applicable | not applicable | Connected (`services/auth.ts`) |
+
+Empty results: list endpoints return `[]`, and filtered or paged calls report `X-Total-Count: 0`.
+Errors: 401 for missing or invalid tokens, 403 for missing permissions, 404 for unknown
+identifiers, and 422 for invalid parameters, using FastAPI's `detail` format.
+Freshness: each request reads committed data. Dashboard sections are separate statements
+under READ COMMITTED, so they are not one point-in-time snapshot.
+Security: HL7 sender metadata and filter values may be sensitive. Query strings and 422
+bodies may echo filter values. Access logs are not sanitized by this application.
