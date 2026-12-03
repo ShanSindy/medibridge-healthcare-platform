@@ -396,6 +396,21 @@ def test_a_role_without_appointment_reads_is_refused_before_any_query(as_role, w
     assert statements.sql == []
 
 
+def test_unauthenticated_details_request_is_refused_before_any_query(world):
+    # No token: the existing authentication dependency answers 401 before the handler runs.
+    client = TestClient(main.app, raise_server_exceptions=False)
+
+    captured = _statements_during(
+        lambda: client.get("/appointments", params={"include_details": "true"})
+    )
+
+    assert captured.result.status_code == 401
+    assert captured.result.headers["WWW-Authenticate"] == "Bearer"
+    assert captured.result.json() == {"detail": "Invalid or missing authentication credentials"}
+    assert "patient_name" not in captured.result.text
+    assert captured.sql == []
+
+
 @pytest.mark.parametrize("permission", ["patients:read", "providers:read"])
 def test_details_are_denied_when_the_permission_map_withholds_the_other_read(
     monkeypatch, as_role, world, permission

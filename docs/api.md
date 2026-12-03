@@ -272,6 +272,30 @@ Cancelling returns the appointment with `"status": "cancelled"`; an unknown ID r
 `404 {"detail": "Appointment not found"}`. `PUT /appointments/{appointment_id}` replaces
 `starts_at`, `ends_at`, `status` (`scheduled`, `completed` or `cancelled`) and `reason`.
 
+#### Schedule views
+
+`GET /appointments` also accepts the schedule parameters below. A request that uses none of
+them is unchanged: every appointment, with no `X-Total-Count` header.
+
+| Parameter | Meaning |
+|---|---|
+| `starts_from` | Inclusive lower bound on `starts_at`. Timezone-aware, for example `2031-05-01T10:00:00Z` or `2031-05-01T12:00:00+02:00`. |
+| `starts_before` | Exclusive upper bound on `starts_at`. Timezone-aware, as above. |
+| `limit` | Page size, 1–100. |
+| `offset` | Records to skip, 0 up to the PostgreSQL bigint maximum (9223372036854775807). `offset` alone uses a page of 25. |
+| `sort` | Only `starts_at`, which is the default order. Any other value returns `422`. |
+| `include_details` | `true` adds `patient_name`, `provider_name` and `provider_specialty` to each item. |
+
+- Both bounds are compared as instants. An empty range (`starts_before` not later than `starts_from`) or an inverted one returns `422`. Either bound may be given alone; a datetime without a UTC offset returns `422`.
+- The existing `patient_id`, `provider_id` and `status` filters combine with the new parameters using AND.
+- Order is always `starts_at`, then `id`, so records with equal start times keep a stable position across pages.
+- `include_details=true` requires `appointments:read`, `patients:read` and `providers:read`. A role without the patient or provider read permission gets `403 {"detail": "Insufficient permissions"}`; no token gets `401`. The expanded fields are never returned without that check.
+- No patient MRN is returned by any list response.
+- The three display fields are absent unless `include_details=true` is sent. In the OpenAPI schema the list items are `AppointmentListItem`: the appointment object plus those optional fields. Generated clients may represent them as nullable; they should treat them as absent when details are not requested.
+- A request using any schedule parameter returns `X-Total-Count`: the number of matching appointments across all pages, not the length of the page. Requests that use only `patient_id`, `provider_id` or `status` keep their previous response and send no header.
+- An unpaginated schedule request returns every match, and `X-Total-Count` is the length of that complete result.
+- A paginated request runs the page query and the count as two statements in one read-only READ COMMITTED transaction. Each statement sees the data committed when it starts, so a write committed between them can make the total differ from the rows on the page.
+
 ### Database integrity conflicts
 
 Deleting a patient or provider who still has appointments is refused by the database:
