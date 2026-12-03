@@ -8,7 +8,7 @@ returned only after the commit. Rejected writes (missing patient, patient with
 appointments) roll back and record no success event.
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import delete, insert, update
 from sqlalchemy import exc as sa_exc
 
@@ -17,9 +17,22 @@ from auth_dependencies import get_current_user, require_permission
 from db_engine import write_transaction
 from db_errors import raise_for_constraint
 from models import Patient, PatientCreate
-from patient_service import PATIENTS, get_all_patients, get_patient_by_id
+from patient_service import PATIENTS, get_all_patients, get_patient_by_id, search_patients
 
 router = APIRouter()
+
+# Directory list paging: a page of 25 when only offset is given; OFFSET is a PostgreSQL
+# bigint, so larger values are refused before they reach the database.
+DEFAULT_PAGE_SIZE = 25
+MAX_OFFSET = 2**63 - 1
+
+
+def _page(limit: int | None, offset: int | None) -> tuple[int | None, int]:
+    """(count, offset) for search_patients; count None means every match."""
+    if limit is None and offset is None:
+        return None, 0
+    return (DEFAULT_PAGE_SIZE if limit is None else limit), (offset or 0)
+
 
 # Constraint violations that are client errors, per operation. Anything not
 # listed still propagates, so unexpected database errors are not masked. The
@@ -39,8 +52,32 @@ PATIENT_DELETE_CONSTRAINTS = {
     response_model=list[Patient],
     dependencies=[Depends(require_permission("patients:read"))],
 )
-def get_patients():
-    return get_all_patients()
+def get_patients(
+    response: Response,
+    family: str | None = None,
+    given: str | None = None,
+    identifier: str | None = None,
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int | None = Query(default=None, ge=0, le=MAX_OFFSET),
+):
+    """
+    List patients, ordered by id.
+
+    With no parameters, every patient is returned (no X-Total-Count header). Otherwise
+    family and given are case-insensitive prefix matches, identifier matches an identifier
+    value (`system|value` also matches the system), and limit (1-100) and offset page the
+    matches; offset alone uses a page of 25, and a filtered request with neither returns
+    every match. X-Total-Count gives the number of matches before paging.
+    """
+    if all(value is None for value in (family, given, identifier, limit, offset)):
+        return get_all_patients()
+
+    count, start = _page(limit, offset)
+    rows, total = search_patients(
+        family=family, given=given, identifier=identifier, count=count, offset=start
+    )
+    response.headers["X-Total-Count"] = str(total)
+    return rows
 
 
 @router.get(

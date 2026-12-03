@@ -10,7 +10,7 @@ propagate as SQLAlchemy errors with the psycopg error in `.orig`; the providers 
 translates the known constraint violations.
 """
 
-from sqlalchemy import bindparam, column, delete, func, insert, select, table, update
+from sqlalchemy import bindparam, column, delete, func, insert, or_, select, table, update
 
 from db_engine import read_only_connection, write_transaction
 from models import ProviderCreate
@@ -114,18 +114,21 @@ def delete_provider(provider_id: int) -> bool:
 def search_providers(
     family: str | None = None,
     given: str | None = None,
-    count: int = 10,
+    count: int | None = 10,
     offset: int = 0,
     specialty: str | None = None,
+    name: str | None = None,
 ) -> tuple[list[dict], int]:
     """
     Search providers with filters and database pagination.
 
     Each given filter is a case-insensitive prefix match (ILIKE), with `%`, `_` and backslash
-    in the value matched literally. Returns one page ordered by id and the total number
-    of matches. Both queries run in one read-only READ COMMITTED transaction, as before:
-    each sees the data committed when it starts, so a provider created or deleted between
-    them can make the total differ from what the page shows.
+    in the value matched literally. name matches a provider whose first name or last name
+    starts with the value; it does not match a full name. Returns one page ordered by id and
+    the total number of matches; count=None returns every match (no LIMIT). Both queries run
+    in one read-only READ COMMITTED transaction, as before: each sees the data committed when
+    it starts, so a provider created or deleted between them can make the total differ from
+    what the page shows.
     """
 
     def prefix_pattern(value: str) -> str:
@@ -147,17 +150,25 @@ def search_providers(
         conditions.append(PROVIDERS.c.specialty.ilike(bindparam("specialty")))
         params["specialty"] = prefix_pattern(specialty)
 
-    page = (
-        select(PROVIDERS)
-        .where(*conditions)
-        .order_by(PROVIDERS.c.id)
-        .limit(bindparam("limit"))
-        .offset(bindparam("offset"))
-    )
+    if name is not None:
+        conditions.append(
+            or_(
+                PROVIDERS.c.first_name.ilike(bindparam("name")),
+                PROVIDERS.c.last_name.ilike(bindparam("name")),
+            )
+        )
+        params["name"] = prefix_pattern(name)
+
+    page = select(PROVIDERS).where(*conditions).order_by(PROVIDERS.c.id)
+    page_params = {**params, "offset": offset}
+    if count is not None:
+        page = page.limit(bindparam("limit"))
+        page_params["limit"] = count
+    page = page.offset(bindparam("offset"))
     matches = select(func.count()).select_from(PROVIDERS).where(*conditions)
 
     with read_only_connection() as conn:
-        rows = conn.execute(page, {**params, "limit": count, "offset": offset}).mappings().all()
+        rows = conn.execute(page, page_params).mappings().all()
         total = conn.execute(matches, params).scalar_one()
 
     return [dict(row) for row in rows], total

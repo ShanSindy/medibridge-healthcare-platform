@@ -177,6 +177,13 @@ helpers these modules share; `tests/test_pg_helpers.py` checks that its identity
 refuses a connection attached to any other database, and that a refused engine is
 disposed.
 
+`tests/test_directory_api.py` covers the REST list search and paging for patients and
+providers (105 tests) against this run's disposable database, with fixed expected results:
+the unfiltered lists and the FHIR searches, which must not change; each filter alone and
+combined; `%`, `_`, backslash and injection-style values matched literally; empty results;
+the `limit` and `offset` boundaries, the default page of 25 and invalid values (`422`);
+totals, page contents and id order across pages; and the role rules.
+
 | Module | What it checks | Tests |
 |---|---|---|
 | `test_pg_appointments.py` | Overlap rules from migration 005 through the real routes: identical, partial, containing and contained intervals, back-to-back, other providers, UTC offsets, cancelled and completed appointments, updates | 14 |

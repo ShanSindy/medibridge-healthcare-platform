@@ -19,8 +19,8 @@ connections, if a request ever created the engine.
 | [routers/system.py](../routers/system.py) | `GET /`, `GET /health` | None |
 | [routers/auth.py](../routers/auth.py) | login, current user, admin check | `auth_service` → `user_service` |
 | [routers/audit_logs.py](../routers/audit_logs.py) | `GET /audit-logs` | `audit_service` (shared SQLAlchemy engine) |
-| [routers/patients.py](../routers/patients.py) | Patient CRUD | Reads: `patient_service` (shared SQLAlchemy engine). Writes: SQLAlchemy Core in `db_engine.write_transaction()` in the handlers, audit rows via `audit.log_audit_event` on the same connection |
-| [routers/providers.py](../routers/providers.py) | Provider CRUD | `provider_service` (reads and writes on the shared SQLAlchemy engine) |
+| [routers/patients.py](../routers/patients.py) | Patient CRUD and the directory list search (filters and paging, `X-Total-Count`) | Reads: `patient_service` (shared SQLAlchemy engine). Writes: SQLAlchemy Core in `db_engine.write_transaction()` in the handlers, audit rows via `audit.log_audit_event` on the same connection |
+| [routers/providers.py](../routers/providers.py) | Provider CRUD and the directory list search (filters and paging, `X-Total-Count`) | `provider_service` (reads and writes on the shared SQLAlchemy engine) |
 | [routers/appointments.py](../routers/appointments.py) | Appointment create, read, list, update, cancel | `appointment_service` (reads and writes on the shared SQLAlchemy engine) |
 | [routers/hl7.py](../routers/hl7.py) | `POST /hl7/adt` | `hl7_service` (with `hl7_tracking`) |
 | [routers/fhir.py](../routers/fhir.py) | CapabilityStatement, Patient, Practitioner, PractitionerRole | `patient_service` reads for Patient, identifier reads in `database.py` (both on the shared SQLAlchemy engine); `provider_service` reads (shared SQLAlchemy engine) for Practitioner and PractitionerRole |
@@ -41,7 +41,7 @@ Tests enforce these rules (see
 | [auth_service.py](../auth_service.py) | Username and password check, including a dummy hash check for unknown users |
 | [user_service.py](../user_service.py) | Create and look up users (shared engine; the provisioning CLI's insert runs on its own connection) |
 | [provider_service.py](../provider_service.py), [appointment_service.py](../appointment_service.py) | SQL for providers and appointments |
-| [patient_service.py](../patient_service.py) | Patient reads: list, lookup, and the FHIR search with its page and total |
+| [patient_service.py](../patient_service.py) | Patient reads: list, lookup, and the filtered search (REST list and FHIR Patient search) with its page and total |
 | [audit.py](../audit.py), [audit_service.py](../audit_service.py) | Write audit events (optionally inside the caller's transaction); read them |
 | [hl7_parser.py](../hl7_parser.py), [hl7_service.py](../hl7_service.py), [hl7_tracking.py](../hl7_tracking.py), [hl7_ack.py](../hl7_ack.py) | Parse and validate ADT messages, write patients, track message IDs, build ACKs |
 | [fhir.py](../fhir.py) | Map database records to FHIR resources; build `OperationOutcome` |
@@ -140,19 +140,20 @@ Tests enforce these rules (see
     the connect timeout, or a network stall. `get_connection()` connections, and so
     `migrate.py`, do not inherit this application-configured, transaction-local
     policy; existing PostgreSQL server or session timeout settings may still apply.
-  - Provider search runs its page and its total in one READ COMMITTED transaction, as
-    before: each statement sees the data committed when it starts, so a provider added
-    or removed in between can make the total disagree with the page.
+  - Patient and provider search (REST and FHIR) run their page and their total in one
+    READ COMMITTED transaction: each statement sees the data committed when it starts, so
+    a patient or provider added or removed in between can make the total disagree with the
+    page.
   - The engine belongs to the process. It is created on first use, never at startup,
     and disposed at application shutdown; connections still checked out at that moment
     are not interrupted (see the ADR for the exact contract).
   - The pool limit applies per process and only to the engine. The engine can hold at
     most the number of worker processes × (pool size + overflow) connections; the
     application opens no other connections.
-- **SQL.** All values are passed as query parameters. The search and filter queries
-  (FHIR Patient search, appointment list) assemble their `WHERE` clause from fixed
-  fragments in the code; provider search builds it with SQLAlchemy Core expressions and
-  bound parameters. User input never becomes SQL text.
+- **SQL.** All values are passed as query parameters. Patient and provider search (REST
+  and FHIR) build their `WHERE` clause with SQLAlchemy Core expressions and bound
+  parameters; the appointment list assembles its clause from fixed fragments in the code.
+  User input never becomes SQL text.
 - **Constraints.** The schema enforces foreign keys, uniqueness (provider email,
   username, user email, patient identifier, HL7 message ID), value checks, and an
   exclusion constraint against overlapping scheduled appointments for a provider
