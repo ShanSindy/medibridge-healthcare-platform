@@ -39,7 +39,7 @@ CONTRACT = [
         "list_audit_logs",
         "list_audit_logs_audit_logs_get",
         ("admin",),
-        None,
+        "AuditLogList",
         None,
         (),
         ["200"],
@@ -139,6 +139,17 @@ CONTRACT = [
         "receive_hl7_adt_hl7_adt_post",
         ("admin", "clinician"),
         None,
+        None,
+        ("HL7 Integration",),
+        ["200"],
+    ),
+    (
+        "GET",
+        "/hl7/messages",
+        "list_hl7_message_activity",
+        "list_hl7_message_activity_hl7_messages_get",
+        ("admin",),
+        "HL7MessageList",
         None,
         ("HL7 Integration",),
         ["200"],
@@ -378,6 +389,7 @@ PROBES = {
     ("GET", "/fhir/Patient/{patient_id}"): ("/fhir/Patient/999999", {}, 404),
     ("GET", "/fhir/Patient"): ("/fhir/Patient", {}, 200),
     ("POST", "/hl7/adt"): ("/hl7/adt", {}, 415),
+    ("GET", "/hl7/messages"): ("/hl7/messages", {}, 200),
     ("POST", "/providers"): ("/providers", {"json": {}}, 422),
     ("GET", "/providers"): ("/providers", {}, 200),
     ("GET", "/providers/{provider_id}"): ("/providers/999999", {}, 404),
@@ -446,8 +458,8 @@ def _contract_id(entry):
 
 def test_contract_table_is_complete_and_unique():
     keys = [(m, p) for m, p, *_ in CONTRACT]
-    assert len(keys) == 31
-    assert len(set(keys)) == 31
+    assert len(keys) == 32
+    assert len(set(keys)) == 32
     assert set(keys) == set(PROBES)
 
 
@@ -459,7 +471,7 @@ def test_framework_routes_are_present_and_separate():
     routes = _effective_routes()
     framework = {(c.path, c.name) for c in routes if not isinstance(c.original_route, APIRoute)}
     assert framework == FRAMEWORK_ROUTES
-    assert len(routes) == 31 + 4
+    assert len(routes) == 32 + 4
 
 
 @pytest.mark.parametrize("entry", CONTRACT, ids=_contract_id)

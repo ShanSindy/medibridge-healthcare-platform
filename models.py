@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
 
 
 class Patient(BaseModel):
@@ -230,3 +230,43 @@ class DashboardTrends(BaseModel):
     appointments: DashboardAppointmentSeries | None = None
     providers: DashboardProviderSeries | None = None
     hl7: DashboardHl7Series | None = None
+
+
+class HL7MessageItem(BaseModel):
+    id: int
+    sending_application: str
+    sending_facility: str
+    message_type: str
+    status: str
+    received_at: datetime
+
+    @field_serializer("received_at")
+    def serialize_received_at(self, value: datetime) -> str:
+        return value.isoformat()
+
+
+class HL7MessageList(BaseModel):
+    limit: int
+    offset: int
+    items: list[HL7MessageItem]
+
+
+class AuditLogItem(BaseModel):
+    id: int
+    user_id: int | None
+    action: str
+    resource_type: str
+    resource_id: str | None
+    outcome: str
+    created_at: datetime
+
+    @field_serializer("created_at")
+    def serialize_created_at(self, value: datetime) -> str:
+        # Same text as before the typed model (isoformat keeps the offset, never "Z").
+        return value.isoformat()
+
+
+class AuditLogList(BaseModel):
+    limit: int
+    offset: int
+    items: list[AuditLogItem]

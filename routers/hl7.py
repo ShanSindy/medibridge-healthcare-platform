@@ -1,12 +1,17 @@
 """HL7 v2 ADT message intake (A04 registration, A08 update) with optional HL7 ACK responses."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from datetime import datetime
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from auth_dependencies import require_permission
 from hl7_ack import generate_hl7_ack
 from hl7_parser import parse_hl7_message
 from hl7_service import register_patient_from_hl7, update_patient_from_hl7
+from hl7_tracking import list_hl7_messages
+from models import HL7MessageList
 
 router = APIRouter()
 
@@ -72,3 +77,33 @@ async def receive_hl7_adt(request: Request):
         return Response(content=ack, media_type="application/hl7-v2")
 
     return result
+
+
+@router.get(
+    "/hl7/messages",
+    tags=["HL7 Integration"],
+    response_model=HL7MessageList,
+    dependencies=[Depends(require_permission("integration:read"))],
+)
+def list_hl7_message_activity(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=9223372036854775807),
+    sending_application: str | None = Query(default=None, min_length=1, max_length=100),
+    sending_facility: str | None = Query(default=None, min_length=1, max_length=100),
+    message_type: Literal["ADT^A04", "ADT^A08"] | None = None,
+    received_from: datetime | None = None,
+    received_to: datetime | None = None,
+):
+    """HL7 message activity (metadata only), newest first. Admin only."""
+    try:
+        return list_hl7_messages(
+            limit=limit,
+            offset=offset,
+            sending_application=sending_application,
+            sending_facility=sending_facility,
+            message_type=message_type,
+            received_from=received_from,
+            received_to=received_to,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

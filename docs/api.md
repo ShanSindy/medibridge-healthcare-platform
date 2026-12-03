@@ -48,6 +48,7 @@ checked before the request body is validated.
 | PUT | `/appointments/{appointment_id}` | `appointments:write` | 200 |
 | PATCH | `/appointments/{appointment_id}/cancel` | `appointments:write` | 200 |
 | POST | `/hl7/adt` | `patients:write` (admin, clinician) | 200 |
+| GET | `/hl7/messages` | `integration:read` (admin) | 200 |
 | GET | `/fhir/metadata` | Public | 200 |
 | GET | `/fhir/Patient`, `/fhir/Patient/{patient_id}` | `patients:read` | 200 |
 | GET | `/fhir/Practitioner`, `/fhir/Practitioner/{practitioner_id}` | `providers:read` | 200 |
@@ -403,6 +404,41 @@ reassessed first.
 curl -s -H "$AUTH" "$API/audit-logs?limit=20&offset=0"
 ```
 
-Admin only. Returns `{"limit": 20, "offset": 0, "items": [...]}`, newest first. `limit`
-is 1–100 (default 50). Only REST patient create, update and delete write audit events;
+Admin only. Returns `{"limit": 20, "offset": 0, "items": [...]}`, newest first (created
+time, then id). `limit` is 1–100 (default 50); `offset` is 0 to 9223372036854775807 (the
+PostgreSQL bigint maximum, so a huge offset is a `422`, not a server error). Each item has
+exactly `id`, `user_id`, `action`, `resource_type`, `resource_id`, `outcome` and
+`created_at` (ISO 8601 with offset); the `details` column is never returned, and there is
+no total count.
+
+Optional filters, all exact (case-sensitive) matches combined with AND: `action`,
+`resource_type`, `resource_id` (1–100 characters each), `outcome` (`success` or
+`failure`), `user_id` (integer 1–2147483647), and `created_from` / `created_to`
+(timezone-aware ISO 8601, converted to UTC; `created_from` inclusive, `created_to`
+exclusive). Naive, malformed, equal or inverted bounds and out-of-range values return
+`422`; the error text never contains stored data. Filter values are bound parameters.
+
+Only REST patient create, update and delete write audit events;
 see [security.md](security.md#known-limitations).
+
+### HL7 messages
+
+```bash
+curl -s -H "$AUTH" "$API/hl7/messages?message_type=ADT%5EA04&limit=20"
+```
+
+Admin only (`integration:read`); other roles get `403`, unauthenticated callers `401`.
+Returns `{"limit", "offset", "items"}`, newest first (`received_at`, then `id`, so paging is
+stable when timestamps tie). `limit` is 1–100 (default 50); `offset` is 0 to
+9223372036854775807. Each item has exactly `id`, `sending_application`,
+`sending_facility`, `message_type`, `status` and `received_at`. The message control ID, the
+raw message and patient identifiers are never returned. The sender fields are externally
+supplied metadata, shown only to admins.
+
+Optional filters, exact and AND-combined: `sending_application` and `sending_facility`
+(1–100 characters; an API policy, not a database constraint, since the columns are
+unbounded text), `message_type` (exactly `ADT^A04` or `ADT^A08`), and `received_from` /
+`received_to` (timezone-aware ISO 8601, converted to UTC; `received_from` inclusive,
+`received_to` exclusive). There is no status or control-ID filter; unknown query
+parameters are ignored. Malformed, naive, equal or inverted bounds and out-of-range values
+return `422`.
