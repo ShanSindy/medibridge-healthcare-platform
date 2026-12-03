@@ -15,8 +15,9 @@ All examples use fictional data. Never send real patient information.
 - Errors use FastAPI's format, `{"detail": ...}`. Request validation failures return
   `422` with a list of problems in `detail`. FHIR endpoints return 404 and 422 errors as
   FHIR `OperationOutcome` resources instead.
-- Lists (`GET /patients`, `GET /providers`, `GET /appointments`) return every matching
-  record; there is no pagination.
+- Lists (`GET /patients`, `GET /providers`, `GET /appointments`) return every record when
+  no query parameter is given. `GET /patients` and `GET /providers` also accept filters and
+  paging, described under [Directory search](#directory-search).
 
 ## Operations and access
 
@@ -175,6 +176,63 @@ PROVIDER_ID=$(curl -s -X POST "$API/providers" -H "$AUTH" -H "Content-Type: appl
 duplicate email returns `409 {"detail": "A provider with this email already exists."}`.
 `GET /providers` and `GET /providers/{provider_id}` are available to every role;
 `PUT` and `DELETE` are admin-only.
+
+### Directory search
+
+`GET /patients` and `GET /providers` return every record, ordered by `id`, when no query
+parameter is given, with no `X-Total-Count` header. When any parameter below is given, the
+response is the filtered and/or paged list, with `X-Total-Count` set to the number of records
+that match the filters before paging. The body holds the page; the item fields are the same
+as in the unfiltered list.
+
+| Endpoint | Filter parameters | Paging parameters |
+|---|---|---|
+| `GET /patients` | `family`, `given`, `identifier` | `limit`, `offset` |
+| `GET /providers` | `name`, `specialty` | `limit`, `offset` |
+
+Matching rules:
+
+- `family` (patients) and `given` (patients) match the start of the last name and of the
+  first name, ignoring case.
+- `name` (providers) matches a provider whose first name or last name starts with the value,
+  ignoring case. It does not match a full name such as `Jane Smith`.
+- `specialty` (providers) matches the start of the specialty, ignoring case.
+- `identifier` (patients) matches a patient that has an identifier with exactly this value.
+  `system|value` also requires the identifier's system to be exactly `system`. The value is
+  split at the first `|`, so `urn:pipe|a|b` means system `urn:pipe` and value `a|b`. A patient
+  with several matching identifiers is returned once.
+- Several filters combine with AND.
+- Matching is prefix-only, with no infix or fuzzy matching. `%`, `_` and `\` in a value match
+  literally. Values are used exactly as sent: nothing is trimmed or normalized.
+- Empty values differ by filter kind. An empty prefix value (`family=`, `given=`, `name=`,
+  `specialty=`) is a prefix of every value, so it matches every record that has that field.
+  An empty `identifier` is an exact match: `identifier=` and `identifier=system|` match only
+  an identifier whose value is empty, so they return no patients in normal data.
+- The patient list never returns identifiers or MRNs. The `identifier` filter matches them
+  without returning them.
+
+Paging:
+
+- `limit` is an integer from 1 to 100.
+- `offset` is an integer from 0 to 9223372036854775807.
+- With `limit` alone, the offset is 0. With `offset` alone, the page size is 25. With neither
+  (a filtered request with no `limit` or `offset`), every matching row is returned in one
+  list. A request with no parameters at all is the unfiltered list, with no header.
+- Pages follow id order. An `offset` past the last match returns `[]` with the total still set.
+- Invalid values (for example `limit=0`, `limit=101`, `offset=-1`, or a non-integer) return
+  `422` with the usual validation detail.
+
+```bash
+curl -s -i -H "$AUTH" "$API/patients?family=smi&limit=2&offset=2" | grep -i "^x-total-count"
+curl -s -H "$AUTH" "$API/providers?specialty=card"
+```
+
+The page and the total come from two statements in one read-only READ COMMITTED transaction.
+Each statement sees the data committed when it starts, so a patient or provider created or
+deleted between the two can make `X-Total-Count` disagree with the page; there is no cursor.
+Access rules are the same as for the unfiltered lists. The application does not configure CORS.
+A browser on another origin can read `X-Total-Count` only if the deployment's CORS settings
+expose that header.
 
 ### Appointments
 
