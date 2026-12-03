@@ -1,4 +1,5 @@
 import json
+from contextlib import contextmanager
 
 import pytest
 
@@ -39,13 +40,34 @@ class FakeConnection:
         self.committed = True
 
 
+class FakeManagedTransaction:
+    """Stands in for db_engine.write_transaction(): records the statement and the commit."""
+
+    def __init__(self):
+        self.params = None
+        self.committed = False
+
+    @contextmanager
+    def __call__(self):
+        yield self
+        self.committed = True  # the block ended normally
+
+    def execute(self, statement):
+        compiled = statement.compile()
+        self.query = str(compiled)
+        self.params = [
+            compiled.params[name]
+            for name in ("user_id", "action", "resource_type", "resource_id", "outcome", "details")
+        ]
+
+
 def test_log_audit_event_success(monkeypatch):
-    fake_connection = FakeConnection()
+    fake_connection = FakeManagedTransaction()
 
     monkeypatch.setattr(
         audit,
-        "get_connection",
-        lambda: fake_connection,
+        "write_transaction",
+        fake_connection,
     )
 
     audit.log_audit_event(
@@ -59,8 +81,8 @@ def test_log_audit_event_success(monkeypatch):
 
     assert fake_connection.committed is True
 
-    query = fake_connection.fake_cursor.query
-    params = fake_connection.fake_cursor.params
+    query = fake_connection.query
+    params = fake_connection.params
 
     assert "INSERT INTO audit_logs" in query
     assert params[0] == 1
@@ -72,12 +94,12 @@ def test_log_audit_event_success(monkeypatch):
 
 
 def test_log_audit_event_without_optional_fields(monkeypatch):
-    fake_connection = FakeConnection()
+    fake_connection = FakeManagedTransaction()
 
     monkeypatch.setattr(
         audit,
-        "get_connection",
-        lambda: fake_connection,
+        "write_transaction",
+        fake_connection,
     )
 
     audit.log_audit_event(
@@ -86,7 +108,7 @@ def test_log_audit_event_without_optional_fields(monkeypatch):
         outcome="success",
     )
 
-    params = fake_connection.fake_cursor.params
+    params = fake_connection.params
 
     assert params[0] is None
     assert params[3] is None
@@ -107,7 +129,7 @@ def test_log_audit_event_rejects_invalid_outcome(
 
     monkeypatch.setattr(
         audit,
-        "get_connection",
+        "write_transaction",
         unexpected_connection,
     )
 
@@ -127,7 +149,7 @@ def test_log_audit_event_uses_existing_transaction(monkeypatch):
 
     monkeypatch.setattr(
         audit,
-        "get_connection",
+        "write_transaction",
         unexpected_connection,
     )
 

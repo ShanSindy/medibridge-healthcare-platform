@@ -45,9 +45,9 @@ Tests enforce these rules (see
 | [audit.py](../audit.py), [audit_service.py](../audit_service.py) | Write audit events (optionally inside the caller's transaction); read them |
 | [hl7_parser.py](../hl7_parser.py), [hl7_service.py](../hl7_service.py), [hl7_tracking.py](../hl7_tracking.py), [hl7_ack.py](../hl7_ack.py) | Parse and validate ADT messages, write patients, track message IDs, build ACKs |
 | [fhir.py](../fhir.py) | Map database records to FHIR resources; build `OperationOutcome` |
-| [database.py](../database.py) | `get_connection()` from the `DB_*` settings; patient identifier reads (shared engine) |
+| [database.py](../database.py) | Patient identifier reads (shared engine); `get_connection()`, a plain psycopg connection kept for `migrate.py` and test setup, not used by the application |
 | [db_engine.py](../db_engine.py) | The shared SQLAlchemy engine: validated `DB_*` settings, one bounded connection pool per process |
-| [db_errors.py](../db_errors.py) | Map named constraint violations to 404 or 409 responses, per endpoint |
+| [db_errors.py](../db_errors.py) | Map named constraint violations to 404 or 409 responses, per endpoint; raise the native psycopg error where that is the contract |
 | [models.py](../models.py) | Pydantic request and response models |
 | [migrate.py](../migrate.py), [migrations/](../migrations) | Plain SQL schema migrations, applied in order and recorded in `schema_migrations` |
 | [db_schema.py](../db_schema.py) | The schema as SQLAlchemy Core metadata, descriptive only and checked against the migrations ([ADR 0002](decisions/0002-schema-metadata-and-drift-check.md)); not used at runtime |
@@ -56,11 +56,17 @@ Tests enforce these rules (see
 
 ## Data access
 
-- **Connections.** Database access is moving to SQLAlchemy Core one service at a time
-  (see [ADR 0001](decisions/0001-shared-sqlalchemy-engine.md)); both paths exist today.
-  - Most operations open their own connection with `database.get_connection()` (psycopg 3,
-    no pool, no connection timeout). Connection blocks commit when they finish normally
-    and roll back when an exception escapes.
+- **Connections.** All application database access uses SQLAlchemy Core on the shared
+  engine (see [ADR 0001](decisions/0001-shared-sqlalchemy-engine.md)). The remaining
+  native psycopg connections are intentional and outside the application's request path:
+  - `migrate.py` applies the historical SQL migrations on `database.get_connection()` (psycopg
+    3, no pool, no connection timeout). It is still how fresh databases are initialized and
+    how existing databases are kept current: adopting an existing database into Alembic is
+    not authorized ([ADR 0003](decisions/0003-alembic-baseline.md)), so it is retained
+    unchanged. Tests also use `get_connection()` to set up and verify data.
+  - The provisioning CLI and the demo seeding script open their own psycopg connections,
+    described below. The Alembic environment builds its own short-lived engine from the
+    same settings, and `schema_inspection.py` only takes a connection from its caller.
   - The audit-log read (`audit_service`), the provider reads (`provider_service`:
     list, lookup and search, also behind FHIR Practitioner and PractitionerRole) and the
     appointment reads (`appointment_service`: list with its optional patient, provider
@@ -120,8 +126,11 @@ Tests enforce these rules (see
     without claiming whether it was applied (the sender can resend the message).
     The processed-message lookup (`hl7_tracking.get_processed_hl7_message`) reads through
     `db_engine.read_only_connection()`.
-  - Standalone audit events (`log_audit_event` without a connection) and `migrate.py`
-    still use `get_connection()`.
+  - Audit events: with a caller's connection (SQLAlchemy inside `write_transaction()`, or
+    psycopg) the event joins the caller's transaction and nothing is committed, rolled
+    back or closed by the audit call; without one, the event is committed in its own
+    `db_engine.write_transaction()` and a database error is raised as the native psycopg
+    error, as before.
   - Every engine transaction starts with a transaction-local `statement_timeout` and
     `lock_timeout`: the configured limit (30 s and 5 s by default), or the session's own
     value where that is stricter (0, "disabled", never counts as stricter). They end
@@ -129,9 +138,8 @@ Tests enforce these rules (see
     for a lock; there is no deadline for a whole request or transaction of several
     statements, and they do not bound the wait for a free connection (pool timeout),
     the connect timeout, or a network stall. `get_connection()` connections, and so
-    standalone audit events and `migrate.py`, do not inherit this
-    application-configured, transaction-local policy; existing PostgreSQL
-    server or session timeout settings may still apply to them.
+    `migrate.py`, do not inherit this application-configured, transaction-local
+    policy; existing PostgreSQL server or session timeout settings may still apply.
   - Provider search runs its page and its total in one READ COMMITTED transaction, as
     before: each statement sees the data committed when it starts, so a provider added
     or removed in between can make the total disagree with the page.
@@ -139,8 +147,8 @@ Tests enforce these rules (see
     and disposed at application shutdown; connections still checked out at that moment
     are not interrupted (see the ADR for the exact contract).
   - The pool limit applies per process and only to the engine. The engine can hold at
-    most the number of worker processes × (pool size + overflow) connections; every
-    connection opened through `get_connection()` comes on top, without a limit.
+    most the number of worker processes × (pool size + overflow) connections; the
+    application opens no other connections.
 - **SQL.** All values are passed as query parameters. The search and filter queries
   (FHIR Patient search, appointment list) assemble their `WHERE` clause from fixed
   fragments in the code; provider search builds it with SQLAlchemy Core expressions and

@@ -434,3 +434,27 @@ Status: proposed. Date: 2026-12-02.
   Database errors now reach the router as SQLAlchemy wrappers (parameters hidden); the
   responses are unchanged.
 - Standalone audit events and `migrate.py` stay on `get_connection()`.
+
+## Amendment: legacy connection retirement (Phase 2, Milestone 13)
+
+Status: proposed. Date: 2026-12-02.
+
+- Standalone audit events (`audit.log_audit_event` without a connection; no production
+  caller) are written in `db_engine.write_transaction()`. Their contract is kept: the
+  same row, None returned, validation before any database work, and the native psycopg
+  error on failure. The wrapper-discarding helper used by user data access since
+  Milestone 10 moves unchanged to `db_errors.native_errors()` and serves both. The modes
+  with a caller's connection are unchanged.
+- With this, no application module calls `database.get_connection()`; a test enforces it.
+- Retained, not retired: `database.get_connection()` and `migrate.py`. `migrate.py` applies
+  the historical migrations, is how fresh databases are initialized and existing ones kept
+  current, and builds every test session database; Alembic adoption of existing databases
+  is not authorized (ADR 0003). Tests use `get_connection()` for setup and verification.
+  The provisioning CLI and `seed_demo_data.py` keep their own intentional psycopg
+  connections; the Alembic environment builds its own short-lived engine, and
+  `schema_inspection.py` takes its caller's connection.
+- Consequences: standalone audit events use the engine's pool and its statement and lock
+  timeouts; an exhausted pool raises SQLAlchemy's pool TimeoutError (not a psycopg
+  error), which the previous per-call connection could not produce, and a missing
+  `DB_HOST`, `DB_PORT`, `DB_NAME` or `DB_USER` raises `DatabaseConfigurationError` instead
+  of falling back to libpq defaults (see the engine settings above).

@@ -22,6 +22,13 @@ PATIENT_IDENTIFIERS = table(
 
 
 def get_connection():
+    """
+    A new psycopg connection from the DB_* settings, outside the shared engine.
+
+    Kept for migrate.py (the historical SQL migrations, still the way fresh and existing
+    databases are built) and for tests that set up or verify data on their own connection.
+    Application code uses db_engine.read_only_connection() and write_transaction().
+    """
     return psycopg.connect(
         host=os.getenv("DB_HOST"),
         port=os.getenv("DB_PORT"),

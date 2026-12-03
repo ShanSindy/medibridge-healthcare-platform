@@ -31,10 +31,10 @@ stall between the application and the server. Optional TCP keepalives
 an idle connection; there is still no read timeout for a statement in progress.
 They need a transaction: under AUTOCOMMIT, which nothing here uses, they do not apply.
 
-`database.get_connection()` does not use this pool: it still opens a new psycopg
-connection for every call. Services move to the engine one at a time. The pool bounds
-only this engine's connections, per process: with several worker processes the limit
-applies to each, and connections opened through `get_connection()` come on top.
+All application database access uses this engine. `database.get_connection()`, kept
+for `migrate.py` and test setup, does not use this pool: it opens a new psycopg
+connection for every call. The pool bounds only this engine's connections, per process:
+with several worker processes the limit applies to each.
 """
 
 import os
