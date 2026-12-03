@@ -43,7 +43,7 @@ automatically. Existing databases are never used. Tests are collected only from 
 
 Two test modules protect the structure of the API:
 
-- `tests/test_api_contract.py` holds an explicit table of all 29 operations (method, path,
+- `tests/test_api_contract.py` holds an explicit table of all 31 operations (method, path,
   handler name, operation ID, access rule, response model, status code, tags) and checks
   the application against it: the registered routes and the four FastAPI documentation
   routes, the OpenAPI document, routing through real requests, `401` for every protected
@@ -66,6 +66,13 @@ because FastAPI includes routers lazily, and read some route attributes such as
 `route.dependant`. These are framework details that a FastAPI upgrade can change; if the
 tests fail after an upgrade, check them before suspecting the application. The
 behavioural checks (real requests, the role matrix, OpenAPI) do not depend on them.
+
+`tests/test_dashboard_api.py` tests the dashboard endpoints on the session's disposable
+database with a fixed clock: the role matrix and exact response key sets, no SQL for
+sections a caller cannot see, empty-database zero-fill, distribution reconciliation, age
+bands (birthdays and Feb 29), single `as_of` capture, half-open UTC window boundaries,
+trend date validation (including year 1 and a window ending today) and zero-filled
+ascending series.
 
 ## PostgreSQL integration tests
 

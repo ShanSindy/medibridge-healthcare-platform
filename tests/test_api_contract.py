@@ -330,6 +330,28 @@ CONTRACT = [
         (),
         ["200"],
     ),
+    (
+        "GET",
+        "/dashboard/summary",
+        "get_dashboard_summary",
+        "get_dashboard_summary_dashboard_summary_get",
+        ("admin", "clinician"),
+        "DashboardSummary",
+        None,
+        ("Dashboard",),
+        ["200"],
+    ),
+    (
+        "GET",
+        "/dashboard/trends",
+        "get_dashboard_trends",
+        "get_dashboard_trends_dashboard_trends_get",
+        ("admin", "clinician"),
+        "DashboardTrends",
+        None,
+        ("Dashboard",),
+        ["200"],
+    ),
 ]
 
 # Routes FastAPI adds itself (documentation), kept separate from the API.
@@ -373,6 +395,8 @@ PROBES = {
     ("GET", "/fhir/Practitioner"): ("/fhir/Practitioner", {}, 200),
     ("GET", "/fhir/PractitionerRole/{role_id}"): ("/fhir/PractitionerRole/999999", {}, 404),
     ("GET", "/fhir/PractitionerRole"): ("/fhir/PractitionerRole", {}, 200),
+    ("GET", "/dashboard/summary"): ("/dashboard/summary", {}, 200),
+    ("GET", "/dashboard/trends"): ("/dashboard/trends", {}, 200),
 }
 
 client = TestClient(app)
@@ -422,8 +446,8 @@ def _contract_id(entry):
 
 def test_contract_table_is_complete_and_unique():
     keys = [(m, p) for m, p, *_ in CONTRACT]
-    assert len(keys) == 29
-    assert len(set(keys)) == 29
+    assert len(keys) == 31
+    assert len(set(keys)) == 31
     assert set(keys) == set(PROBES)
 
 
@@ -435,7 +459,7 @@ def test_framework_routes_are_present_and_separate():
     routes = _effective_routes()
     framework = {(c.path, c.name) for c in routes if not isinstance(c.original_route, APIRoute)}
     assert framework == FRAMEWORK_ROUTES
-    assert len(routes) == 29 + 4
+    assert len(routes) == 31 + 4
 
 
 @pytest.mark.parametrize("entry", CONTRACT, ids=_contract_id)

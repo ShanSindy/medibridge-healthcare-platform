@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 
 import db_engine
 from fhir import create_operation_outcome
-from routers import appointments, audit_logs, auth, hl7, patients, providers, system
+from routers import appointments, audit_logs, auth, dashboard, hl7, patients, providers, system
 from routers import fhir as fhir_routes
 
 
@@ -64,3 +64,4 @@ app.include_router(hl7.router)
 app.include_router(providers.router)
 app.include_router(appointments.router)
 app.include_router(auth.router)
+app.include_router(dashboard.router)
