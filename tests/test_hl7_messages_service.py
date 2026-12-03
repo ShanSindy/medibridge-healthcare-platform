@@ -115,10 +115,10 @@ def test_sender_sql_like_payloads_are_literal(direct, name, payload):
 
 @pytest.mark.parametrize("name", ["sending_application", "sending_facility"])
 def test_sender_length_and_emptiness(direct, name):
-    for bad in ("", "a" * 256, 5):
+    for bad in ("", "a" * 101, 5):
         with pytest.raises(ValueError):
             list_hl7_messages(**{name: bad})
-    assert list_hl7_messages(**{name: "a" * 255})["items"] == []
+    assert list_hl7_messages(**{name: "a" * 100})["items"] == []
     assert list_hl7_messages(**{name: " "})["items"] == []  # no trimming
 
 

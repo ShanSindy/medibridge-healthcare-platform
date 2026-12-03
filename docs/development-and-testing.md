@@ -74,6 +74,13 @@ bands (birthdays and Feb 29), single `as_of` capture, half-open UTC window bound
 trend date validation (including year 1 and a window ending today) and zero-filled
 ascending series.
 
+`tests/test_hl7_messages_api.py` and `tests/test_audit_logs_api.py` test `GET /hl7/messages` and the
+`GET /audit-logs` filters on the disposable database: the role matrix, no query after a
+denial, exact response field sets, an unfiltered audit characterization test, each filter
+alone and combined, exact case-sensitive matching and inert SQL-like input, half-open UTC
+time bounds, stable paging with equal timestamps, integer and datetime bounds (422, not
+500) and the typed OpenAPI schemas.
+
 ## PostgreSQL integration tests
 
 The `tests/test_pg_*.py` modules check behaviour that depends on PostgreSQL itself:

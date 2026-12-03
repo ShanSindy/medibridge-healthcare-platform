@@ -26,8 +26,8 @@ _SOURCE_AND_CONTROL_ID = ("sending_application", "sending_facility", "message_co
 
 _MAX_LIMIT = 100
 _MAX_OFFSET = 9223372036854775807  # BIGINT maximum
-# Proposed API policy, not a schema constraint: the sender columns are unbounded TEXT.
-_MAX_SENDER_LENGTH = 255
+# API policy (100 characters), not a schema constraint: the sender columns are unbounded TEXT.
+_MAX_SENDER_LENGTH = 100
 _MESSAGE_TYPES = frozenset({"ADT^A04", "ADT^A08"})
 
 

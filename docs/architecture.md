@@ -18,12 +18,12 @@ connections, if a request ever created the engine.
 |---|---|---|
 | [routers/system.py](../routers/system.py) | `GET /`, `GET /health` | None |
 | [routers/auth.py](../routers/auth.py) | login, current user, admin check | `auth_service` → `user_service` |
-| [routers/audit_logs.py](../routers/audit_logs.py) | `GET /audit-logs` | `audit_service` (shared SQLAlchemy engine) |
+| [routers/audit_logs.py](../routers/audit_logs.py) | `GET /audit-logs` (optional exact filters, created-time bounds, paging) | `audit_service` (shared SQLAlchemy engine) |
 | [routers/patients.py](../routers/patients.py) | Patient CRUD and the directory list search (filters and paging, `X-Total-Count`) | Reads: `patient_service` (shared SQLAlchemy engine). Writes: SQLAlchemy Core in `db_engine.write_transaction()` in the handlers, audit rows via `audit.log_audit_event` on the same connection |
 | [routers/providers.py](../routers/providers.py) | Provider CRUD and the directory list search (filters and paging, `X-Total-Count`) | `provider_service` (reads and writes on the shared SQLAlchemy engine) |
 | [routers/appointments.py](../routers/appointments.py) | Appointment create, read, list, update, cancel | `appointment_service` (reads and writes on the shared SQLAlchemy engine) |
 | [routers/dashboard.py](../routers/dashboard.py) | `GET /dashboard/summary`, `GET /dashboard/trends` (aggregate counts, per-section visibility, one `as_of` per request) | `dashboard_service` (SQLAlchemy Core aggregation in one `db_engine.read_only_connection()` per request) |
-| [routers/hl7.py](../routers/hl7.py) | `POST /hl7/adt` | `hl7_service` (with `hl7_tracking`) |
+| [routers/hl7.py](../routers/hl7.py) | `POST /hl7/adt`; `GET /hl7/messages` (admin metadata list, filters and paging) | `hl7_service` (with `hl7_tracking`); the list reads through `hl7_tracking.list_hl7_messages` |
 | [routers/fhir.py](../routers/fhir.py) | CapabilityStatement, Patient, Practitioner, PractitionerRole | `patient_service` reads for Patient, identifier reads in `database.py` (both on the shared SQLAlchemy engine); `provider_service` reads (shared SQLAlchemy engine) for Practitioner and PractitionerRole |
 
 Routers are plain `APIRouter` objects without prefixes or shared dependencies. Each
