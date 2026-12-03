@@ -143,6 +143,14 @@ sign-in and current-user responses, and two concurrent creations of the same use
 hashing and verification outside any transaction, rollback and pool recovery, the native
 error raised alone (no wrapper in its chain), the lock timeout, and that a lock
 timeout or an exhausted pool during sign-in or token validation is a 500, not a 401.
+`tests/test_audit_standalone.py` covers `audit.log_audit_event` with fixed expectations, run
+against the previous `get_connection()` implementation of the standalone mode before the
+change: the committed row read back on an independent connection, validation before any
+database work, native psycopg errors (foreign key, not null) with no chained cause and
+nothing persisted, and caller-owned psycopg and SQLAlchemy connections left to the caller
+(nothing committed, rolled back or closed, no second connection). It also checks the
+standalone event in one managed read-write transaction with a clean pool, and that no
+application module calls `database.get_connection()` (only `migrate.py` does).
 `tests/test_hl7_transactions.py` covers HL7 intake with fixed expectations, run against the
 previous `get_connection()` implementation before the change: JSON results and ACK AA, AR
 and AE responses, the persisted patient, MRN identifier and tracking rows, duplicate and

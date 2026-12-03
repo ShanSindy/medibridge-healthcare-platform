@@ -1,12 +1,14 @@
 """
 Translate known PostgreSQL integrity violations into API errors.
 
-Works with both forms a database error arrives in: psycopg's own exceptions (code on
-database.get_connection()) and SQLAlchemy's wrappers (code on the shared engine), which
-carry the psycopg exception in `.orig`. The SQLSTATE and constraint name are read from
-the psycopg exception in either case.
+Works with both forms a database error arrives in: psycopg's own exceptions (a
+caller-supplied psycopg connection, or `native_errors()`) and SQLAlchemy's wrappers (code
+on the shared engine), which carry the psycopg exception in `.orig`. The SQLSTATE and
+constraint name are read from the psycopg exception in either case.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import NoReturn
 
 import psycopg
@@ -46,6 +48,24 @@ def violated_constraint(exc: BaseException) -> str | None:
     if native is None or not (native.sqlstate or "").startswith(INTEGRITY_CLASS):
         return None
     return native.diag.constraint_name
+
+
+@contextmanager
+def native_errors() -> Iterator[None]:
+    """
+    Raises the native psycopg error instead of SQLAlchemy's wrapper, for callers whose
+    contract is the native error (user data access, standalone audit events). The wrapper
+    is discarded and its link to the native error cut, so the native error has no cause and
+    no reference cycle, and the wrapper's copy of the message never appears in tracebacks.
+    """
+    try:
+        yield
+    except sa_exc.DBAPIError as exc:
+        native = exc.orig
+        if not isinstance(native, psycopg.Error):
+            raise
+        exc.__cause__ = None
+        raise native from None
 
 
 def raise_for_constraint(

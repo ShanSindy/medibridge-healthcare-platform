@@ -3,7 +3,8 @@ import json
 from sqlalchemy import column, insert, table
 from sqlalchemy.engine import Connection as EngineConnection
 
-from database import get_connection
+from db_engine import write_transaction
+from db_errors import native_errors
 
 # The columns the audit insert writes; untyped, so values go to psycopg as before.
 AUDIT_LOGS = table(
@@ -34,7 +35,9 @@ def log_audit_event(
     Connection inside db_engine.write_transaction() (the
     event then commits or rolls back with the caller's write)
     or a psycopg connection. Without a connection, the event
-    is written and committed on its own connection.
+    is written and committed in its own
+    db_engine.write_transaction(); a database error is raised
+    as the native psycopg error, as before.
 
     Never include passwords, tokens, or sensitive
     patient information in audit details.
@@ -67,20 +70,19 @@ def log_audit_event(
                 ),
             )
 
+    statement = insert(AUDIT_LOGS).values(
+        user_id=user_id,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        outcome=outcome,
+        details=json.dumps(details) if details is not None else None,
+    )
+
     if isinstance(connection, EngineConnection):
-        connection.execute(
-            insert(AUDIT_LOGS).values(
-                user_id=user_id,
-                action=action,
-                resource_type=resource_type,
-                resource_id=resource_id,
-                outcome=outcome,
-                details=json.dumps(details) if details is not None else None,
-            )
-        )
+        connection.execute(statement)
     elif connection is not None:
         insert_event(connection)
     else:
-        with get_connection() as conn:
-            insert_event(conn)
-            conn.commit()
+        with native_errors(), write_transaction() as conn:
+            conn.execute(statement)

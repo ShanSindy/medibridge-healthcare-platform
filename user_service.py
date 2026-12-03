@@ -18,13 +18,10 @@ already verified and will commit or roll back. That path never touches the share
 Password hashing happens before any connection or transaction is opened.
 """
 
-from contextlib import contextmanager
-
-import psycopg
 from sqlalchemy import bindparam, column, insert, select, table
-from sqlalchemy import exc as sa_exc
 
 from db_engine import read_only_connection, write_transaction
+from db_errors import native_errors
 from security import hash_password
 
 # Untyped, so values come back exactly as psycopg returns them, as before.
@@ -42,23 +39,6 @@ USERS = table(
 PUBLIC_COLUMNS = [
     USERS.c[name] for name in ("id", "username", "email", "role", "is_active", "created_at")
 ]
-
-
-@contextmanager
-def _native_errors():
-    """
-    Raises the native psycopg error instead of SQLAlchemy's wrapper, as before. The wrapper
-    is discarded and its link to the native error cut, so the native error has no cause and
-    no reference cycle, and the wrapper's copy of the message never appears in tracebacks.
-    """
-    try:
-        yield
-    except sa_exc.DBAPIError as exc:
-        native = exc.orig
-        if not isinstance(native, psycopg.Error):
-            raise
-        exc.__cause__ = None
-        raise native from None
 
 
 def create_user(
@@ -98,7 +78,7 @@ def create_user(
             .values(username=username, email=email, password_hash=password_hash, role=role)
             .returning(*PUBLIC_COLUMNS)
         )
-        with _native_errors(), write_transaction() as engine_conn:
+        with native_errors(), write_transaction() as engine_conn:
             created = engine_conn.execute(statement).mappings().one()
         return dict(created)
 
@@ -121,7 +101,7 @@ def get_user_by_username(username: str) -> dict | None:
 
     query = select(*USERS.c).where(USERS.c.username == bindparam("username"))
 
-    with _native_errors(), read_only_connection() as conn:
+    with native_errors(), read_only_connection() as conn:
         row = conn.execute(query, {"username": username}).mappings().one_or_none()
 
     return dict(row) if row is not None else None
@@ -132,7 +112,7 @@ def get_user_by_id(user_id: int) -> dict | None:
 
     query = select(*PUBLIC_COLUMNS).where(USERS.c.id == bindparam("user_id"))
 
-    with _native_errors(), read_only_connection() as conn:
+    with native_errors(), read_only_connection() as conn:
         row = conn.execute(query, {"user_id": user_id}).mappings().one_or_none()
 
     return dict(row) if row is not None else None
