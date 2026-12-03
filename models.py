@@ -126,3 +126,107 @@ class AppointmentUpdate(BaseModel):
             raise ValueError("Appointment end time must be after start time.")
 
         return self
+
+
+# Dashboard response schemas. Sections a caller may not see are absent from the response,
+# never zero-filled: the routes serialize with response_model_exclude_unset, so every
+# field that the service sets (including zeros) is kept and every unset section is dropped.
+
+
+class DashboardGenderCounts(BaseModel):
+    male: int
+    female: int
+    other: int
+    unknown: int
+    unrecognized: int
+
+
+class DashboardAgeBands(BaseModel):
+    band_0_17: int = Field(alias="0-17")
+    band_18_39: int = Field(alias="18-39")
+    band_40_64: int = Field(alias="40-64")
+    band_65_plus: int = Field(alias="65+")
+    invalid_dob: int
+
+
+class DashboardPatients(BaseModel):
+    total: int
+    by_gender: DashboardGenderCounts
+    age_bands: DashboardAgeBands
+
+
+class DashboardProviders(BaseModel):
+    total: int
+
+
+class DashboardStatusCounts(BaseModel):
+    scheduled: int
+    completed: int
+    cancelled: int
+
+
+class DashboardAppointments(BaseModel):
+    today: DashboardStatusCounts
+    upcoming_scheduled_7_days: int
+    by_status: DashboardStatusCounts
+
+
+class DashboardMessageTypes(BaseModel):
+    adt_a04: int = Field(alias="ADT^A04")
+    adt_a08: int = Field(alias="ADT^A08")
+    unrecognized: int
+
+
+class DashboardHl7(BaseModel):
+    processed_today: int
+    processed_total: int
+    by_message_type: DashboardMessageTypes
+
+
+class DashboardSummary(BaseModel):
+    as_of: str
+    patients: DashboardPatients | None = None
+    providers: DashboardProviders | None = None
+    appointments: DashboardAppointments | None = None
+    hl7: DashboardHl7 | None = None
+
+
+class DashboardWindow(BaseModel):
+    from_: str = Field(alias="from")
+    to: str
+    days: int
+    timezone: str
+
+
+class DashboardAppointmentDay(DashboardStatusCounts):
+    date: str
+
+
+class DashboardProviderDay(BaseModel):
+    date: str
+    created: int
+
+
+class DashboardHl7Day(BaseModel):
+    date: str
+    processed: int
+
+
+class DashboardAppointmentSeries(BaseModel):
+    series: list[DashboardAppointmentDay]
+
+
+class DashboardProviderSeries(BaseModel):
+    series: list[DashboardProviderDay]
+
+
+class DashboardHl7Series(BaseModel):
+    series: list[DashboardHl7Day]
+
+
+class DashboardTrends(BaseModel):
+    as_of: str
+    window: DashboardWindow
+    appointments: DashboardAppointmentSeries | None = None
+    providers: DashboardProviderSeries | None = None
+    hl7: DashboardHl7Series | None = None

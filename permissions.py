@@ -28,6 +28,8 @@ PERMISSIONS = {
     ),
     "users:manage": ("admin",),
     "audit:read": ("admin",),
+    "dashboard:read": ("admin", "clinician"),
+    "integration:read": ("admin",),
 }
 
 
