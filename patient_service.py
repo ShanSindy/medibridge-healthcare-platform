@@ -58,11 +58,12 @@ def search_patients(
     family: str | None = None,
     given: str | None = None,
     identifier: str | None = None,
-    count: int = 10,
+    count: int | None = 10,
     offset: int = 0,
 ) -> tuple[list[dict], int]:
     """
     One page of matching patients ordered by id, and the total number of matches.
+    count=None returns every match (no LIMIT).
 
     family and given are case-insensitive prefix matches (ILIKE), with `%`, `_` and
     backslash in the value matched literally. identifier matches a patient that has an
@@ -104,17 +105,16 @@ def search_patients(
             select(literal_column("1")).where(*has_identifier).correlate(PATIENTS).exists()
         )
 
-    page = (
-        select(PATIENTS)
-        .where(*conditions)
-        .order_by(PATIENTS.c.id)
-        .limit(bindparam("limit"))
-        .offset(bindparam("offset"))
-    )
+    page = select(PATIENTS).where(*conditions).order_by(PATIENTS.c.id)
+    page_params = {**params, "offset": offset}
+    if count is not None:
+        page = page.limit(bindparam("limit"))
+        page_params["limit"] = count
+    page = page.offset(bindparam("offset"))
     matches = select(func.count()).select_from(PATIENTS).where(*conditions)
 
     with read_only_connection() as conn:
-        rows = conn.execute(page, {**params, "limit": count, "offset": offset}).mappings().all()
+        rows = conn.execute(page, page_params).mappings().all()
         total = conn.execute(matches, params).scalar_one()
 
     return [dict(row) for row in rows], total

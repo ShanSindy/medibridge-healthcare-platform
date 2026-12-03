@@ -1,6 +1,6 @@
 """Provider directory endpoints."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.exc import IntegrityError
 
 from auth_dependencies import require_permission
@@ -11,10 +11,24 @@ from provider_service import (
     delete_provider,
     get_all_providers,
     get_provider_by_id,
+    search_providers,
     update_provider,
 )
 
 router = APIRouter()
+
+# Directory list paging: a page of 25 when only offset is given; OFFSET is a PostgreSQL
+# bigint, so larger values are refused before they reach the database.
+DEFAULT_PAGE_SIZE = 25
+MAX_OFFSET = 2**63 - 1
+
+
+def _page(limit: int | None, offset: int | None) -> tuple[int | None, int]:
+    """(count, offset) for search_providers; count None means every match."""
+    if limit is None and offset is None:
+        return None, 0
+    return (DEFAULT_PAGE_SIZE if limit is None else limit), (offset or 0)
+
 
 # Constraint violations that are client errors, per operation. The service writes on
 # the shared engine, so they arrive as SQLAlchemy IntegrityError (the psycopg error in
@@ -59,11 +73,29 @@ def create_provider_endpoint(provider: ProviderCreate):
     tags=["Providers"],
     dependencies=[Depends(require_permission("providers:read"))],
 )
-def list_providers_endpoint():
+def list_providers_endpoint(
+    response: Response,
+    name: str | None = None,
+    specialty: str | None = None,
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int | None = Query(default=None, ge=0, le=MAX_OFFSET),
+):
     """
-    Retrieve all healthcare providers.
+    Retrieve healthcare providers, ordered by id.
+
+    With no parameters, every provider is returned (no X-Total-Count header). Otherwise
+    name matches a case-insensitive prefix of the first or the last name, specialty a
+    case-insensitive prefix of the specialty, and limit (1-100) and offset page the matches;
+    offset alone uses a page of 25, and a filtered request with neither returns every
+    match. X-Total-Count gives the number of matches before paging.
     """
-    return get_all_providers()
+    if all(value is None for value in (name, specialty, limit, offset)):
+        return get_all_providers()
+
+    count, start = _page(limit, offset)
+    rows, total = search_providers(name=name, specialty=specialty, count=count, offset=start)
+    response.headers["X-Total-Count"] = str(total)
+    return rows
 
 
 @router.get(
