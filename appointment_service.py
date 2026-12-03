@@ -10,7 +10,9 @@ keys are enforced by PostgreSQL; their errors propagate as SQLAlchemy errors wit
 psycopg error in `.orig`, and the appointments router translates the known ones.
 """
 
-from sqlalchemy import bindparam, column, insert, select, table, update
+from datetime import datetime
+
+from sqlalchemy import bindparam, column, func, insert, select, table, update
 
 from db_engine import read_only_connection, write_transaction
 from models import AppointmentCreate, AppointmentUpdate
@@ -28,6 +30,18 @@ APPOINTMENTS = table(
     column("status"),
     column("reason"),
     column("created_at"),
+)
+
+# Name and specialty columns for the schedule's display fields. Inner joins: the foreign
+# keys make every appointment's patient and provider exist. Identifiers (such as the MRN)
+# are never read here.
+PATIENT_NAMES = table("patients", column("id"), column("first_name"), column("last_name"))
+PROVIDER_NAMES = table(
+    "providers",
+    column("id"),
+    column("first_name"),
+    column("last_name"),
+    column("specialty"),
 )
 
 
@@ -88,6 +102,77 @@ def get_all_appointments(
         rows = conn.execute(query, params).mappings().all()
 
     return [dict(row) for row in rows]
+
+
+def get_appointment_schedule(
+    *,
+    patient_id: int | None,
+    provider_id: int | None,
+    status: str | None,
+    starts_from: datetime | None,
+    starts_before: datetime | None,
+    limit: int | None,
+    offset: int,
+    include_details: bool,
+) -> tuple[list[dict], int]:
+    """
+    Appointments whose starts_at is in [starts_from, starts_before), with the exact-match
+    filters combined by AND, ordered by starts_at then id. Returns one page of
+    `limit` records after `offset` (all of them when limit is None), and the total number
+    of matching records.
+
+    With include_details the patient's and provider's names and the provider's specialty
+    come from the same query; nothing is read per row.
+
+    The page and the total run as two statements in one read-only READ COMMITTED
+    transaction, so each sees the data committed when it starts. A write committed
+    between them can make the total differ from the rows shown.
+    """
+    conditions = []
+    if patient_id is not None:
+        conditions.append(APPOINTMENTS.c.patient_id == patient_id)
+    if provider_id is not None:
+        conditions.append(APPOINTMENTS.c.provider_id == provider_id)
+    if status is not None:
+        conditions.append(APPOINTMENTS.c.status == status)
+    if starts_from is not None:
+        conditions.append(APPOINTMENTS.c.starts_at >= starts_from)
+    if starts_before is not None:
+        conditions.append(APPOINTMENTS.c.starts_at < starts_before)
+
+    columns = list(APPOINTMENTS.c)
+    source = APPOINTMENTS
+    if include_details:
+        columns += [
+            func.concat(PATIENT_NAMES.c.first_name, " ", PATIENT_NAMES.c.last_name).label(
+                "patient_name"
+            ),
+            func.concat(PROVIDER_NAMES.c.first_name, " ", PROVIDER_NAMES.c.last_name).label(
+                "provider_name"
+            ),
+            PROVIDER_NAMES.c.specialty.label("provider_specialty"),
+        ]
+        source = APPOINTMENTS.join(
+            PATIENT_NAMES, PATIENT_NAMES.c.id == APPOINTMENTS.c.patient_id
+        ).join(PROVIDER_NAMES, PROVIDER_NAMES.c.id == APPOINTMENTS.c.provider_id)
+
+    query = (
+        select(*columns)
+        .select_from(source)
+        .where(*conditions)
+        .order_by(APPOINTMENTS.c.starts_at, APPOINTMENTS.c.id)
+    )
+    count = select(func.count()).select_from(APPOINTMENTS).where(*conditions)
+
+    with read_only_connection() as conn:
+        if limit is None:
+            rows = conn.execute(query).mappings().all()
+            total = len(rows)
+        else:
+            rows = conn.execute(query.limit(limit).offset(offset)).mappings().all()
+            total = conn.execute(count).scalar_one()
+
+    return [dict(row) for row in rows], total
 
 
 def get_appointment_by_id(appointment_id: int) -> dict | None:

@@ -100,6 +100,17 @@ class Appointment(AppointmentCreate):
     created_at: datetime
 
 
+class AppointmentListItem(Appointment):
+    """
+    A schedule list item. The display fields are present only when the list was requested
+    with include_details; the router leaves unset fields out of the response.
+    """
+
+    patient_name: str | None = None
+    provider_name: str | None = None
+    provider_specialty: str | None = None
+
+
 class AppointmentUpdate(BaseModel):
     starts_at: datetime
     ends_at: datetime

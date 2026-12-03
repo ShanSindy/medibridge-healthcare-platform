@@ -1,9 +1,11 @@
 """Appointment scheduling endpoints."""
 
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from psycopg import errors as pg_errors
+from pydantic import AfterValidator
 from sqlalchemy import exc as sa_exc
 
 from appointment_service import (
@@ -11,13 +13,20 @@ from appointment_service import (
     create_appointment,
     get_all_appointments,
     get_appointment_by_id,
+    get_appointment_schedule,
     update_appointment,
 )
-from auth_dependencies import require_permission
+from auth_dependencies import get_current_user, require_permission
 from db_errors import raise_for_constraint
-from models import Appointment, AppointmentCreate, AppointmentUpdate
+from models import Appointment, AppointmentCreate, AppointmentListItem, AppointmentUpdate
+from permissions import get_allowed_roles
 
 router = APIRouter()
+
+DEFAULT_PAGE_SIZE = 25
+MAX_PAGE_SIZE = 100
+# PostgreSQL's OFFSET takes a bigint.
+MAX_OFFSET = 9_223_372_036_854_775_807
 
 # Constraint violations that are client errors, per operation. Anything not
 # listed still propagates, so unexpected database errors are not masked. The service
@@ -70,22 +79,92 @@ def create_appointment_endpoint(appointment: AppointmentCreate):
         raise_for_constraint(exc, APPOINTMENT_CREATE_CONSTRAINTS)
 
 
+def _require_timezone(value: datetime | None) -> datetime | None:
+    if value is not None and value.utcoffset() is None:
+        raise ValueError("must include a timezone offset, such as Z or +02:00")
+    return value
+
+
+TimezoneAwareDatetime = Annotated[datetime | None, AfterValidator(_require_timezone)]
+
+
 @router.get(
     "/appointments",
-    response_model=list[Appointment],
+    response_model=list[AppointmentListItem],
+    response_model_exclude_unset=True,
     tags=["Appointments"],
     dependencies=[Depends(require_permission("appointments:read"))],
 )
 def list_appointments_endpoint(
+    response: Response,
+    current_user: dict = Depends(get_current_user),
     patient_id: int | None = None,
     provider_id: int | None = None,
     status: Literal["scheduled", "completed", "cancelled"] | None = None,
+    starts_from: TimezoneAwareDatetime = None,
+    starts_before: TimezoneAwareDatetime = None,
+    limit: Annotated[int | None, Query(ge=1, le=MAX_PAGE_SIZE)] = None,
+    offset: Annotated[int | None, Query(ge=0, le=MAX_OFFSET)] = None,
+    sort: Literal["starts_at"] | None = None,
+    include_details: bool = False,
 ):
-    return get_all_appointments(
+    """
+    Appointments ordered by starts_at, then id. Without any parameter below the response
+    is the unchanged full list.
+
+    - starts_from (inclusive) and starts_before (exclusive) bound starts_at; both need a
+      timezone offset, and the range must not be empty or inverted.
+    - limit (1-100) and offset (>= 0) page the list; offset alone uses a page of 25.
+    - sort accepts only starts_at, which is the default order.
+    - include_details adds patient_name, provider_name and provider_specialty. It needs
+      the patients:read and providers:read permissions as well as appointments:read.
+
+    A request that uses any parameter below returns X-Total-Count: the number of matching
+    appointments, not just this page.
+    """
+    schedule_requested = (
+        starts_from is not None
+        or starts_before is not None
+        or limit is not None
+        or offset is not None
+        or sort is not None
+        or include_details
+    )
+
+    if not schedule_requested:
+        return get_all_appointments(
+            patient_id=patient_id,
+            provider_id=provider_id,
+            status=status,
+        )
+
+    if include_details:
+        # Denied outright, never returned without the names: the permission map decides.
+        for permission in ("patients:read", "providers:read"):
+            if current_user["role"] not in get_allowed_roles(permission):
+                raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+    if starts_from is not None and starts_before is not None and starts_before <= starts_from:
+        raise HTTPException(
+            status_code=422,
+            detail="starts_before must be later than starts_from.",
+        )
+
+    paginated = limit is not None or offset is not None
+    page_size = (limit if limit is not None else DEFAULT_PAGE_SIZE) if paginated else None
+
+    items, total = get_appointment_schedule(
         patient_id=patient_id,
         provider_id=provider_id,
         status=status,
+        starts_from=starts_from,
+        starts_before=starts_before,
+        limit=page_size,
+        offset=offset or 0,
+        include_details=include_details,
     )
+    response.headers["X-Total-Count"] = str(total)
+    return items
 
 
 @router.get(
