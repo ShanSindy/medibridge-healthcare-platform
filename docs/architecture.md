@@ -22,6 +22,7 @@ connections, if a request ever created the engine.
 | [routers/patients.py](../routers/patients.py) | Patient CRUD and the directory list search (filters and paging, `X-Total-Count`) | Reads: `patient_service` (shared SQLAlchemy engine). Writes: SQLAlchemy Core in `db_engine.write_transaction()` in the handlers, audit rows via `audit.log_audit_event` on the same connection |
 | [routers/providers.py](../routers/providers.py) | Provider CRUD and the directory list search (filters and paging, `X-Total-Count`) | `provider_service` (reads and writes on the shared SQLAlchemy engine) |
 | [routers/appointments.py](../routers/appointments.py) | Appointment create, read, list, update, cancel | `appointment_service` (reads and writes on the shared SQLAlchemy engine) |
+| [routers/dashboard.py](../routers/dashboard.py) | `GET /dashboard/summary`, `GET /dashboard/trends` (aggregate counts, per-section visibility, one `as_of` per request) | `dashboard_service` (SQLAlchemy Core aggregation in one `db_engine.read_only_connection()` per request) |
 | [routers/hl7.py](../routers/hl7.py) | `POST /hl7/adt` | `hl7_service` (with `hl7_tracking`) |
 | [routers/fhir.py](../routers/fhir.py) | CapabilityStatement, Patient, Practitioner, PractitionerRole | `patient_service` reads for Patient, identifier reads in `database.py` (both on the shared SQLAlchemy engine); `provider_service` reads (shared SQLAlchemy engine) for Practitioner and PractitionerRole |
 

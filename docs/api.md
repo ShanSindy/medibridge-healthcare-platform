@@ -52,8 +52,9 @@ checked before the request body is validated.
 | GET | `/fhir/Patient`, `/fhir/Patient/{patient_id}` | `patients:read` | 200 |
 | GET | `/fhir/Practitioner`, `/fhir/Practitioner/{practitioner_id}` | `providers:read` | 200 |
 | GET | `/fhir/PractitionerRole`, `/fhir/PractitionerRole/{role_id}` | `providers:read` | 200 |
+| GET | `/dashboard/summary`, `/dashboard/trends` | `dashboard:read` (admin, clinician) | 200 |
 
-That is 29 operations. Permissions are defined in [permissions.py](../permissions.py); the
+That is 31 operations. Permissions are defined in [permissions.py](../permissions.py); the
 `users:manage` permission is defined but not used by any route.
 
 ## Examples
@@ -344,6 +345,57 @@ curl -s -H "$AUTH" "$API/fhir/Practitioner/$PROVIDER_ID"
 
 Search parameters, paging, content types and error formats are described in
 [interoperability.md](interoperability.md#fhir-r4).
+
+### Dashboard
+
+```bash
+curl -s -H "$AUTH" "$API/dashboard/summary"
+curl -s -H "$AUTH" "$API/dashboard/trends?from=2026-06-01&to=2026-06-30"
+```
+
+Aggregate counts only; no response contains patient identifiers or any row-level data.
+Both routes need `dashboard:read` (admin and clinician; scheduler and viewer get `403`,
+a missing token `401`). Each section is also gated by its own permission, decided once
+per request, and the database is not queried for a section the caller cannot see. An
+unauthorized section is absent from the JSON, never zero-filled: `patients`
+(`patients:read`), `providers` (`providers:read`), `appointments` (`appointments:read`)
+and `hl7` (`integration:read`, admin only). An admin sees all four sections, a clinician
+the first three.
+
+`as_of` is captured once per request, in UTC with microseconds and a `Z` suffix, and
+every window below is derived from it. "Today" is the half-open UTC day
+`[midnight, next midnight)`; "upcoming" is `[as_of, as_of + 168 hours)`.
+
+`GET /dashboard/summary` returns:
+
+- `patients`: `total`; `by_gender` (`male`, `female`, `other`, `unknown`, and
+  `unrecognized` for any other stored value); `age_bands` (`0-17`, `18-39`, `40-64`,
+  `65+`, `invalid_dob`). Age is completed years at the `as_of` UTC date (a Feb 29 birthday
+  is reached on Mar 1 in non-leap years); a date of birth after that date is
+  `invalid_dob`. Each distribution sums to `total`.
+- `providers`: `total`.
+- `appointments`: `today` (`scheduled`, `completed`, `cancelled`, by start time),
+  `upcoming_scheduled_7_days` (status `scheduled`, start in the upcoming window) and
+  `by_status` (all time).
+- `hl7`: `processed_today` and `processed_total` (status `processed` only) and
+  `by_message_type` (all time: `ADT^A04`, `ADT^A08`, and `unrecognized` for any other
+  stored type). Rejections, failures, duplicates and registrations are not reported.
+
+`GET /dashboard/trends` takes `from` and `to`, each a strict UTC date `YYYY-MM-DD`; both
+or neither (neither means the 30 inclusive days ending today). `422` when only one is
+given, a date is malformed, `from` is after `to`, `to` is after today (UTC), or the
+window exceeds 90 days. The response has `as_of`, `window` (`from`, `to`, `days`,
+`timezone: "UTC"`) and, per visible section, a `series` with one entry for every date of
+the window in ascending order, zero-filled: `appointments` (`scheduled`, `completed`,
+`cancelled` by current status, grouped by start date; not status transitions),
+`providers` (`created`, by creation date) and `hl7` (`processed`, by receipt date).
+Patient creation trends are not provided. Day boundaries are half-open UTC.
+
+Limitations. A request runs in one read-only transaction at READ COMMITTED, so each
+statement sees the data committed when it starts; sections and series are not one
+snapshot, and counts may differ slightly under concurrent writes. Small-cell suppression
+is not applied because the data is synthetic; any use with real data requires that to be
+reassessed first.
 
 ### Audit log
 
