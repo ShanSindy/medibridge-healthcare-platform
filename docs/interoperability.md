@@ -53,7 +53,7 @@ letters or digits.
 | MSH-3, MSH-4 | Sending application and facility | Required; part of the duplicate key |
 | MSH-9 | Message type | `ADT^A04` or `ADT^A08` |
 | MSH-10 | Message control ID | Required; part of the duplicate key |
-| MSH-12 | Version | **Not checked** |
+| MSH-12 | Version | **Checked**: must be exactly `2.5`. Missing, empty, malformed or any other version is rejected with AR (P4-M2). |
 | PID-3 | MRN | First component, required. Stored with system `https://medibridge.example.org/mrn`; the assigning authority is ignored |
 | PID-5 | Name | `family^given`, both required |
 | PID-7 | Date of birth | Exactly `YYYYMMDD` and a real date (no time component) |
@@ -235,7 +235,17 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
 
 - HL7 messages are accepted over HTTP only; there is no MLLP transport.
 - Only `ADT^A04` and `ADT^A08`; other ADT events and message types are rejected.
-- MSH-12 (version) is not validated, and ACKs always declare version `2.5`.
+- MSH-12 must be exactly `2.5` (P4-M2). ACKs always declare version `2.5`.
+- **Compatibility change (P4-M2).** Messages that were previously accepted with another MSH-12
+  value, or with none, are now rejected with HTTP 400 and an AR acknowledgement. Senders that
+  use 2.3, 2.4 or 2.5.1 must send `2.5` to be accepted. Other versions are not accepted without
+  a separate, approved policy change.
+- The version check runs before patient writes and before processed-message tracking, so a
+  rejected message creates nothing, and a corrected resend is processed normally.
+- Existing segment handling strips surrounding whitespace from each segment line, as it does for
+  every field. A trailing space at the end of the MSH line is therefore removed before the check.
+  Leading whitespace is rejected.
+- This is a local version policy for the implemented ADT A04/A08 subset, not HL7 v2 conformance.
 - HL7 patient writes do not create audit events.
 - FHIR is JSON only, read and search only, for three resource types.
 

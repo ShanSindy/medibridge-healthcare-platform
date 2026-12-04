@@ -55,8 +55,13 @@ async def receive_hl7_adt(request: Request):
             raise ValueError("Unsupported HL7 message type.")
 
     except ValueError as exc:
-        if wants_hl7_ack and "segments" in locals():
-            ack = generate_hl7_ack(segments, acknowledgment_code="AR", error_message=str(exc))
+        # A version rejection carries the parsed segments, so it is acknowledged with the
+        # message's control ID like other validation rejections.
+        rejected = getattr(exc, "segments", None)
+        if rejected is None and "segments" in locals():
+            rejected = segments
+        if wants_hl7_ack and rejected is not None:
+            ack = generate_hl7_ack(rejected, acknowledgment_code="AR", error_message=str(exc))
             return Response(content=ack, media_type="application/hl7-v2", status_code=400)
 
         raise HTTPException(status_code=400, detail=str(exc)) from exc
