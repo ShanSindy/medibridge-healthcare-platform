@@ -1,6 +1,18 @@
 import re
 from datetime import datetime
 
+# MSH-12. MediBridge's ADT A04/A08 subset accepts exactly this version (local policy).
+SUPPORTED_HL7_VERSION = "2.5"
+
+
+class HL7VersionError(ValueError):
+    """MSH-12 is missing, empty, malformed or not 2.5. Carries the parsed segments so the
+    router can acknowledge the rejection with the message's control ID."""
+
+    def __init__(self, message: str, segments: dict):
+        super().__init__(message)
+        self.segments = segments
+
 
 def parse_hl7_message(message: str) -> dict:
     """
@@ -60,6 +72,14 @@ def parse_hl7_message(message: str) -> dict:
 
     if message_type not in supported_message_types:
         raise ValueError("Unsupported HL7 message type. Expected ADT^A04 or ADT^A08.")
+
+    # Exact match: no trimming or normalization, so a value such as " 2.5" is rejected.
+    version = msh_fields[11] if len(msh_fields) > 11 else ""
+    if version != SUPPORTED_HL7_VERSION:
+        raise HL7VersionError(
+            f"Unsupported or missing HL7 version. Expected {SUPPORTED_HL7_VERSION}.",
+            segments,
+        )
 
     return segments
 
