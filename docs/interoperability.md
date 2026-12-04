@@ -254,3 +254,48 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
   `OperationOutcome`.
 - No HL7 or FHIR validator has been run against these interfaces.
 - No integration testing with live hospital or EHR systems.
+
+## Synthetic interoperability demonstration
+
+`tests/test_interoperability_demo.py` runs one synthetic workflow across the HL7 intake, FHIR and
+integration-activity surfaces. It uses only synthetic names, identifiers and dates, and the
+disposable test database. It does not use application data or external systems.
+
+**What it demonstrates**
+
+1. An HL7 v2.5 ADT A04 registration is acknowledged with AA. The ACK carries the message control ID.
+2. The registered patient is found with FHIR search (`GET /fhir/Patient?family=...`) and read.
+3. The FHIR demographics and the MRN identifier match the HL7 message.
+4. An HL7 v2.5 ADT A08 update changes the FHIR representation. The patient's id and MRN stay the same.
+5. An identical replay of the A08 and the A04 is reported as `duplicate`, and the FHIR resource is unchanged.
+6. A message with MSH-12 `2.4` is rejected with HTTP 400 and an AR. It creates no patient and no tracking
+   row. The corrected message with the same control ID is then processed.
+7. The administrator activity endpoint lists three processed messages, with exactly the six approved
+   fields. It contains no control IDs, MRNs, names or raw segments.
+8. Only administrators can read the activity endpoint. Clinicians, schedulers and viewers get 403, and an
+   anonymous request gets 401.
+
+**How to run it**
+
+Run it from the repository root with the test configuration in `.env.test`, as described in
+[development-and-testing.md](development-and-testing.md):
+
+    python -m pytest tests/test_interoperability_demo.py
+
+The test creates and drops its own disposable database. It does not connect to any other database.
+
+**Expected results**
+
+- The scenario passes: five tests in the module.
+- Each run starts from an empty database, so the scenario does not depend on existing records.
+
+**What it does not demonstrate**
+
+- Rejected messages are not stored or reported as processed. No rejection metrics exist.
+- HL7 tracking records processed messages only.
+- Only version 2.5 is accepted, and the message types are ADT A04 and A08 only.
+- The sender application and facility, which are externally supplied and may be sensitive, appear in
+  the administrator activity view. Query strings and validation responses may echo filter values, and
+  access logs are not sanitized by this application.
+- This is not HL7 v2 or FHIR R4 conformance testing, and no external validator is used.
+- It is not a production integration, and the demonstration data is synthetic.
