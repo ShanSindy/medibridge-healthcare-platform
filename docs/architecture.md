@@ -222,7 +222,9 @@ flowchart TD
     ct -- "no" --> e415["415, JSON"]
     ct -- "yes" --> parse{"Structure valid?<br/>one MSH and one PID,<br/>type ADT^A04 or ADT^A08,<br/>control ID present"}
     parse -- "no" --> e400["400, JSON<br/>(no ACK: the message could not be parsed)"]
-    parse -- "yes" --> fields{"PID fields and<br/>sender MSH-3 and MSH-4 valid?"}
+    parse -- "yes" --> version{"MSH-12 exactly 2.5?"}
+    version -- "no" --> ar
+    version -- "yes" --> fields{"PID fields and<br/>sender MSH-3 and MSH-4 valid?"}
     fields -- "no" --> ar["400: JSON, or ACK AR if requested<br/>nothing written"]
     fields -- "yes" --> track["Open one transaction<br/>record sender + control ID in hl7_messages"]
     track -- "already recorded" --> dup["status duplicate<br/>nothing new written"]
@@ -241,7 +243,8 @@ flowchart TD
 ```
 
 "If requested" means the request's `Accept` header contains `application/hl7-v2`. The
-version field MSH-12 is not checked. Field mappings, ACK format and limitations are in
+MSH-12 must be exactly `2.5`; a missing or other version is rejected before any write
+(AR if requested). Field mappings, ACK format and limitations are in
 [interoperability.md](interoperability.md#hl7-v2-adt-intake).
 
 ## FHIR request handling

@@ -235,7 +235,7 @@ database can be loaded with reproducible synthetic records using `seed_demo_data
 |---|---|
 | 2. Database modernization | SQLAlchemy Core and Alembic, one service at a time; connection timeouts and pooling. Started: shared engine and pool with statement and lock timeouts, used by the audit-log, provider, appointment and patient reads ([ADR 0001](docs/decisions/0001-shared-sqlalchemy-engine.md)) |
 | 3. API enhancement | Pagination and search for REST lists |
-| 4. Healthcare interoperability | HL7 version validation; consistent FHIR content types, errors and absolute links |
+| 4. Healthcare interoperability | HL7 version validation; consistent FHIR content types and errors; absolute Bundle entry URLs (Bundle link URLs stay relative) |
 | 5. Security and audit foundations | Broader audit coverage; login rate limiting and other authentication hardening |
 | 6. Frontend and clinical dashboard | Connect appointments and the integration and audit screens |
 | 7. Cloud infrastructure and deployment | Containerization and hosting (planned) |
