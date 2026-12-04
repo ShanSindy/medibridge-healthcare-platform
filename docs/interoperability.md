@@ -158,16 +158,17 @@ or gender.
 
 | Endpoint | Permission | Response content type |
 |---|---|---|
-| `GET /fhir/metadata` | Public | `application/json` |
-| `GET /fhir/Patient/{patient_id}`, `GET /fhir/Patient` | `patients:read` | `application/json` |
+| `GET /fhir/metadata` | Public | `application/fhir+json` |
+| `GET /fhir/Patient/{patient_id}`, `GET /fhir/Patient` | `patients:read` | `application/fhir+json` |
 | `GET /fhir/Practitioner/{practitioner_id}`, `GET /fhir/Practitioner` | `providers:read` | `application/fhir+json` |
 | `GET /fhir/PractitionerRole/{role_id}`, `GET /fhir/PractitionerRole` | `providers:read` | `application/fhir+json` |
 
 The CapabilityStatement's `software.version` (`0.1.0`) and `date` are declared constants in
 `routers/fhir.py`, pinned by `tests/test_main.py`. They are not derived from a release
 identifier, and the statement describes the implemented subset only.
-The CapabilityStatement lists `application/fhir+json` as its format, but the metadata
-and Patient endpoints currently respond with `application/json`.
+The CapabilityStatement lists `application/fhir+json` as its format, and the metadata and
+Patient endpoints respond with that same type. JSON bodies are unchanged; only the
+`Content-Type` header was corrected.
 
 ### Resource mapping
 
@@ -237,8 +238,7 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
 - MSH-12 (version) is not validated, and ACKs always declare version `2.5`.
 - HL7 patient writes do not create audit events.
 - FHIR is JSON only, read and search only, for three resource types.
-- The metadata and Patient endpoints respond with `application/json` rather than
-  `application/fhir+json`.
+
 - Bundle `link` URLs are relative.
 - Authentication and authorization errors on FHIR endpoints are plain JSON, not
   `OperationOutcome`.

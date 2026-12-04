@@ -20,7 +20,13 @@ from provider_service import get_provider_by_id, search_providers
 router = APIRouter()
 
 
-@router.get("/fhir/metadata")
+class FhirJSONResponse(JSONResponse):
+    """JSON with the FHIR media type, as FHIR R4 defines it for JSON resources."""
+
+    media_type = "application/fhir+json"
+
+
+@router.get("/fhir/metadata", response_class=FhirJSONResponse)
 def get_fhir_metadata():
     return {
         "resourceType": "CapabilityStatement",
@@ -111,6 +117,7 @@ def get_fhir_metadata():
 
 @router.get(
     "/fhir/Patient/{patient_id}",
+    response_class=FhirJSONResponse,
     dependencies=[Depends(require_permission("patients:read"))],
 )
 def get_fhir_patient(patient_id: int):
@@ -130,6 +137,7 @@ def get_fhir_patient(patient_id: int):
 
 @router.get(
     "/fhir/Patient",
+    response_class=FhirJSONResponse,
     dependencies=[Depends(require_permission("patients:read"))],
 )
 def get_fhir_patients(

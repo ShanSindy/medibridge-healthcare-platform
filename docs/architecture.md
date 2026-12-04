@@ -248,7 +248,7 @@ version field MSH-12 is not checked. Field mappings, ACK format and limitations 
 
 ```mermaid
 flowchart TD
-    meta["GET /fhir/metadata<br/>public"] --> cs["CapabilityStatement<br/>application/json"]
+    meta["GET /fhir/metadata<br/>public"] --> cs["CapabilityStatement<br/>application/fhir+json"]
 
     rq["GET /fhir/Patient, /fhir/Practitioner, /fhir/PractitionerRole<br/>and /{id} reads"] --> auth{"Valid token and permission?<br/>Patient: patients:read<br/>Practitioner, PractitionerRole: providers:read"}
     auth -- "no" --> plain["401 or 403<br/>plain JSON, not OperationOutcome"]
@@ -264,8 +264,8 @@ flowchart TD
     rmap --> rout{"read or search"}
     pout -- "read, not found" --> oo404["404 OperationOutcome, code not-found<br/>application/fhir+json"]
     rout -- "read, not found" --> oo404
-    pout -- "read" --> pres["Patient<br/>application/json"]
-    pout -- "search" --> pbundle["searchset Bundle<br/>application/json"]
+    pout -- "read" --> pres["Patient<br/>application/fhir+json"]
+    pout -- "search" --> pbundle["searchset Bundle<br/>application/fhir+json"]
     rout -- "read" --> rres["Practitioner or PractitionerRole<br/>application/fhir+json"]
     rout -- "search" --> rbundle["searchset Bundle<br/>application/fhir+json"]
     pbundle -.- links["Bundle: total, absolute entry fullUrl,<br/>relative self, next and previous links"]
