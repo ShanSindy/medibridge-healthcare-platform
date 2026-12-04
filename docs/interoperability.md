@@ -57,7 +57,7 @@ letters or digits.
 | PID-3 | MRN | First component, required. Stored with system `https://medibridge.example.org/mrn`; the assigning authority is ignored |
 | PID-5 | Name | `family^given`, both required |
 | PID-7 | Date of birth | Exactly `YYYYMMDD` and a real date (no time component) |
-| PID-8 | Gender | `M`, `F`, `O`, `U` → `male`, `female`, `other`, `unknown`; any other value becomes `unknown` |
+| PID-8 | Gender | `M`, `F`, `O`, `U` (case-insensitive) → `male`, `female`, `other`, `unknown`; any other value becomes `unknown` |
 
 ### Processing and transactions
 
@@ -110,7 +110,7 @@ When the client sends `Accept: application/hl7-v2`, the response has content typ
 | Code | Meaning | HTTP status | When |
 |---|---|---|---|
 | `AA` | Application accept | 200 | Created, already exists, updated, or duplicate |
-| `AR` | Application reject | 400 | Validation errors found after the message structure was parsed (PID fields, sender fields, unknown MRN for A08), with the reason in MSA-3 |
+| `AR` | Application reject | 400 | Validation errors found after the message structure was parsed (PID fields, sender fields, MSH-12 version, unknown MRN for A08), with the reason in MSA-3 |
 | `AE` | Application error | 500 | Unexpected processing errors, with the text `Internal application processing error` |
 
 If the message cannot be parsed at all (for example no `MSH` segment, or an unsupported
