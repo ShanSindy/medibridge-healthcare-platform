@@ -43,7 +43,7 @@ automatically. Existing databases are never used. Tests are collected only from 
 
 Two test modules protect the structure of the API:
 
-- `tests/test_api_contract.py` holds an explicit table of all 31 operations (method, path,
+- `tests/test_api_contract.py` holds an explicit table of all 32 operations (method, path,
   handler name, operation ID, access rule, response model, status code, tags) and checks
   the application against it: the registered routes and the four FastAPI documentation
   routes, the OpenAPI document, routing through real requests, `401` for every protected

@@ -163,6 +163,9 @@ or gender.
 | `GET /fhir/Practitioner/{practitioner_id}`, `GET /fhir/Practitioner` | `providers:read` | `application/fhir+json` |
 | `GET /fhir/PractitionerRole/{role_id}`, `GET /fhir/PractitionerRole` | `providers:read` | `application/fhir+json` |
 
+The CapabilityStatement's `software.version` (`0.1.0`) and `date` are declared constants in
+`routers/fhir.py`, pinned by `tests/test_main.py`. They are not derived from a release
+identifier, and the statement describes the implemented subset only.
 The CapabilityStatement lists `application/fhir+json` as its format, but the metadata
 and Patient endpoints currently respond with `application/json`.
 
