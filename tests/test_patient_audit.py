@@ -1,4 +1,3 @@
-import pytest
 from fastapi.testclient import TestClient
 
 import main
@@ -188,19 +187,18 @@ def test_patient_creation_rolls_back_when_audit_fails(monkeypatch):
     )
 
     try:
-        with pytest.raises(
-            RuntimeError,
-            match="Simulated audit database failure",
-        ):
-            client.post(
-                "/patients",
-                json={
-                    "first_name": "Emily",
-                    "last_name": "Carter",
-                    "date_of_birth": "1990-05-12",
-                    "gender": "female",
-                },
-            )
+        response = client.post(
+            "/patients",
+            json={
+                "first_name": "Emily",
+                "last_name": "Carter",
+                "date_of_birth": "1990-05-12",
+                "gender": "female",
+            },
+        )
+        assert response.status_code == 500
+        assert response.text == "Internal Server Error"
+        assert "Simulated audit database failure" not in response.text
 
         assert fake_connection.rolled_back is True
         assert fake_connection.committed is False
@@ -368,19 +366,18 @@ def test_patient_update_rolls_back_when_audit_fails(monkeypatch):
     )
 
     try:
-        with pytest.raises(
-            RuntimeError,
-            match="Simulated audit database failure",
-        ):
-            client.put(
-                "/patients/123",
-                json={
-                    "first_name": "Emily",
-                    "last_name": "Johnson",
-                    "date_of_birth": "1990-05-12",
-                    "gender": "female",
-                },
-            )
+        response = client.put(
+            "/patients/123",
+            json={
+                "first_name": "Emily",
+                "last_name": "Johnson",
+                "date_of_birth": "1990-05-12",
+                "gender": "female",
+            },
+        )
+        assert response.status_code == 500
+        assert response.text == "Internal Server Error"
+        assert "Simulated audit database failure" not in response.text
 
         assert fake_connection.rolled_back is True
         assert fake_connection.committed is False
@@ -527,11 +524,10 @@ def test_patient_deletion_rolls_back_when_audit_fails(monkeypatch):
     )
 
     try:
-        with pytest.raises(
-            RuntimeError,
-            match="Simulated audit database failure",
-        ):
-            client.delete("/patients/123")
+        response = client.delete("/patients/123")
+        assert response.status_code == 500
+        assert response.text == "Internal Server Error"
+        assert "Simulated audit database failure" not in response.text
 
         assert fake_connection.rolled_back is True
         assert fake_connection.committed is False

@@ -10,18 +10,36 @@ migration or seeding. At shutdown it closes the shared database engine's
 idle connections, if the engine was ever created (see db_engine.py).
 """
 
+import logging
+import re
+import traceback
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import exc as sa_exc
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 import db_engine
+from db_errors import sqlstate
 from fhir import create_operation_outcome
 from routers import appointments, audit_logs, auth, dashboard, hl7, patients, providers, system
 from routers import fhir as fhir_routes
+
+# Unexpected-error diagnostics. Exception text is never logged: database DETAIL and chained
+# causes can hold patient or account values. Only the fixed fields below are written.
+ERROR_LOGGER = logging.getLogger("medibridge.errors")
+PROJECT_ROOT = Path(__file__).resolve().parent
+ALLOWED_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
+SQLSTATE_PATTERN = re.compile(r"[0-9A-Z]{5}")
+NAME_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,80}")
+UNMATCHED_ROUTE = "<unmatched>"
+MAX_FRAMES = 3
 
 
 @asynccontextmanager
@@ -37,7 +55,76 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db_engine.dispose_engine()
 
 
-app = FastAPI(lifespan=lifespan)
+def route_template(scope: Scope) -> str:
+    """The code template of the matched route (FastAPI records it in the scope), or a fixed
+    label. The raw path is never used: it can carry patient or control identifiers."""
+    template = getattr(scope.get("route"), "path", None)
+    return template if isinstance(template, str) else UNMATCHED_ROUTE
+
+
+def _classify(exc: BaseException) -> tuple[str, str]:
+    """A fixed category and a validated SQLSTATE ('-' when none)."""
+    if isinstance(exc, (psycopg.Error, sa_exc.DBAPIError)):
+        state = sqlstate(exc) or ""
+        return "database_error", state if SQLSTATE_PATTERN.fullmatch(state) else "-"
+    if isinstance(exc, sa_exc.SQLAlchemyError):
+        return "sqlalchemy_error", "-"
+    return "unexpected_error", "-"
+
+
+def _frame_label(frame: traceback.FrameSummary) -> str:
+    """`module-relative file:line:function`. No source text and no frame locals."""
+    try:
+        location = Path(frame.filename).resolve().relative_to(PROJECT_ROOT).as_posix()
+    except ValueError, OSError:
+        location = "<external>"
+    name = frame.name if NAME_PATTERN.fullmatch(frame.name) else "?"
+    return f"{location}:{frame.lineno}:{name}"
+
+
+class UnexpectedErrorBoundary:
+    """
+    Outermost ASGI layer for HTTP requests. Starlette's ServerErrorMiddleware sends the
+    generic 500 and then re-raises, and Uvicorn logs a re-raised exception with its full
+    text. This layer logs one fixed line instead and does not re-raise, so the exception
+    text (database DETAIL, chained causes) never reaches the server log. Responses are
+    unchanged. Cancellation and other BaseException subclasses are not caught.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        try:
+            await self.app(scope, receive, send)
+        except Exception as exc:
+            category, state = _classify(exc)
+            method = scope["method"] if scope["method"] in ALLOWED_METHODS else "OTHER"
+            frames = [
+                _frame_label(f) for f in traceback.extract_tb(exc.__traceback__)[-MAX_FRAMES:]
+            ]
+            ERROR_LOGGER.error(
+                "unexpected application error category=%s sqlstate=%s method=%s route=%s frames=%s",
+                category,
+                state,
+                method,
+                route_template(scope),
+                " > ".join(frames) or "-",
+            )
+
+
+class SafeFastAPI(FastAPI):
+    """FastAPI with the unexpected-error boundary outside Starlette's error middleware.
+    The stack is built by the app, so uvicorn and TestClient both use it."""
+
+    def build_middleware_stack(self) -> ASGIApp:
+        return UnexpectedErrorBoundary(super().build_middleware_stack())
+
+
+app = SafeFastAPI(lifespan=lifespan)
 
 
 @app.exception_handler(RequestValidationError)
