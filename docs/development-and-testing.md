@@ -191,6 +191,8 @@ helpers these modules share; `tests/test_pg_helpers.py` checks that its identity
 refuses a connection attached to any other database, and that a refused engine is
 disposed.
 
+`tests/test_interoperability_demo.py` runs the synthetic HL7-to-FHIR workflow described in
+[interoperability.md](interoperability.md#synthetic-interoperability-demonstration) (5 tests).
 `tests/test_directory_api.py` covers the REST list search and paging for patients and
 providers (105 tests) against this run's disposable database, with fixed expected results:
 the unfiltered lists and the FHIR searches, which must not change; each filter alone and
