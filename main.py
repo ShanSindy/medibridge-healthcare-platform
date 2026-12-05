@@ -121,8 +121,11 @@ class UnexpectedErrorBoundary:
     1. Unexpected errors: Starlette's ServerErrorMiddleware sends the generic 500 and then
        re-raises, and Uvicorn logs a re-raised exception with its full text. This layer logs
        one fixed line instead and does not re-raise.
-    2. Access events: one fixed line per request on `medibridge.access`, with the outcome
-       and whether the response completed. Bodies are passed through unbuffered.
+    2. Access events: one fixed line per request on `medibridge.access`. Status and
+       completion are recorded only after the underlying send returns normally, so a send
+       that raises is never reported as forwarded. A passive receive wrapper observes
+       `http.disconnect` when the application itself reads `receive`; every message is
+       forwarded unchanged and no task is started. Bodies are not buffered.
 
     Cancellation and other BaseException subclasses are not caught.
     """
@@ -136,19 +139,30 @@ class UnexpectedErrorBoundary:
             return
 
         started_at = time.monotonic()
-        response = {"status": None, "complete": False}
+        response = {"status": None, "complete": False, "disconnected_early": False}
+
+        async def tracked_receive() -> Message:
+            message = await receive()
+            if message["type"] == "http.disconnect" and not response["complete"]:
+                response["disconnected_early"] = True
+            return message
 
         async def tracked_send(message: Message) -> None:
+            # Record only after the underlying send returns: a send that raises was not
+            # forwarded, so it must not be reported as a sent status or a completed body.
+            await send(message)
             if message["type"] == "http.response.start":
                 response["status"] = message["status"]
             elif message["type"] == "http.response.body" and not message.get("more_body", False):
                 response["complete"] = True
-            await send(message)
 
         outcome = "incomplete"
         try:
-            await self.app(scope, receive, tracked_send)
-            outcome = "completed" if response["complete"] else "incomplete"
+            await self.app(scope, tracked_receive, tracked_send)
+            # A disconnect seen before the final body makes the return incomplete, even if a
+            # later send was silently discarded. A disconnect after completion changes nothing.
+            completed = response["complete"] and not response["disconnected_early"]
+            outcome = "completed" if completed else "incomplete"
         except Exception as exc:
             outcome = "error"
             category, state = _classify(exc)

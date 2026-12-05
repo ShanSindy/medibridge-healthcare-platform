@@ -35,6 +35,7 @@ PATH_SENTINEL = "SYNTH-PATH-SEGMENT-7731"
 RAW_SENTINEL = "SYNTH-RAW-ROUTE-6604"
 STREAM_SENTINEL = "SYNTH-STREAM-PROBE-3390"
 BG_SENTINEL = "SYNTH-BACKGROUND-2281"
+ENCODED_QUERY = "SYN%2DQUERY%2D5518"
 
 
 @contextmanager
@@ -357,6 +358,7 @@ def test_documented_launch_suppresses_uvicorn_access_and_logs_templates(tmp_path
                 "patient_query": _request(port, "GET", f"/fhir/Patient?family={QUERY_SENTINEL}"),
                 "patient_path": _request(port, "GET", f"/fhir/Patient/{PATH_SENTINEL}"),
                 "encoded_path": _request(port, "GET", "/fhir/%53YN%2DPATH%2D7731?x=1"),
+                "encoded_query": _request(port, "GET", f"/fhir/metadata?family={ENCODED_QUERY}"),
                 "unmatched": _request(port, "GET", f"/{RAW_SENTINEL}"),
             }
             time.sleep(0.5)
@@ -367,7 +369,15 @@ def test_documented_launch_suppresses_uvicorn_access_and_logs_templates(tmp_path
     assert statuses["metadata"] == 200
     assert statuses["patient_query"] == 401
     assert statuses["unmatched"] == 404
-    for sentinel in (QUERY_SENTINEL, PATH_SENTINEL, RAW_SENTINEL, "SYN%2DPATH%2D7731", "%53YN"):
+    for sentinel in (
+        QUERY_SENTINEL,
+        PATH_SENTINEL,
+        RAW_SENTINEL,
+        "SYN%2DPATH%2D7731",
+        "%53YN",
+        ENCODED_QUERY,
+        "SYN-QUERY-5518",
+    ):
         assert sentinel not in text
     assert 'HTTP/1.1"' not in text  # no Uvicorn access record
     assert "access method=GET route=/fhir/metadata status=200 outcome=completed" in text
@@ -466,3 +476,180 @@ def test_real_server_reload_run_still_suppresses_uvicorn_access(tmp_path):
     assert 'HTTP/1.1"' not in text
     assert "route=/fhir/metadata status=200 outcome=completed" in text
     assert "Started reloader process" in text
+
+
+# --- send-ordering and disconnect semantics (direct ASGI, controlled underlying callables) ---
+
+
+def _scope_get():
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/fhir/metadata",
+        "raw_path": b"/fhir/metadata",
+        "root_path": "",
+        "query_string": b"",
+        "headers": [],
+        "server": ("testserver", 80),
+        "client": ("testclient", 50000),
+        "state": {},
+    }
+
+
+def _drive(inner, *, send_failure=None, receive_messages=(), receive_raises=None):
+    """Run the boundary over `inner` with an underlying send that can fail for a message type
+    and a receive that returns the given messages, then waits. Returns (lines, sent, receives)."""
+    lines: list[str] = []
+
+    class Collect(logging.Handler):
+        def emit(self, record):
+            lines.append(record.getMessage())
+
+    handler = Collect()
+    main.ACCESS_LOGGER.addHandler(handler)
+    sent: list[dict] = []
+    receives = {"calls": 0}
+    queue = list(receive_messages)
+
+    async def receive():
+        receives["calls"] += 1
+        if queue:
+            return queue.pop(0)
+        if receive_raises is not None:
+            raise receive_raises
+        await asyncio.Event().wait()
+
+    async def send(message):
+        if send_failure is not None and send_failure(message):
+            raise ConnectionError("send failed")
+        sent.append(message)
+
+    boundary = main.UnexpectedErrorBoundary(inner)
+    try:
+        asyncio.run(boundary(_scope_get(), receive, send))
+    except asyncio.CancelledError:
+        receives["raised"] = True  # propagated unchanged; the test asserts it
+    finally:
+        main.ACCESS_LOGGER.removeHandler(handler)
+    return lines, sent, receives
+
+
+async def _respond(send, *, body_chunks=(b"{}",)):
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    for index, chunk in enumerate(body_chunks):
+        more = index < len(body_chunks) - 1
+        await send({"type": "http.response.body", "body": chunk, "more_body": more})
+
+
+def _only(lines):
+    assert len(lines) == 1, lines
+    return lines[0]
+
+
+def test_response_start_send_failure_is_not_reported_as_forwarded():
+    async def inner(scope, receive, send):
+        await _respond(send)
+
+    lines, _, _ = _drive(inner, send_failure=lambda m: m["type"] == "http.response.start")
+    assert "status=- outcome=error response_complete=no" in _only(lines)
+
+
+def test_final_body_send_failure_is_error_and_not_complete():
+    async def inner(scope, receive, send):
+        await _respond(send)
+
+    lines, _, _ = _drive(
+        inner,
+        send_failure=lambda m: m["type"] == "http.response.body" and not m.get("more_body"),
+    )
+    assert "status=200 outcome=error response_complete=no" in _only(lines)
+
+
+def test_intermediate_body_send_failure_keeps_incomplete_semantics():
+    async def inner(scope, receive, send):
+        await _respond(send, body_chunks=(b"first", b"second"))
+
+    lines, _, _ = _drive(
+        inner,
+        send_failure=lambda m: m["type"] == "http.response.body" and m.get("more_body"),
+    )
+    assert "status=200 outcome=error response_complete=no" in _only(lines)
+
+
+def test_disconnect_before_final_body_makes_the_return_incomplete():
+    async def inner(scope, receive, send):
+        await receive()  # the application observes the disconnect
+        await _respond(send)  # the underlying send then returns normally (discarded)
+
+    lines, _, _ = _drive(inner, receive_messages=[{"type": "http.disconnect"}])
+    assert "status=200 outcome=incomplete response_complete=yes" in _only(lines)
+
+
+def test_disconnect_not_observed_is_not_detected():
+    """Limitation test: with no receive call, a silently discarded send looks like application
+    completion. The boundary cannot know the client left, and the event says so by outcome
+    `completed` describing application-level sends only."""
+
+    async def inner(scope, receive, send):
+        await _respond(send)
+
+    lines, _, _ = _drive(inner)
+    assert "status=200 outcome=completed response_complete=yes" in _only(lines)
+
+
+def test_disconnect_after_successful_completion_does_not_erase_completion():
+    async def inner(scope, receive, send):
+        await _respond(send)
+        await receive()  # observes a disconnect after the response was complete
+
+    lines, _, _ = _drive(inner, receive_messages=[{"type": "http.disconnect"}])
+    assert "status=200 outcome=completed response_complete=yes" in _only(lines)
+
+
+def test_receive_messages_are_forwarded_unchanged_without_extra_calls():
+    request = {"type": "http.request", "body": b"", "more_body": False}
+    seen = []
+
+    async def inner(scope, receive, send):
+        seen.append(await receive())
+        await _respond(send)
+
+    lines, _sent, receives = _drive(inner, receive_messages=[request])
+    assert seen[0] is request
+    assert receives["calls"] == 1
+    assert "outcome=completed" in _only(lines)
+
+
+def test_no_duplicate_response_messages_on_normal_completion():
+    async def inner(scope, receive, send):
+        await _respond(send, body_chunks=(b"a", b"b"))
+
+    lines, sent, _ = _drive(inner)
+    assert [m["type"] for m in sent] == [
+        "http.response.start",
+        "http.response.body",
+        "http.response.body",
+    ]
+    assert "outcome=completed" in _only(lines)
+
+
+def test_cancellation_during_send_propagates_and_is_cancelled():
+    async def inner(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        raise asyncio.CancelledError()
+
+    lines, _, receives = _drive(inner)
+    assert receives.get("raised") is True
+    assert "status=200 outcome=cancelled response_complete=no" in _only(lines)
+
+
+def test_cancellation_during_receive_propagates_and_is_cancelled():
+    async def inner(scope, receive, send):
+        await receive()
+
+    lines, _, receives = _drive(inner, receive_raises=asyncio.CancelledError())
+    assert receives.get("raised") is True
+    assert "outcome=cancelled" in _only(lines)
