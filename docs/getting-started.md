@@ -203,6 +203,7 @@ patients) is created the same way, because the API has no user-management endpoi
 | 5 | Database unreachable, busy beyond the timeouts, or not migrated; not committed |
 | 6 | A user with this username or email already exists; not committed |
 | 7 | **Outcome unknown**: the connection failed or the command was interrupted while committing |
+| 8 | No user with this username (lifecycle operations only); nothing was changed |
 | 130 | Interrupted during password entry (nothing was sent to the database) or before the commit (not committed) |
 
 "Not committed" is certain in every case except exit code 7, because those failures happen
@@ -210,6 +211,27 @@ before the command sends `COMMIT`. With exit code 7 the user may or may not exis
 run the command again straight away; first check, for example with
 `psql -d medibridge_dev -c "SELECT id, username, role, created_at FROM users WHERE username = 'jordan.admin'"`
 or by signing in. Run the command again only if the user does not exist.
+
+### Changing an existing account
+
+The same command changes an existing account with `--operation`. It never changes a role
+or an email address, and it accepts no password as an argument:
+
+```bash
+python provision_user.py --database medibridge_dev --username jordan.admin --operation rotate-password
+python provision_user.py --database medibridge_dev --username jordan.admin --operation deactivate
+python provision_user.py --database medibridge_dev --username jordan.admin --operation reactivate
+```
+
+- `rotate-password` asks for the new password twice, without echo (exit 4 if they differ or
+  are not accepted).
+- `deactivate` and `reactivate` ask for nothing. Requesting the state the account already
+  has exits 0 with the message "nothing was changed", and records no audit event.
+- Each change that takes effect increments the account's credential version in the same
+  transaction as its audit event (`user.password_rotated`, `user.deactivated` or
+  `user.reactivated`, recorded by the command with `source: operator_cli`). Tokens issued
+  before the change are refused from then on. Exit code 7 applies to these operations too:
+  check the account before running the command again.
 
 ## 7. Synthetic demonstration data (optional)
 

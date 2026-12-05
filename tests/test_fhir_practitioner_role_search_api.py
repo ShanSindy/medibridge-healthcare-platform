@@ -14,6 +14,7 @@ def make_user(role="admin"):
         "email": "demo@example.com",
         "role": role,
         "is_active": True,
+        "credentials_version": 1,
     }
 
 
@@ -33,7 +34,7 @@ def authorize(monkeypatch, role="admin"):
         "auth_dependencies.get_user_by_id",
         lambda user_id: make_user(role),
     )
-    return {"Authorization": f"Bearer {create_access_token(1)}"}
+    return {"Authorization": f"Bearer {create_access_token(1, 1)}"}
 
 
 @pytest.mark.parametrize(

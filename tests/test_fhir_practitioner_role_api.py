@@ -14,6 +14,7 @@ def make_user(role):
         "email": "demo@example.com",
         "role": role,
         "is_active": True,
+        "credentials_version": 1,
     }
 
 
@@ -39,7 +40,7 @@ def test_authorized_role_can_read_fhir_practitioner_role(monkeypatch, role):
         },
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     response = client.get(
         "/fhir/PractitionerRole/1",
@@ -68,7 +69,7 @@ def test_missing_fhir_practitioner_role_returns_operation_outcome(
         lambda provider_id: None,
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     response = client.get(
         "/fhir/PractitionerRole/999",

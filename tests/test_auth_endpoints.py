@@ -33,7 +33,7 @@ def test_auth_me_rejects_wrong_auth_scheme():
 
 
 def test_auth_me_accepts_valid_token(monkeypatch):
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     def fake_get_user_by_id(user_id):
         assert user_id == 1
@@ -44,6 +44,7 @@ def test_auth_me_accepts_valid_token(monkeypatch):
             "email": "demo@example.com",
             "role": "viewer",
             "is_active": True,
+            "credentials_version": 1,
         }
 
     monkeypatch.setattr(

@@ -16,6 +16,7 @@ def make_user(role):
         "email": "demo@example.com",
         "role": role,
         "is_active": True,
+        "credentials_version": 1,
     }
 
 
@@ -37,7 +38,7 @@ def test_authenticated_roles_can_read_providers(
         list,
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     response = client.get(
         "/providers",
@@ -61,7 +62,7 @@ def test_non_admin_roles_cannot_create_providers(
         lambda user_id: make_user(role),
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     response = client.post(
         "/providers",
@@ -146,7 +147,7 @@ def test_admin_can_manage_providers(
         lambda provider_id: True,
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     provider_data = {
         "first_name": "Jane",
@@ -192,7 +193,7 @@ def test_non_admin_cannot_modify_providers(
         lambda user_id: make_user(role),
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     response = client.request(
         method,

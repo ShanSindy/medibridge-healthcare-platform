@@ -15,6 +15,8 @@ def authenticate_user(
 ) -> dict | None:
     """Authenticate a user with username and password."""
 
+    # One SELECT returns the hash, the active flag and the version from the same row version.
+    # The version is taken from this snapshot, never from a second read.
     user = get_user_by_username(username)
 
     if user is None:
@@ -35,4 +37,5 @@ def authenticate_user(
         "email": user["email"],
         "role": user["role"],
         "is_active": user["is_active"],
+        "credentials_version": user["credentials_version"],
     }

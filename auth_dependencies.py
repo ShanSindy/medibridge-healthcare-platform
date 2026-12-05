@@ -31,7 +31,12 @@ def get_current_user(
 
     user = get_user_by_id(int(claims["sub"]))
 
+    # A token is valid only while its version is the account's current version. Any change
+    # that increments the version (password rotation, deactivation, reactivation) invalidates
+    # it. Every failure returns the same response.
     if user is None or not user["is_active"]:
+        raise unauthorized
+    if claims["cv"] != user["credentials_version"]:
         raise unauthorized
 
     return {

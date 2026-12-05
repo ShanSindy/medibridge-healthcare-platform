@@ -14,6 +14,7 @@ def make_user(role):
         "email": "demo@example.com",
         "role": role,
         "is_active": True,
+        "credentials_version": 1,
     }
 
 
@@ -35,7 +36,7 @@ def test_allowed_roles_can_read_appointments(
         lambda **kwargs: [],
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     response = client.get(
         "/appointments",
@@ -52,7 +53,7 @@ def test_viewer_cannot_read_appointments(monkeypatch):
         lambda user_id: make_user("viewer"),
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     response = client.get(
         "/appointments",
@@ -86,7 +87,7 @@ def test_unauthorized_roles_cannot_modify_appointments(
         lambda user_id: make_user(role),
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     response = client.request(
         method,

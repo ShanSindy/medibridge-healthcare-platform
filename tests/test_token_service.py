@@ -11,7 +11,7 @@ from token_service import (
 
 
 def test_create_and_verify_access_token():
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     payload = verify_access_token(token)
 

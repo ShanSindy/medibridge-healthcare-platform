@@ -14,6 +14,7 @@ def make_user(role):
         "email": "demo@example.com",
         "role": role,
         "is_active": True,
+        "credentials_version": 1,
     }
 
 
@@ -46,7 +47,7 @@ def test_practitioner_search_returns_fhir_bundle(monkeypatch, role):
 
     monkeypatch.setattr("routers.fhir.search_providers", fake_search)
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
     response = client.get(
         "/fhir/Practitioner",
         params={
@@ -88,7 +89,7 @@ def test_practitioner_search_previous_page(monkeypatch):
         lambda **kwargs: ([], 2),
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
     response = client.get(
         "/fhir/Practitioner",
         params={"_count": 1, "_offset": 1},
@@ -121,7 +122,7 @@ def test_practitioner_search_invalid_pagination(monkeypatch, params):
         lambda user_id: make_user("admin"),
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
     response = client.get(
         "/fhir/Practitioner",
         params=params,
