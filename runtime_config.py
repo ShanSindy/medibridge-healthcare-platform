@@ -3,12 +3,14 @@ Fail-closed runtime configuration checks.
 
 Two groups of checks:
 
-- Token settings, validated wherever they are read (token_service at import). A signing key must be
-  at least 48 characters, must not be a placeholder (a value starting with "replace", any case), and
-  must use at least 12 distinct characters, so a repeated-character key is refused. The threshold is
-  below the alphabet size on purpose: a 64-character hexadecimal key from a secure random source
-  has fewer than 16 distinct characters about one time in four. The access token lifetime must be a
-  whole number of minutes from 1 to 1440 (one day).
+- Token settings, validated wherever they are read (token_service at import). A signing key must
+  be at least 48 characters and must pass three exact checks: it is not a placeholder or a known
+  default (a value starting with "replace", or containing one of KNOWN_DEFAULT_PHRASES, any case);
+  it is not a repeated pattern (a shorter block repeated, so its smallest period is at most half
+  the key); and no single character makes up half the key or more. None of these measures entropy:
+  the application cannot tell a weak key from a strong one by inspecting it, so keys must come
+  from a secure random source. The access token lifetime must be a whole number of minutes from 1
+  to 1440 (one day).
 
 - Production checks, run at application start (main). In production, test-only settings are
   refused: the superuser override for the disposable test database, and an empty database password.
@@ -17,12 +19,25 @@ Two groups of checks:
 Every message is fixed and never echoes a configured value.
 """
 
+from collections import Counter
+
 from http_policy import ConfigurationError, environment_name
 
 MIN_SIGNING_KEY_LENGTH = 48
-MIN_DISTINCT_KEY_CHARACTERS = 12
 MAX_TOKEN_LIFETIME_MINUTES = 1440
 PLACEHOLDER_PREFIX = "replace"
+# Lower-case phrases of defaults and examples found in documentation and tutorials.
+KNOWN_DEFAULT_PHRASES = (
+    "changeme",
+    "change-me",
+    "change_me",
+    "your-secret",
+    "your_secret",
+    "your-256-bit",
+    "secret-key-here",
+    "generate-a-random",
+    "placeholder",
+)
 
 __all__ = [
     "ConfigurationError",
@@ -33,16 +48,33 @@ __all__ = [
 ]
 
 
+def _smallest_period(text: str) -> int:
+    """Length of the shortest prefix that repeats to make the whole text (Knuth-Morris-Pratt)."""
+    border = [0] * len(text)
+    matched = 0
+    for i in range(1, len(text)):
+        while matched and text[i] != text[matched]:
+            matched = border[matched - 1]
+        if text[i] == text[matched]:
+            matched += 1
+        border[i] = matched
+    return len(text) - border[-1]
+
+
 def validate_signing_key(key: str) -> str:
     if len(key) < MIN_SIGNING_KEY_LENGTH:
         raise ConfigurationError(
             f"JWT_SECRET_KEY must be at least {MIN_SIGNING_KEY_LENGTH} characters"
         )
-    if key.strip().lower().startswith(PLACEHOLDER_PREFIX):
+    lowered = key.strip().lower()
+    if lowered.startswith(PLACEHOLDER_PREFIX) or any(p in lowered for p in KNOWN_DEFAULT_PHRASES):
         raise ConfigurationError("JWT_SECRET_KEY is a placeholder; set a generated random key")
-    if len(set(key)) < MIN_DISTINCT_KEY_CHARACTERS:
+    # A shorter block repeated at least twice, or one character making up half the key: both are
+    # degenerate, whatever their character count.
+    most_common = Counter(key).most_common(1)[0][1]
+    if _smallest_period(key) <= len(key) // 2 or 2 * most_common >= len(key):
         raise ConfigurationError(
-            f"JWT_SECRET_KEY must use at least {MIN_DISTINCT_KEY_CHARACTERS} distinct characters"
+            "JWT_SECRET_KEY is a repeated or degenerate pattern; set a generated random key"
         )
     return key
 
