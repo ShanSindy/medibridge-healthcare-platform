@@ -176,6 +176,23 @@ credentials.
   multi-process deployment allows that many times the limit. It does not replace authentication,
   authorization, or account lockout, and it is not a defence against a determined distributed attacker.
 
+## Runtime configuration
+
+Configuration is checked when the application starts, and the process refuses to start on a violation.
+Messages are fixed and never echo a configured value.
+
+- **Signing key (`JWT_SECRET_KEY`).** At least 48 characters. A value starting with `replace`, in any
+  case, is refused as a placeholder. A key using fewer than 16 distinct characters is refused. Generate one
+  with a cryptographically secure random source.
+- **Token lifetime (`JWT_ACCESS_TOKEN_EXPIRE_MINUTES`).** A whole number from 1 to 1440; default 30.
+- **Production (`MEDIBRIDGE_ENV=production`).** `TEST_DB_ALLOW_SUPERUSER` must not be set, and `DB_PASSWORD`
+  must be non-empty. Production also requires the token settings above and refuses localhost CORS origins
+  (see Browser access).
+- **Test-only settings** are allowed only outside production.
+
+These checks do not replace secret management. The key and database password still have to be kept out of
+source control and provided by the deployment.
+
 ## Known limitations
 
 These findings come from code review during development. The priorities are preliminary

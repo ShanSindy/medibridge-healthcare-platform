@@ -37,6 +37,7 @@ from rate_limit import RateLimitMiddleware, rate_limiter_from_environ
 from request_limits import RequestBodyLimitMiddleware
 from routers import appointments, audit_logs, auth, dashboard, hl7, patients, providers, system
 from routers import fhir as fhir_routes
+from runtime_config import validate_runtime_configuration
 
 # Unexpected-error diagnostics. Exception text is never logged: database DETAIL and chained
 # causes can hold patient or account values. Only the fixed fields below are written.
@@ -246,6 +247,7 @@ class SafeFastAPI(FastAPI):
         return schema
 
 
+validate_runtime_configuration(os.environ)  # fail closed before any configuration is used
 HTTP_POLICY_ORIGINS = http_policy_origins(os.environ)
 RATE_LIMITER = rate_limiter_from_environ(os.environ)
 app = SafeFastAPI(lifespan=lifespan)
