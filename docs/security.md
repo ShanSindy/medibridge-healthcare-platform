@@ -195,6 +195,32 @@ Messages are fixed and never echo a configured value.
 These checks do not replace secret management. The key and database password still have to be kept out of
 source control and provided by the deployment.
 
+## Personal data in logs, errors, audit events and storage
+
+Principle: the service does not write patient data, credentials or request content to its logs,
+its error text or its audit details. This section records what each channel contains. It is
+engineering documentation, not a compliance statement.
+
+- **Access log** (`medibridge.access`, stdout): method, route template (the code template of the
+  matched route, never the raw path or query string), status, outcome, whether the response
+  completed, and duration. No client address, headers or bodies. Uvicorn's own access records,
+  which carry the raw target and client address, are dropped.
+- **Error log** (`medibridge.errors`): an error category, the validated SQLSTATE, the method, the
+  route template and frame labels. Exception messages, values and request bodies are not logged.
+- **Client error text**: fixed messages. Validation responses carry only location, message and
+  type. An HL7 segment-name rejection is the fixed text `Invalid HL7 segment name.`: the rejected
+  line is not echoed, because a malformed line can carry patient data.
+- **Audit events** (`audit_logs`): user id, action, resource type and id, outcome and, for HL7
+  writes only, the source and message type. No demographics or message content are stored in
+  event details, and the API never returns details.
+- **HL7 tracking** (`hl7_messages`): sending application and facility, message control id, message
+  type, status and receipt time. The raw message is not stored there.
+
+**Audit retention.** The application does not delete audit events, and it enforces no retention
+period. Rows persist until they are removed through database operations. An operator who needs a
+retention period must set it and carry out the removal under their own procedure; the application
+does not do this automatically. Removing a user keeps their events (`user_id` becomes NULL).
+
 ## Known limitations
 
 These findings come from code review during development. The priorities are preliminary
@@ -204,6 +230,7 @@ engineering judgements, not the result of a formal security assessment.
 |---|---|
 | Failed write attempts (rejected, not found, duplicate or constraint-violating requests) leave no `audit_logs` row; they appear only in operational logs | Medium |
 | Reads of patient data (REST and FHIR) are not audited | Medium |
+| The application enforces no audit retention period; removal is an operator procedure (see Personal data in logs, errors, audit events and storage) | Low |
 | Logins, successful and failed, are not audited; a database-backed failure record would add a write to every failed authentication request, so it is deferred | Medium |
 | REST patient update records an event for every matched update, including one that changes nothing (existing behavior; provider, appointment and HL7 updates skip no-ops) | Low |
 | No login rate limiting or account lockout | Medium |
