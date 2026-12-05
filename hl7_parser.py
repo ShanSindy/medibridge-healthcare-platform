@@ -43,7 +43,8 @@ def parse_hl7_message(message: str) -> dict:
             raise ValueError("HL7 segment name cannot be empty.")
 
         if not re.fullmatch(r"[A-Z][A-Z0-9]{2}", segment_name):
-            raise ValueError(f"Invalid HL7 segment name: {segment_name}")
+            # The fixed text never echoes the line: a malformed line can carry patient data.
+            raise ValueError("Invalid HL7 segment name.")
 
         segments.setdefault(segment_name, []).append(fields)
 
