@@ -53,14 +53,51 @@ def test_a_repeated_character_key_is_refused_without_echoing_it():
     key = "a" * 60
     with pytest.raises(ConfigurationError) as raised:
         validate_signing_key(key)
-    assert "distinct characters" in str(raised.value)
+    assert "repeated or degenerate pattern" in str(raised.value)
     assert key not in str(raised.value)
 
 
-def test_a_hexadecimal_key_missing_one_digit_is_accepted():
-    # openssl rand -hex 32 (used by CI) can omit a hex digit; 15 distinct characters must pass.
-    key = ("0123456789abcde" * 5)[:64]
-    assert len(set(key)) == 15
+@pytest.mark.parametrize(
+    "key",
+    [
+        "abcdefghijkl" * 4,  # a 12-character block repeated: 12 distinct characters, one pattern
+        "abcabcab" * 6,  # a partial repeat: smallest period 3, 48 characters
+        "a" * 47 + "b",  # one character making up almost the whole key
+    ],
+)
+def test_a_patterned_or_degenerate_key_is_refused_however_many_characters_it_uses(key):
+    assert len(key) >= 48
+    with pytest.raises(ConfigurationError) as raised:
+        validate_signing_key(key)
+    assert "repeated or degenerate pattern" in str(raised.value)
+    assert key not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "your-secret-key-Qp8vL2mT9wZXy7Rb4Nc1Hd6Jf3Ks0Ua5Gt8Ye2Wi9Ol",
+        "Change-Me-Qp8vL2mT9wZXy7Rb4Nc1Hd6Jf3Ks0Ua5Gt8Ye2Wi9OlAaBbCc",
+        "CHANGEME-Qp8vL2mT9wZXy7Rb4Nc1Hd6Jf3Ks0Ua5Gt8Ye2Wi9OlAaBbCcDd",
+        "secret-key-here-Qp8vL2mT9wZXy7Rb4Nc1Hd6Jf3Ks0Ua5Gt8Ye2Wi9OlAa",
+    ],
+)
+def test_a_known_default_phrase_is_refused_even_with_varied_characters(key):
+    assert len(key) >= 48
+    with pytest.raises(ConfigurationError) as raised:
+        validate_signing_key(key)
+    assert "placeholder" in str(raised.value)
+    assert key not in str(raised.value)
+
+
+def test_a_non_repeating_hexadecimal_key_with_fewer_than_sixteen_characters_is_accepted():
+    # openssl rand -hex 32 (used by CI) can omit a hex digit, so a 64-character key may use only 15
+    # distinct characters. The key is derived from a fixed seed, so it does not repeat a pattern.
+    import hashlib
+
+    digest = hashlib.sha256(b"synthetic-signing-key").digest() + hashlib.sha512(b"seed").digest()
+    key = "".join("0123456789abcde"[byte % 15] for byte in digest)[:64]
+    assert len(set(key)) < 16
     assert validate_signing_key(key) == key
 
 

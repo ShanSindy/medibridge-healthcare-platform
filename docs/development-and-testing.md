@@ -205,6 +205,7 @@ totals, page contents and id order across pages; and the role rules.
 | `test_pg_appointments.py` | Overlap rules from migration 005 through the real routes: identical, partial, containing and contained intervals, back-to-back, other providers, UTC offsets, cancelled and completed appointments, updates | 14 |
 | `test_pg_concurrency.py` | Two transactions competing for the same appointment slot (A commits or rolls back), the same HL7 control ID (A commits or rolls back), the same MRN under different control IDs (A commits or rolls back; service call, and real HTTP requests with JSON and HL7 acknowledgment responses), and an ADT^A08 waiting for an uncommitted update of the same patient | 9 |
 | `test_pg_patient_audit.py` | Patient handlers commit the change and its audit event together, write none for rejected changes, and roll both back on failure | 7 |
+| `test_pg_hl7_request_limits.py` | Authenticated HL7 requests with a real token against the real service: an oversized chunked body gets 413 and persists nothing; a valid message within the limit persists exactly once, and a replay is a duplicate | 3 |
 | `test_privacy_minimization.py` | A rejected HL7 segment line is not echoed in the error text or the HTTP response | 2 |
 | `test_pg_write_audit.py` | Provider, appointment and HL7 writes record one attributed audit event per successful change; no-op, duplicate, not-found and failed writes record none; a failed audit insert rolls the change back | 9 |
 | `test_pg_providers.py` | Provider CRUD round trip; duplicate emails that differ only in case | 2 |
