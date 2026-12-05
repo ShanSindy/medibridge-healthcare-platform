@@ -12,9 +12,15 @@ All examples use fictional data. Never send real patient information.
 - Request and response bodies are JSON unless stated otherwise. Login uses an HTML form
   body; HL7 messages are plain text; FHIR endpoints are covered in
   [interoperability.md](interoperability.md).
-- Errors use FastAPI's format, `{"detail": ...}`. Request validation failures return
-  `422` with a list of problems in `detail`. FHIR endpoints return 404 and 422 errors as
-  FHIR `OperationOutcome` resources instead.
+- Errors use the `{"detail": ...}` shape. Request validation failures (non-FHIR) return
+  `422` with `detail` as a list of at most 20 entries. Each entry has exactly three keys:
+  `loc`, `msg` and `type`. `loc` is a list of at most three strings: the location category
+  (`body`, `query` or `path`), then one name when it is declared by the route, and `?`
+  for anything else (nested fields, dictionary keys, extra fields, array positions). `msg`
+  is a fixed message for the error type, and `type` is the matching Pydantic error type
+  or `value_error` with `Invalid value` when the type is not recognized. Submitted values,
+  custom validator messages and `input` or `ctx` are never returned. FHIR endpoints return
+  404 and 422 errors as FHIR `OperationOutcome` resources instead.
 - Lists (`GET /patients`, `GET /providers`, `GET /appointments`) return every record when
   no query parameter is given. `GET /patients` and `GET /providers` also accept filters and
   paging, described under [Directory search](#directory-search).
