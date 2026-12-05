@@ -84,6 +84,7 @@ include = [
     "hl7_parser.py",
     "hl7_service.py",
     "hl7_tracking.py",
+    "http_policy.py",
     "main.py",
     "models.py",
     "patients.py",
