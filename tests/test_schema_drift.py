@@ -1,5 +1,6 @@
 """
-Schema drift check: db_schema.metadata against the schema the migrations build.
+Schema drift check: db_schema.head_metadata (the current schema) against the schema the
+migrations build.
 
 The migrated schema is `public` in this session's disposable database. The expected
 schema is built from the metadata in a scratch schema, inside one transaction that is
@@ -64,7 +65,7 @@ from tests import db_safety
 from tests.pg_helpers import verified_connection
 
 SCRATCH = "schema_expected"
-EXCLUDED_TABLES = {"public": {"schema_migrations"}}
+EXCLUDED_TABLES = {"public": {"schema_migrations", "alembic_version"}}
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -107,7 +108,7 @@ def drift(disposable_database, metadata=None, actual_changes=()) -> list[str]:
         for statement in actual_changes:
             conn.execute(statement)
         actual = {**snapshot(conn, "public"), "extensions": extension_inventory(conn)}
-        build_expected(conn, metadata if metadata is not None else db_schema.metadata)
+        build_expected(conn, metadata if metadata is not None else db_schema.head_metadata)
         expected = {**snapshot(conn, SCRATCH), "extensions": EXPECTED_EXTENSIONS}
         return differences(expected, actual)
 
@@ -123,11 +124,13 @@ def test_the_snapshot_covers_the_whole_schema(disposable_database):
     with drift_transaction(disposable_database) as conn:
         snap = snapshot(conn, "public")
         extensions = extension_inventory(conn)
-    assert snap["tables"] == sorted(db_schema.metadata.tables)
+    assert snap["tables"] == sorted(db_schema.head_metadata.tables)
     assert extensions == EXPECTED_EXTENSIONS
     for section in ("triggers", "policies", "rules", "statistics", "collations", "operators"):
         assert snap[section] == [], section
-    assert len(snap["columns"]) == sum(len(t.columns) for t in db_schema.metadata.tables.values())
+    assert len(snap["columns"]) == sum(
+        len(t.columns) for t in db_schema.head_metadata.tables.values()
+    )
     assert {kind for kind, _ in snap["objects"]} == {"r", "i", "S"}  # nothing else in public
     assert all(row[-1] for row in snap["sequences"])  # every identity sequence in public
     assert "schema_migrations" not in str(snap)  # the only exclusion, with its index
@@ -169,10 +172,13 @@ def test_the_expected_schema_needs_no_superuser_statement(disposable_database):
     assert can_create  # CREATE SCHEMA needs only this, which the database owner has
     dialect = pg_dialect.dialect()
     ddl = " ".join(
-        [str(CreateTable(t).compile(dialect=dialect)) for t in db_schema.metadata.sorted_tables]
+        [
+            str(CreateTable(t).compile(dialect=dialect))
+            for t in db_schema.head_metadata.sorted_tables
+        ]
         + [
             str(CreateIndex(i).compile(dialect=dialect))
-            for t in db_schema.metadata.sorted_tables
+            for t in db_schema.head_metadata.sorted_tables
             for i in t.indexes
         ]
     )
@@ -266,7 +272,7 @@ METADATA_DRIFT = {
 
 @pytest.mark.parametrize("name", METADATA_DRIFT)
 def test_metadata_drift_is_detected(disposable_database, name):
-    metadata = db_schema.build_metadata()
+    metadata = db_schema.build_metadata(db_schema.HEAD_REVISION)
     METADATA_DRIFT[name](metadata)
 
     found = drift(disposable_database, metadata)

@@ -40,13 +40,21 @@ REQUIRED_EXTENSIONS = frozenset({"btree_gist"})
 
 TIMESTAMPTZ = TIMESTAMP(timezone=True)
 
+# Alembic revisions. The historical schema (migrations 000-007) is the baseline revision; the
+# current schema adds users.credentials_version in revision 0002.
+BASELINE_REVISION = "0001_baseline"
+HEAD_REVISION = "0002_credentials_version"
+
 
 def _id(kind=Integer):
     return Column("id", kind, Identity(always=True), nullable=False)
 
 
-def build_metadata() -> MetaData:
-    """A fresh copy of the schema metadata (tests change copies, never the shared one)."""
+def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
+    """A fresh copy of the schema metadata for `revision` (tests change copies, never the
+    shared ones). The default is the historical baseline, which migrate.py builds."""
+    if revision not in (BASELINE_REVISION, HEAD_REVISION):
+        raise ValueError(f"unknown revision {revision!r}")
     metadata = MetaData()
 
     Table(  # 000
@@ -154,6 +162,13 @@ def build_metadata() -> MetaData:
             where=text("status = 'scheduled'"),
         )
     )
+    users_columns_and_constraints = []
+    if revision == HEAD_REVISION:
+        # Revision 0002 only: incremented on credential and account-state changes.
+        users_columns_and_constraints = [
+            Column("credentials_version", Integer, nullable=False, server_default=text("1")),
+            CheckConstraint("credentials_version >= 1", name="users_credentials_version_positive"),
+        ]
     Table(  # 006
         "users",
         metadata,
@@ -164,6 +179,7 @@ def build_metadata() -> MetaData:
         Column("role", String(30), nullable=False, server_default=text("'viewer'")),
         Column("is_active", Boolean, nullable=False, server_default=text("TRUE")),
         Column("created_at", TIMESTAMPTZ, nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+        *users_columns_and_constraints,
         PrimaryKeyConstraint("id", name="users_pkey"),
         UniqueConstraint("username", name="users_username_key"),
         UniqueConstraint("email", name="users_email_key"),
@@ -194,4 +210,6 @@ def build_metadata() -> MetaData:
     return metadata
 
 
-metadata = build_metadata()
+# The historical baseline (what migrate.py and revision 0001 build), and the current schema.
+metadata = build_metadata(BASELINE_REVISION)
+head_metadata = build_metadata(HEAD_REVISION)

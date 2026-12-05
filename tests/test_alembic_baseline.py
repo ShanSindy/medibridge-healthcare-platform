@@ -1,10 +1,11 @@
 """
-The Alembic baseline (ADR 0003) and the read-only migration-state inspection.
+The Alembic baseline (revision 0001, ADR 0003) and the read-only migration-state inspection.
 
 Every Alembic run uses its own fresh disposable database, created and dropped through the
 test harness (name pattern, recorded identity, ownership marker), never the session
-database or any other. The session database, built by migrate.py, is the historical
-reference. Changes made to it here run inside transactions that are rolled back.
+database or any other. The session database is at Alembic head. The historical reference
+is a separate disposable database built by migrate.py (historical_reference). Changes made
+to the session database here run inside transactions that are rolled back.
 """
 
 import argparse
@@ -28,6 +29,7 @@ from tests.pg_helpers import verified_connection, verified_engine, wait_until
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = "schema_expected"
+SCRATCH_HEAD = "schema_expected_head"
 
 
 @pytest.fixture
@@ -42,8 +44,9 @@ def fresh_db(test_database_config):
         assert database.dropped
 
 
-def upgrade(database, session_sql=(), **attributes):
-    """`alembic upgrade head` on `database` through an identity-verified engine."""
+def upgrade(database, session_sql=(), revision=db_schema.BASELINE_REVISION, **attributes):
+    """`alembic upgrade REVISION` (the baseline by default) on `database` through an
+    identity-verified engine."""
     config = Config(str(ROOT / "alembic.ini"))
     with verified_engine(database, DB_NAME=database.name) as engine:
         with engine.connect() as connection:
@@ -52,7 +55,7 @@ def upgrade(database, session_sql=(), **attributes):
             connection.commit()
             config.attributes["connection"] = connection
             config.attributes["database_name"] = attributes.get("database_name", database.name)
-            command.upgrade(config, "head")
+            command.upgrade(config, revision)
             connection.commit()
 
 
@@ -77,6 +80,15 @@ def expected(disposable_database):
         return si.snapshot(conn, SCRATCH)
 
 
+@pytest.fixture(scope="session")
+def expected_head(disposable_database):
+    """The current schema (revision 0002), materialized in a rolled-back scratch schema of the
+    session database. Built there, not in the fresh databases, which lack btree_gist."""
+    with transaction(disposable_database) as conn:
+        si.materialize_expected(conn, db_schema.head_metadata, SCRATCH_HEAD)
+        return si.snapshot(conn, SCRATCH_HEAD)
+
+
 def public(database, exclude):
     with transaction(database, read_only=True) as conn:
         return si.snapshot(conn, "public", exclude), si.extension_inventory(conn)
@@ -85,11 +97,11 @@ def public(database, exclude):
 # --- fresh installation ----------------------------------------------------------------
 
 
-def test_the_baseline_builds_the_historical_schema(disposable_database, fresh_db):
+def test_the_baseline_builds_the_historical_schema(historical_reference, fresh_db):
     upgrade(fresh_db)
 
     alembic_schema, alembic_extensions = public(fresh_db, (si.ALEMBIC_TABLE,))
-    historical_schema, historical_extensions = public(disposable_database, (si.LEDGER_TABLE,))
+    historical_schema, historical_extensions = public(historical_reference, (si.LEDGER_TABLE,))
     assert si.differences(historical_schema, alembic_schema) == []
     assert alembic_extensions == historical_extensions == si.EXPECTED_EXTENSIONS
 
@@ -151,7 +163,7 @@ def cli_config(expected_database=None):
 def test_the_command_line_path_uses_the_db_settings(fresh_db, monkeypatch):
     monkeypatch.setenv("DB_NAME", fresh_db.name)
 
-    command.upgrade(cli_config(fresh_db.name), "head")
+    command.upgrade(cli_config(fresh_db.name), db_schema.BASELINE_REVISION)
 
     with transaction(fresh_db, read_only=True) as conn:
         assert si.ALEMBIC_TABLE in si.public_relations(conn)
@@ -162,18 +174,18 @@ def test_the_command_line_needs_the_expected_database_named(fresh_db, monkeypatc
     monkeypatch.setenv("DB_NAME", fresh_db.name)
 
     with pytest.raises(Exception, match="expected_database") as raised:
-        command.upgrade(cli_config(expected), "head")
+        command.upgrade(cli_config(expected), db_schema.BASELINE_REVISION)
 
     assert type(raised.value).__name__ == "MigrationRefused"
     with transaction(fresh_db, read_only=True) as conn:
         assert si.is_empty(conn)
 
 
-def test_a_hostile_session_search_path_still_builds_in_public(disposable_database, fresh_db):
+def test_a_hostile_session_search_path_still_builds_in_public(historical_reference, fresh_db):
     upgrade(fresh_db, session_sql=["SET search_path = missing_schema, pg_temp"])
 
     alembic_schema, _ = public(fresh_db, (si.ALEMBIC_TABLE,))
-    historical_schema, _ = public(disposable_database, (si.LEDGER_TABLE,))
+    historical_schema, _ = public(historical_reference, (si.LEDGER_TABLE,))
     assert si.differences(historical_schema, alembic_schema) == []
 
 
@@ -216,7 +228,7 @@ def test_a_partial_database_is_refused(fresh_db):
     ],
     ids=["function-only", "tables-in-another-schema", "empty-extra-schema", "sequence-only"],
 )
-def test_a_database_with_anything_in_it_is_not_fresh(fresh_db, expected, setup):
+def test_a_database_with_anything_in_it_is_not_fresh(fresh_db, expected, expected_head, setup):
     with verified_connection(fresh_db) as conn:
         for statement in setup:
             conn.execute(statement)
@@ -226,7 +238,7 @@ def test_a_database_with_anything_in_it_is_not_fresh(fresh_db, expected, setup):
     with transaction(fresh_db, read_only=True) as conn:
         assert si.ALEMBIC_TABLE not in si.public_relations(conn)
         assert not si.is_empty(conn)
-    assert state_of(fresh_db, expected).state == si.UNSUPPORTED
+    assert state_of(fresh_db, expected, expected_head).state == si.UNSUPPORTED
 
 
 def test_an_unexpected_alembic_version_is_refused(fresh_db):
@@ -323,7 +335,7 @@ def test_no_credentials_in_configuration_or_refusals(disposable_database):
 # --- read-only migration-state inspection ------------------------------------------------
 
 
-def state_of(database, expected, *, changes=(), name=None):
+def state_of(database, expected, expected_head, *, changes=(), name=None):
     """Inspects `database` after `changes`, in one transaction that is rolled back."""
     with transaction(database) as conn:
         for statement in changes:
@@ -331,18 +343,23 @@ def state_of(database, expected, *, changes=(), name=None):
         conn.execute("SET TRANSACTION READ ONLY")  # the inspection itself cannot write
         before = si.snapshot(conn, "public")
         state = si.inspect_migration_state(
-            conn, database_name=name or database.name, expected=expected
+            conn,
+            database_name=name or database.name,
+            expected=expected,
+            expected_head=expected_head,
         )
         assert si.snapshot(conn, "public") == before  # inspection changed nothing
         return state
 
 
-def test_a_historical_database_is_reported_eligible_but_not_adopted(disposable_database, expected):
-    state = state_of(disposable_database, expected)
+def test_a_historical_database_is_reported_eligible_but_not_adopted(
+    historical_reference, expected, expected_head
+):
+    state = state_of(historical_reference, expected, expected_head)
 
     assert state == si.MigrationState(si.ELIGIBLE, ())
     assert "not-adopted" in state.state
-    with transaction(disposable_database, read_only=True) as conn:
+    with transaction(historical_reference, read_only=True) as conn:
         assert si.ALEMBIC_TABLE not in si.public_relations(conn)
 
 
@@ -377,24 +394,28 @@ def test_a_historical_database_is_reported_eligible_but_not_adopted(disposable_d
     ],
 )
 def test_invalid_historical_states_are_never_eligible(
-    disposable_database, expected, changes, state
+    historical_reference, expected, expected_head, changes, state
 ):
-    assert state_of(disposable_database, expected, changes=changes).state == state
+    assert state_of(historical_reference, expected, expected_head, changes=changes).state == state
 
 
-def test_fresh_and_alembic_states(fresh_db, expected):
-    assert state_of(fresh_db, expected).state == si.FRESH
+def test_fresh_and_alembic_states(fresh_db, expected, expected_head):
+    assert state_of(fresh_db, expected, expected_head).state == si.FRESH
     upgrade(fresh_db)
-    assert state_of(fresh_db, expected) == si.MigrationState(si.ALEMBIC_BASELINE_STATE, ())
+    assert state_of(fresh_db, expected, expected_head) == si.MigrationState(
+        si.ALEMBIC_BASELINE_STATE, ()
+    )
     changed = ["UPDATE alembic_version SET version_num = 'unknown_revision'"]
-    assert state_of(fresh_db, expected, changes=changed).state == si.UNSUPPORTED
+    assert state_of(fresh_db, expected, expected_head, changes=changed).state == si.UNSUPPORTED
     drifted = ["DROP INDEX idx_users_role"]
-    assert state_of(fresh_db, expected, changes=drifted).state == si.SCHEMA_DRIFT
+    assert state_of(fresh_db, expected, expected_head, changes=drifted).state == si.SCHEMA_DRIFT
 
 
-def test_inspection_refuses_the_wrong_database(disposable_database, expected):
+def test_inspection_refuses_the_wrong_database(disposable_database, expected, expected_head):
     with pytest.raises(si.UnsafeDatabaseState):
-        state_of(disposable_database, expected, name="medibridge_test_0000000000000000")
+        state_of(
+            disposable_database, expected, expected_head, name="medibridge_test_0000000000000000"
+        )
 
 
 def test_inspection_tooling_imports_without_an_engine_or_connection():
@@ -430,7 +451,7 @@ def test_a_caller_connection_already_in_a_transaction_is_refused(fresh_db):
             config.attributes["connection"] = connection
             config.attributes["database_name"] = fresh_db.name
             with pytest.raises(Exception, match="already be in a transaction"):
-                command.upgrade(config, "head")
+                command.upgrade(config, db_schema.BASELINE_REVISION)
             connection.rollback()
     with transaction(fresh_db, read_only=True) as conn:
         assert si.is_empty(conn)
