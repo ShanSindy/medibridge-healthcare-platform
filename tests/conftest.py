@@ -22,6 +22,16 @@ os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 ISOLATION_ATTRIBUTE = "_medibridge_database_isolation"  # set by the root conftest.py
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Each test starts with empty rate-limit windows, so requests never throttle other tests."""
+    import main
+
+    main.RATE_LIMITER.reset()
+    yield
+    main.RATE_LIMITER.reset()
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config):
     if not getattr(config, ISOLATION_ATTRIBUTE, False):

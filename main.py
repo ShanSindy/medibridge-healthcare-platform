@@ -33,6 +33,7 @@ import db_engine
 from db_errors import sqlstate
 from fhir import create_operation_outcome
 from http_policy import http_policy_origins, wrap_with_http_policy
+from rate_limit import RateLimitMiddleware, rate_limiter_from_environ
 from request_limits import RequestBodyLimitMiddleware
 from routers import appointments, audit_logs, auth, dashboard, hl7, patients, providers, system
 from routers import fhir as fhir_routes
@@ -222,12 +223,16 @@ class SafeFastAPI(FastAPI):
 
     def build_middleware_stack(self) -> ASGIApp:
         # Inside the boundary: security headers, then CORS for the configured origins, then the
-        # request body limit, then Starlette's error middleware. A 500 from an allowed origin keeps
-        # the CORS headers and the sanitized body; the access event and the sanitized response are
-        # unchanged. The body limit's 400 and 413 responses carry the same headers.
+        # rate limit, then the request body limit, then Starlette's error middleware. A 500 from an
+        # allowed origin keeps the CORS headers and the sanitized body; the access event and the
+        # sanitized response are unchanged. The body limit's 400 and 413 and the rate limit's 429
+        # carry the same headers. A request refused by the rate limit reads no body.
         return UnexpectedErrorBoundary(
             wrap_with_http_policy(
-                RequestBodyLimitMiddleware(super().build_middleware_stack()), HTTP_POLICY_ORIGINS
+                RateLimitMiddleware(
+                    RequestBodyLimitMiddleware(super().build_middleware_stack()), RATE_LIMITER
+                ),
+                HTTP_POLICY_ORIGINS,
             )
         )
 
@@ -242,6 +247,7 @@ class SafeFastAPI(FastAPI):
 
 
 HTTP_POLICY_ORIGINS = http_policy_origins(os.environ)
+RATE_LIMITER = rate_limiter_from_environ(os.environ)
 app = SafeFastAPI(lifespan=lifespan)
 
 

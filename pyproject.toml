@@ -92,6 +92,7 @@ include = [
     "permissions.py",
     "provision_user.py",
     "provider_service.py",
+    "rate_limit.py",
     "request_limits.py",
     "schema_inspection.py",
     "security.py",

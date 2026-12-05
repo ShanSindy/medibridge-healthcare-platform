@@ -147,6 +147,35 @@ has already started is never replaced.
 Because the declared-length check runs before routing, an oversized `POST /hl7/adt` gets `413`
 before authentication. This reveals nothing protected, and no body is read or stored.
 
+An unauthenticated chunked request over the limit can receive no readable response. Authentication
+rejects it before the body is read, and the server closes the connection while the client is still
+sending, which can reset the client. The application does not drain the body to guarantee delivery.
+Clients should not assume a readable response for an oversized unauthenticated upload.
+
+## Rate limiting
+
+Requests are limited per client address in fixed 60-second windows:
+
+- **General: 300 requests per minute** for every HTTP request.
+- **Login: 10 requests per minute** for `POST /auth/login`, counted in addition to the general limit.
+- Both limits are configurable with `RATE_LIMIT_GENERAL_PER_MINUTE` and `RATE_LIMIT_LOGIN_PER_MINUTE`.
+  Each must be a whole number from 1 to 1000000; anything else stops startup with a fixed message.
+
+A request over a limit gets `429 Too Many Requests` with a fixed JSON body and `Retry-After` in whole
+seconds. It is not forwarded to the application: a refused login reads no body and checks no
+credentials.
+
+- **Bounded state.** The counters are in memory in one process and track at most 10,000 client keys.
+  Expired windows are dropped first; when the table is full, the least recently active key is dropped.
+  A refused request still refreshes its key's recency.
+- **Client address.** The direct peer address is used. `X-Forwarded-For` is read only when the peer is
+  listed in `TRUSTED_PROXY_IPS` (exact IP addresses, comma-separated). Then it is read from the right,
+  skipping trusted proxies, to the first untrusted address. A malformed value falls back to the peer.
+  Behind a proxy that is not listed, all clients share one bucket.
+- **Limits of this control.** It is not distributed: each process has its own counters, so a
+  multi-process deployment allows that many times the limit. It does not replace authentication,
+  authorization, or account lockout, and it is not a defence against a determined distributed attacker.
+
 ## Known limitations
 
 These findings come from code review during development. The priorities are preliminary
