@@ -182,7 +182,7 @@ Configuration is checked when the application starts, and the process refuses to
 Messages are fixed and never echo a configured value.
 
 - **Signing key (`JWT_SECRET_KEY`).** At least 48 characters. A value starting with `replace`, in any
-  case, is refused as a placeholder. A key using fewer than 16 distinct characters is refused. Generate one
+  case, is refused as a placeholder. A key using fewer than 12 distinct characters is refused; a 64-character hexadecimal key from a secure random source passes in practice, even when one hex digit is absent. Generate one
   with a cryptographically secure random source.
 - **Token lifetime (`JWT_ACCESS_TOKEN_EXPIRE_MINUTES`).** A whole number from 1 to 1440; default 30.
 - **Production (`MEDIBRIDGE_ENV=production`).** `TEST_DB_ALLOW_SUPERUSER` must not be set, and `DB_PASSWORD`

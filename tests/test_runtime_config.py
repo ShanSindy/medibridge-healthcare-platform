@@ -1,6 +1,7 @@
 """Fail-closed runtime configuration: signing key, token lifetime and production-only refusals."""
 
 import os
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -54,6 +55,19 @@ def test_a_repeated_character_key_is_refused_without_echoing_it():
         validate_signing_key(key)
     assert "distinct characters" in str(raised.value)
     assert key not in str(raised.value)
+
+
+def test_a_hexadecimal_key_missing_one_digit_is_accepted():
+    # openssl rand -hex 32 (used by CI) can omit a hex digit; 15 distinct characters must pass.
+    key = ("0123456789abcde" * 5)[:64]
+    assert len(set(key)) == 15
+    assert validate_signing_key(key) == key
+
+
+def test_secure_random_hexadecimal_keys_in_the_ci_shape_are_accepted():
+    # The same generation CI uses (openssl rand -hex 32), sampled repeatedly.
+    for _ in range(500):
+        validate_signing_key(secrets.token_hex(32))
 
 
 # --- token lifetime -------------------------------------------------------------------------

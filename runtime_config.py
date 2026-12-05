@@ -5,8 +5,10 @@ Two groups of checks:
 
 - Token settings, validated wherever they are read (token_service at import). A signing key must be
   at least 48 characters, must not be a placeholder (a value starting with "replace", any case), and
-  must use at least 16 distinct characters, so a repeated-character key is refused. The access token
-  lifetime must be a whole number of minutes from 1 to 1440 (one day).
+  must use at least 12 distinct characters, so a repeated-character key is refused. The threshold is
+  below the alphabet size on purpose: a 64-character hexadecimal key from a secure random source
+  has fewer than 16 distinct characters about one time in four. The access token lifetime must be a
+  whole number of minutes from 1 to 1440 (one day).
 
 - Production checks, run at application start (main). In production, test-only settings are
   refused: the superuser override for the disposable test database, and an empty database password.
@@ -18,7 +20,7 @@ Every message is fixed and never echoes a configured value.
 from http_policy import ConfigurationError, environment_name
 
 MIN_SIGNING_KEY_LENGTH = 48
-MIN_DISTINCT_KEY_CHARACTERS = 16
+MIN_DISTINCT_KEY_CHARACTERS = 12
 MAX_TOKEN_LIFETIME_MINUTES = 1440
 PLACEHOLDER_PREFIX = "replace"
 
