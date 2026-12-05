@@ -124,7 +124,7 @@ def test_admin_can_manage_providers(
     # Mock provider creation.
     monkeypatch.setattr(
         "routers.providers.create_provider",
-        lambda provider: {
+        lambda provider, actor_id=None: {
             "id": 1,
             **provider.model_dump(),
             "created_at": datetime.now(UTC),
@@ -134,7 +134,7 @@ def test_admin_can_manage_providers(
     # Mock provider updates.
     monkeypatch.setattr(
         "routers.providers.update_provider",
-        lambda provider_id, provider: {
+        lambda provider_id, provider, actor_id=None: {
             "id": provider_id,
             **provider.model_dump(),
             "created_at": datetime.now(UTC),
@@ -144,7 +144,7 @@ def test_admin_can_manage_providers(
     # Mock provider deletion.
     monkeypatch.setattr(
         "routers.providers.delete_provider",
-        lambda provider_id: True,
+        lambda provider_id, actor_id=None: True,
     )
 
     token = create_access_token(1, 1)

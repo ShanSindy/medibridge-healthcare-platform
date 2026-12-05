@@ -72,9 +72,12 @@ INTEGRITY_ERRORS = (pg_errors.IntegrityError, sa_exc.IntegrityError)
         }
     },
 )
-def create_appointment_endpoint(appointment: AppointmentCreate):
+def create_appointment_endpoint(
+    appointment: AppointmentCreate,
+    current_user: dict = Depends(get_current_user),
+):
     try:
-        return create_appointment(appointment)
+        return create_appointment(appointment, actor_id=current_user["id"])
     except INTEGRITY_ERRORS as exc:
         raise_for_constraint(exc, APPOINTMENT_CREATE_CONSTRAINTS)
 
@@ -209,11 +212,13 @@ def get_appointment_endpoint(appointment_id: int):
 def update_appointment_endpoint(
     appointment_id: int,
     appointment: AppointmentUpdate,
+    current_user: dict = Depends(get_current_user),
 ):
     try:
         updated_appointment = update_appointment(
             appointment_id,
             appointment,
+            actor_id=current_user["id"],
         )
 
     except INTEGRITY_ERRORS as exc:
@@ -234,8 +239,11 @@ def update_appointment_endpoint(
     tags=["Appointments"],
     dependencies=[Depends(require_permission("appointments:write"))],
 )
-def cancel_appointment_endpoint(appointment_id: int):
-    cancelled_appointment = cancel_appointment(appointment_id)
+def cancel_appointment_endpoint(
+    appointment_id: int,
+    current_user: dict = Depends(get_current_user),
+):
+    cancelled_appointment = cancel_appointment(appointment_id, actor_id=current_user["id"])
 
     if cancelled_appointment is None:
         raise HTTPException(

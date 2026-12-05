@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
-from auth_dependencies import require_permission
+from auth_dependencies import get_current_user, require_permission
 from hl7_ack import generate_hl7_ack
 from hl7_parser import parse_hl7_message
 from hl7_service import register_patient_from_hl7, update_patient_from_hl7
@@ -31,7 +31,10 @@ router = APIRouter()
         }
     },
 )
-async def receive_hl7_adt(request: Request):
+async def receive_hl7_adt(
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+):
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
 
     if content_type != "text/plain":
@@ -46,10 +49,10 @@ async def receive_hl7_adt(request: Request):
         message_type = segments["MSH"][0][8]
 
         if message_type == "ADT^A04":
-            result = register_patient_from_hl7(raw_message)
+            result = register_patient_from_hl7(raw_message, actor_id=current_user["id"])
 
         elif message_type == "ADT^A08":
-            result = update_patient_from_hl7(raw_message)
+            result = update_patient_from_hl7(raw_message, actor_id=current_user["id"])
 
         else:
             raise ValueError("Unsupported HL7 message type.")

@@ -70,11 +70,13 @@ backend's access-denied responses.
 - **Database constraints** enforce referential integrity, uniqueness, allowed values and
   non-overlapping scheduled appointments; conflicts are reported as `404` or `409`
   without exposing database details.
-- **Audit events.** REST patient create, update and delete write an `audit_logs` row in
-  the same transaction as the change: if the audit insert fails, the change is rolled
-  back. Each event records the acting user, action, resource type and ID, and outcome;
-  no patient demographics are stored in it. Administrators read events through
-  `GET /audit-logs`.
+- **Audit events.** Each successful REST patient, provider and appointment write, and each
+  successful HL7 patient registration (A04) or update (A08), writes an `audit_logs` row in
+  the same transaction as the change: if the audit insert fails, the change is rolled back.
+  The actor is the authenticated caller (for HL7, the authenticated submitter), never a
+  guessed identity. Duplicate, unchanged (no-op) and failed writes record no event. Event
+  details hold only the source and HL7 message type; no patient demographics, message
+  content or credentials are stored. Administrators read events through `GET /audit-logs`.
 - **Secrets.** Configuration comes from `.env`, which is git-ignored; the repository
   contains only placeholder examples. Frontend `VITE_*` variables are compiled into the
   browser bundle and must never contain secrets.
@@ -200,11 +202,10 @@ engineering judgements, not the result of a formal security assessment.
 
 | Finding | Preliminary priority |
 |---|---|
-| HL7 patient writes (A04 registrations, A08 updates) create no audit events | Medium |
-| Provider create, update and delete create no audit events | Medium |
-| Appointment create, update and cancel create no audit events | Medium |
+| Failed write attempts (rejected, not found, duplicate or constraint-violating requests) leave no `audit_logs` row; they appear only in operational logs | Medium |
 | Reads of patient data (REST and FHIR) are not audited | Medium |
-| Failed logins are not audited | Medium |
+| Logins, successful and failed, are not audited; a database-backed failure record would add a write to every failed authentication request, so it is deferred | Medium |
+| REST patient update records an event for every matched update, including one that changes nothing (existing behavior; provider, appointment and HL7 updates skip no-ops) | Low |
 | No login rate limiting or account lockout | Medium |
 | No refresh tokens and no token revocation list; tokens stay valid until they expire, unless the account is deactivated | Low |
 | No password-strength policy for created users | Low |

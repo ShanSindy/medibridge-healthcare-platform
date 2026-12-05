@@ -14,8 +14,10 @@ read-write transaction on the shared engine, the lock timeout and pool recovery,
 read-only tracking lookup.
 """
 
+import secrets
 import time
 from contextlib import contextmanager
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -29,6 +31,7 @@ import main
 from auth_dependencies import get_current_user
 from db_errors import sqlstate
 from tests.pg_helpers import verified_connection, verified_engine
+from user_service import create_user
 
 MRN_SYSTEM = "https://medibridge.example.org/mrn"
 APP, FACILITY = "SYN_M12", "SYN_FAC"
@@ -55,14 +58,17 @@ def direct(disposable_database):
 
 
 @pytest.fixture
-def client():
+def client(disposable_database):
+    # A real users row: each accepted write is audited with this user as the actor.
+    user = create_user(
+        username=f"synthetic.hl7.{uuid4().hex[:12]}",
+        email=f"hl7.{uuid4().hex[:12]}@example.org",
+        password=secrets.token_urlsafe(24),
+        role="admin",
+    )
     previous = dict(main.app.dependency_overrides)
     main.app.dependency_overrides[get_current_user] = lambda: {
-        "id": 1,
-        "username": "synthetic.hl7",
-        "email": "hl7@example.org",
-        "role": "admin",
-        "is_active": True,
+        key: user[key] for key in ("id", "username", "email", "role", "is_active")
     }
     try:
         yield TestClient(main.app, raise_server_exceptions=False)
@@ -134,7 +140,7 @@ def test_a04_registers_the_patient_its_mrn_and_the_message(client, direct):
         [(patient_id, "Avery", "Synthetic", "1984-03-15", "female")],
         [(patient_id, MRN_SYSTEM, "SYN-M12-001")],
         [tracked("SYN-1", "A04")],
-        0,  # HL7 intake records no audit events
+        1,  # one patient.create event, in the same transaction as the registration
     )
 
 
@@ -149,7 +155,7 @@ def test_a04_with_an_ack_requested_is_accepted_after_commit(client, direct):
         1,
         "SYN-M12-001",
         [tracked("SYN-2", "A04")],
-        0,
+        1,  # one patient.create event
     )
 
 
@@ -164,7 +170,7 @@ def test_a08_updates_the_patient_and_keeps_its_mrn(client, direct):
         [(patient_id, "Avery", "Renamed", "1984-03-15", "male")],
         [(patient_id, MRN_SYSTEM, "SYN-M12-001")],
         [tracked("SYN-3", "A08")],
-        0,
+        1,  # one patient.update event for the changed name
     )
     assert msa(post(client, adt("A08", "SYN-3b"), ack=True)) == "MSA|AA|SYN-3b"
 

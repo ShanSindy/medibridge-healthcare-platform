@@ -6,6 +6,9 @@ correlated by the message control ID, and declares the fixed ACK version 2.5. Sy
 against this session's disposable database.
 """
 
+import secrets
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,6 +16,7 @@ import hl7_service
 import main
 from auth_dependencies import get_current_user
 from tests.pg_helpers import verified_connection
+from user_service import create_user
 
 APP, FACILITY = "SYN_V25", "SYN_FAC"
 VERSION_DETAIL = "Unsupported or missing HL7 version. Expected 2.5."
@@ -40,14 +44,17 @@ def direct(disposable_database):
 
 
 @pytest.fixture
-def client():
+def client(disposable_database):
+    # A real users row: each accepted write is audited with this user as the actor.
+    user = create_user(
+        username=f"synthetic.hl7.{uuid4().hex[:12]}",
+        email=f"hl7.{uuid4().hex[:12]}@example.org",
+        password=secrets.token_urlsafe(24),
+        role="admin",
+    )
     previous = dict(main.app.dependency_overrides)
     main.app.dependency_overrides[get_current_user] = lambda: {
-        "id": 1,
-        "username": "synthetic.hl7.version",
-        "email": "hl7.version@example.org",
-        "role": "admin",
-        "is_active": True,
+        key: user[key] for key in ("id", "username", "email", "role", "is_active")
     }
     try:
         yield TestClient(main.app, raise_server_exceptions=False)

@@ -68,7 +68,7 @@ def test_list_appointments_returns_appointments(monkeypatch):
 
 
 def test_create_appointment_returns_201(monkeypatch):
-    def fake_create_appointment(appointment):
+    def fake_create_appointment(appointment, actor_id=None):
         return {
             "id": 2,
             "patient_id": appointment.patient_id,
@@ -119,7 +119,7 @@ def test_create_appointment_conflict_returns_409(monkeypatch):
 
             return FakeDiagnostic()
 
-    def fake_create_appointment(appointment):
+    def fake_create_appointment(appointment, actor_id=None):
         raise FakeExclusionViolation("conflicting key value violates exclusion constraint")
 
     monkeypatch.setattr(
@@ -157,7 +157,7 @@ def test_update_appointment_conflict_returns_409(monkeypatch):
 
             return FakeDiagnostic()
 
-    def fake_update_appointment(appointment_id, appointment):
+    def fake_update_appointment(appointment_id, appointment, actor_id=None):
         raise FakeExclusionViolation("conflicting key value violates exclusion constraint")
 
     monkeypatch.setattr(
@@ -186,7 +186,7 @@ def test_update_appointment_conflict_returns_409(monkeypatch):
 
 
 def test_cancel_appointment_returns_cancelled_status(monkeypatch):
-    def fake_cancel_appointment(appointment_id):
+    def fake_cancel_appointment(appointment_id, actor_id=None):
         assert appointment_id == 1
 
         return {
@@ -219,7 +219,7 @@ def test_cancel_appointment_returns_cancelled_status(monkeypatch):
 
 
 def test_create_appointment_rejects_invalid_time(monkeypatch):
-    def fake_create_appointment(appointment):
+    def fake_create_appointment(appointment, actor_id=None):
         raise AssertionError("Database service should not be called for invalid input")
 
     monkeypatch.setattr(
