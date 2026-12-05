@@ -14,6 +14,7 @@ def test_complete_login_and_authenticated_request(monkeypatch):
         "email": "demo@example.com",
         "role": "viewer",
         "is_active": True,
+        "credentials_version": 1,
     }
 
     def fake_authenticate(username, password):
@@ -80,6 +81,7 @@ def test_login_token_rejected_after_account_disabled(monkeypatch):
         "email": "demo@example.com",
         "role": "viewer",
         "is_active": True,
+        "credentials_version": 1,
     }
 
     monkeypatch.setattr(

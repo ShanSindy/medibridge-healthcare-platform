@@ -1,12 +1,19 @@
 """
-Create one MediBridge user account from the command line.
+Create one MediBridge user account, or change an existing one, from the command line.
 
     python provision_user.py --database medibridge_dev --username jordan.admin \\
         --email jordan.admin@example.org --role admin --confirm-admin
+    python provision_user.py --database medibridge_dev --username jordan.admin \\
+        --operation rotate-password
+    python provision_user.py --database medibridge_dev --username jordan.admin \\
+        --operation deactivate
 
-The password is read twice from an interactive terminal without echo; it is never a
-command-line argument. The account is stored with the existing
-user_service.create_user (Argon2id hashing). Existing users are never changed.
+Operations: create (default), rotate-password, deactivate, reactivate. Passwords are read
+twice from an interactive terminal without echo; they are never command-line arguments.
+Creation uses user_service.create_user (Argon2id hashing). The other operations never
+change a user's role or email. Every operation that changes an account increments its
+credential version and writes an audit event in the same transaction, so tokens issued
+before the change are refused.
 
 Order of operations: arguments and identity are validated, the configured database
 name is compared with --database, an interactive terminal is required, the password is
@@ -42,7 +49,10 @@ EXIT_PASSWORD_REJECTED = 4
 EXIT_DATABASE_UNAVAILABLE = 5
 EXIT_ALREADY_EXISTS = 6
 EXIT_OUTCOME_UNKNOWN = 7
+EXIT_USER_NOT_FOUND = 8
 EXIT_INTERRUPTED = 130
+
+OPERATIONS = ("create", "rotate-password", "deactivate", "reactivate")
 
 ROLES = tuple(sorted({role for roles in PERMISSIONS.values() for role in roles}))
 REQUIRED_SETTINGS = ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD")
@@ -66,6 +76,7 @@ DUPLICATES = {
     "users_email_key": "a user with this email address already exists",
 }
 NOT_CREATED = "no user was created (the transaction was not committed)"
+NOT_CHANGED = "nothing was changed (the transaction was not committed)"
 
 
 class ProvisioningError(Exception):
@@ -94,10 +105,11 @@ def build_parser() -> argparse.ArgumentParser:
             "twice without echo."
         ),
         epilog=(
-            "Exit codes: 0 created, 1 unexpected error, 2 invalid arguments, "
-            "3 configuration or target mismatch, 4 password not accepted, "
-            "5 database unavailable, busy or not migrated, 6 user already exists, "
-            "7 outcome unknown (verify before retrying), 130 interrupted."
+            "Exit codes: 0 created or changed (or already in the requested state), "
+            "1 unexpected error, 2 invalid arguments, 3 configuration or target mismatch, "
+            "4 password not accepted, 5 database unavailable, busy or not migrated, "
+            "6 user already exists, 7 outcome unknown (verify before retrying), "
+            "8 user not found, 130 interrupted."
         ),
     )
     parser.add_argument(
@@ -105,9 +117,17 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="name of the target database; must equal DB_NAME and the connected database",
     )
+    parser.add_argument(
+        "--operation",
+        choices=OPERATIONS,
+        default="create",
+        help="what to do with the user (default: create)",
+    )
     parser.add_argument("--username", required=True, help=f"1-{MAX_USERNAME_LENGTH} characters")
-    parser.add_argument("--email", required=True, help="email address of the user")
-    parser.add_argument("--role", required=True, choices=ROLES, help="role of the new user")
+    parser.add_argument("--email", help="email address of the new user (required for create only)")
+    parser.add_argument(
+        "--role", choices=ROLES, help="role of the new user (required for create only)"
+    )
     parser.add_argument(
         "--confirm-admin",
         action="store_true",
@@ -162,7 +182,7 @@ def valid_email(email: str) -> bool:
     return any(c.isalpha() for c in labels[-1])
 
 
-def validate_identity(username: str, email: str) -> None:
+def validate_username(username: str) -> None:
     if not username or has_unsafe_characters(username):
         raise ProvisioningError(
             "username must not be blank or contain whitespace or control characters",
@@ -172,6 +192,10 @@ def validate_identity(username: str, email: str) -> None:
         raise ProvisioningError(
             f"username must be at most {MAX_USERNAME_LENGTH} characters", EXIT_INVALID_ARGUMENTS
         )
+
+
+def validate_identity(username: str, email: str) -> None:
+    validate_username(username)
     if not valid_email(email):
         raise ProvisioningError("email address is not valid", EXIT_INVALID_ARGUMENTS)
 
@@ -287,7 +311,7 @@ def obtain_password(read_password) -> str:
 # --- database --------------------------------------------------------------------------
 
 
-def open_connection(target: Target):
+def open_connection(target: Target, not_done: str = NOT_CREATED):
     """One bounded connection for this command; settings apply to this session only."""
     try:
         return psycopg.connect(
@@ -305,12 +329,14 @@ def open_connection(target: Target):
         raise ProvisioningError(
             f"could not connect to {safe_text(target.host)}:{safe_text(target.port)} as "
             f"{safe_text(target.user)} within {CONNECT_TIMEOUT_SECONDS} s (server unreachable, "
-            f"database missing or authentication failed); {NOT_CREATED}",
+            f"database missing or authentication failed); {not_done}",
             EXIT_DATABASE_UNAVAILABLE,
         ) from None
 
 
-def verify_connected_target(conn, target: Target, database: str) -> dict:
+def verify_connected_target(
+    conn, target: Target, database: str, not_done: str = NOT_CREATED
+) -> dict:
     """
     Checks the session that will perform the insert: the actual database and role, and the
     endpoint libpq reports for this connection. This catches accidental mis-targeting (for
@@ -332,125 +358,211 @@ def verify_connected_target(conn, target: Target, database: str) -> dict:
         raise ProvisioningError(
             "the connected target does not match the requested one ("
             + "; ".join(problems)
-            + f"); {NOT_CREATED}",
+            + f"); {not_done}",
             EXIT_CONFIGURATION,
         )
     return {"database": actual_db, "role": current_user, **endpoint}
 
 
-def failure_before_commit(exc: BaseException) -> ProvisioningError:
+def failure_before_commit(exc: BaseException, not_done: str = NOT_CREATED) -> ProvisioningError:
     """Maps a failure that happened before COMMIT was sent: PostgreSQL cannot have
     committed the transaction, whatever the state of the connection."""
     if isinstance(exc, ProvisioningError):
         return exc
     if isinstance(exc, KeyboardInterrupt):
-        return ProvisioningError(f"interrupted; {NOT_CREATED}", EXIT_INTERRUPTED)
+        return ProvisioningError(f"interrupted; {not_done}", EXIT_INTERRUPTED)
     if isinstance(exc, errors.UniqueViolation) and exc.diag.constraint_name in DUPLICATES:
         return ProvisioningError(
-            f"{DUPLICATES[exc.diag.constraint_name]}; {NOT_CREATED}", EXIT_ALREADY_EXISTS
+            f"{DUPLICATES[exc.diag.constraint_name]}; {not_done}", EXIT_ALREADY_EXISTS
         )
     if isinstance(exc, errors.UndefinedTable):
         return ProvisioningError(
-            f"the users table does not exist; run `python migrate.py` first; {NOT_CREATED}",
+            f"the users table does not exist; run `python migrate.py` first; {not_done}",
             EXIT_DATABASE_UNAVAILABLE,
         )
     if isinstance(exc, errors.LockNotAvailable | errors.QueryCanceled):
         return ProvisioningError(
-            f"the database did not respond within this command's timeouts; {NOT_CREATED}",
+            f"the database did not respond within this command's timeouts; {not_done}",
             EXIT_DATABASE_UNAVAILABLE,
         )
     if isinstance(exc, psycopg.OperationalError):
         return ProvisioningError(
-            f"the database connection failed; {NOT_CREATED}", EXIT_DATABASE_UNAVAILABLE
+            f"the database connection failed; {not_done}", EXIT_DATABASE_UNAVAILABLE
         )
     if isinstance(exc, psycopg.Error):
         return ProvisioningError(
-            f"unexpected database error (SQLSTATE {exc.sqlstate}); {NOT_CREATED}",
+            f"unexpected database error (SQLSTATE {exc.sqlstate}); {not_done}",
             EXIT_UNEXPECTED,
         )
     return ProvisioningError(
-        f"unexpected error ({type(exc).__name__}); {NOT_CREATED}", EXIT_UNEXPECTED
+        f"unexpected error ({type(exc).__name__}); {not_done}", EXIT_UNEXPECTED
     )
 
 
-def commit_or_report(conn, username: str) -> None:
+def commit_or_report(
+    conn, username: str, *, not_done: str = NOT_CREATED, subject: str = "the user"
+) -> None:
     try:
         conn.commit()
     except BaseException as exc:
         if isinstance(exc, psycopg.Error) and exc.sqlstate and not conn.closed:
             # The server answered COMMIT with an error: the transaction was rolled back.
             raise ProvisioningError(
-                f"the database rejected the commit (SQLSTATE {exc.sqlstate}); {NOT_CREATED}",
+                f"the database rejected the commit (SQLSTATE {exc.sqlstate}); {not_done}",
                 EXIT_UNEXPECTED,
             ) from None
         # COMMIT may have reached the server; its outcome was not received. Never retry.
         raise ProvisioningError(
-            "the outcome of the commit is unknown: the user may or may not have been "
-            f"created. Do not run the command again until you have checked whether user "
-            f"{safe_text(username)} exists (docs/getting-started.md, step 6).",
+            "the outcome of the commit is unknown: "
+            f"{subject} may or may not have been changed. Do not run the command again until "
+            f"you have checked the state of user {safe_text(username)} "
+            "(docs/getting-started.md, step 6).",
             EXIT_OUTCOME_UNKNOWN,
         ) from None
 
 
-def persist(target: Target, database: str, username: str, email: str, password: str, role):
-    """Connects, verifies the target on that connection and inserts the user in one
-    transaction that this function owns; commits only after every check passed."""
-    from user_service import create_user  # shared Argon2id hashing and INSERT
-
-    conn = open_connection(target)
+def run_in_transaction(target: Target, database: str, username: str, action, *, subject: str):
+    """
+    Connects once, verifies the target on that connection, runs `action(conn)` in one
+    transaction that this function owns, and commits only after every check and the action
+    succeeded. `action` must not commit or roll back. Returns (action result, identity).
+    """
+    not_done = NOT_CREATED if subject == "the user" else NOT_CHANGED
+    conn = open_connection(target, not_done)
     try:
         try:
-            identity = verify_connected_target(conn, target, database)
-            user = create_user(
-                username=username, email=email, password=password, role=role, conn=conn
-            )
+            identity = verify_connected_target(conn, target, database, not_done)
+            result = action(conn)
         except BaseException as exc:
             # Best effort: COMMIT was never sent, so nothing can have been committed.
             with contextlib.suppress(Exception):
                 conn.rollback()
-            raise failure_before_commit(exc) from None
-        commit_or_report(conn, username)
-        return user, identity
+            raise failure_before_commit(exc, not_done) from None
+        commit_or_report(conn, username, not_done=not_done, subject=subject)
+        return result, identity
     finally:
         conn.close()
+
+
+def persist(target: Target, database: str, username: str, email: str, password: str, role):
+    """Creates the user in its own verified, committed transaction."""
+    from user_service import create_user  # shared Argon2id hashing and INSERT
+
+    def insert(conn):
+        return create_user(username=username, email=email, password=password, role=role, conn=conn)
+
+    return run_in_transaction(target, database, username, insert, subject="the user")
+
+
+def change_account(target: Target, database: str, username: str, operation: str, password_hash):
+    """Applies a lifecycle operation to an existing account in one verified transaction."""
+    import user_service
+
+    def apply(conn):
+        if operation == "rotate-password":
+            result = user_service.rotate_password(conn, username, password_hash)
+        else:
+            result = user_service.set_account_active(
+                conn, username, active=operation == "reactivate"
+            )
+        if result is None:
+            raise ProvisioningError(
+                f"no user named {safe_text(username)}; {NOT_CHANGED}", EXIT_USER_NOT_FOUND
+            )
+        return result
+
+    return run_in_transaction(target, database, username, apply, subject="the change")
 
 
 # --- command ---------------------------------------------------------------------------
 
 
-def main(argv=None, *, read_password=read_password_securely, environ=None, out=None) -> int:
-    out = out or sys.stdout
-    args = build_parser().parse_args(argv)
-    try:
+def check_operation_arguments(args, parser) -> None:
+    """Argument combinations argparse cannot express: usage errors exit with status 2."""
+    if args.operation == "create":
+        if not args.email or not args.role:
+            parser.error("create requires --email and --role")
         if args.role == "admin" and not args.confirm_admin:
             raise ProvisioningError(
                 "creating an admin requires --confirm-admin", EXIT_INVALID_ARGUMENTS
             )
-        validate_identity(args.username, args.email)
+        return
+    if args.email is not None or args.role is not None or args.confirm_admin:
+        parser.error("--email, --role and --confirm-admin apply only to create")
+
+
+def read_new_password(read_password) -> str:
+    try:
+        return obtain_password(read_password)
+    except KeyboardInterrupt, EOFError:
+        # Nothing has connected to the database yet.
+        raise ProvisioningError(
+            "interrupted during password entry; nothing was changed", EXIT_INTERRUPTED
+        ) from None
+
+
+def main(argv=None, *, read_password=read_password_securely, environ=None, out=None) -> int:
+    out = out or sys.stdout
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        check_operation_arguments(args, parser)
+        if args.operation == "create":
+            validate_identity(args.username, args.email)
+        else:
+            validate_username(args.username)
         target = resolve_target(args.database, load_settings(environ))
-        out.write(
+        target_text = (
             f"Target: database {safe_text(target.dbname)} on {safe_text(target.host)}:"
             f"{safe_text(target.port)} as {safe_text(target.user)}. "
-            f"Creating {args.role} user {args.username}.\n"
         )
-        try:
-            password = obtain_password(read_password)
-        except KeyboardInterrupt, EOFError:
-            # Nothing has connected to the database yet.
-            raise ProvisioningError(
-                "interrupted during password entry; nothing was changed", EXIT_INTERRUPTED
-            ) from None
-        user, identity = persist(
-            target, args.database, args.username, args.email, password, args.role
-        )
+        if args.operation == "create":
+            out.write(f"{target_text}Creating {args.role} user {args.username}.\n")
+            password = read_new_password(read_password)
+            user, identity = persist(
+                target, args.database, args.username, args.email, password, args.role
+            )
+        elif args.operation == "rotate-password":
+            out.write(f"{target_text}Rotating the password of user {args.username}.\n")
+            password = read_new_password(read_password)
+            # Argon2 work happens before the database transaction opens.
+            from user_service import hash_password_for_rotation
+
+            password_hash = hash_password_for_rotation(password)
+            user, identity = change_account(
+                target, args.database, args.username, args.operation, password_hash
+            )
+        else:
+            out.write(f"{target_text}{args.operation.capitalize()} user {args.username}.\n")
+            user, identity = change_account(
+                target, args.database, args.username, args.operation, None
+            )
     except ProvisioningError as exc:
         sys.stderr.write(f"Error: {exc}\n")
         return exc.exit_code
-    out.write(
-        f"Created {user['role']} user {user['username']} (id {user['id']}) in database "
-        f"{safe_text(identity['database'])} as {safe_text(identity['role'])} on "
-        f"{safe_text(identity['host'])}:{safe_text(identity['port'])}; committed.\n"
+    where = (
+        f"in database {safe_text(identity['database'])} as {safe_text(identity['role'])} "
+        f"on {safe_text(identity['host'])}:{safe_text(identity['port'])}"
     )
+    if args.operation == "create":
+        out.write(
+            f"Created {user['role']} user {user['username']} (id {user['id']}) {where}; "
+            "committed.\n"
+        )
+    elif not user["changed"] and args.operation != "rotate-password":
+        state = "inactive" if args.operation == "deactivate" else "active"
+        out.write(f"User {user['username']} is already {state}; nothing was changed {where}.\n")
+    elif args.operation == "rotate-password":
+        out.write(
+            f"Rotated the password of user {user['username']} (id {user['id']}) {where}; "
+            "tokens issued before this change are no longer accepted; committed.\n"
+        )
+    else:
+        out.write(
+            f"{'Reactivated' if args.operation == 'reactivate' else 'Deactivated'} user "
+            f"{user['username']} (id {user['id']}) {where}; tokens issued before this change "
+            "are no longer accepted; committed.\n"
+        )
     return EXIT_CREATED
 
 

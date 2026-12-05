@@ -500,7 +500,9 @@ def test_connected_database_mismatch_writes_nothing(disposable_database, db, mon
     monkeypatch.setattr(
         provision_user,
         "open_connection",
-        lambda target: real_open(dataclasses.replace(target, dbname=disposable_database.name)),
+        lambda target, *options: real_open(
+            dataclasses.replace(target, dbname=disposable_database.name), *options
+        ),
     )
 
     code = provision_user.main(
@@ -562,8 +564,8 @@ def test_user_is_inserted_on_the_verified_connection(disposable_database, db, mo
     opened, used = [], []
     real_open, real_create = provision_user.open_connection, user_service.create_user
 
-    def recording_open(target):
-        conn = real_open(target)
+    def recording_open(target, *options):
+        conn = real_open(target, *options)
         opened.append(conn)
         return conn
 
@@ -768,7 +770,7 @@ def test_commit_failures_are_reported_honestly_and_never_retried(
     calls = []
     real_open, real_create = provision_user.open_connection, user_service.create_user
     monkeypatch.setattr(
-        provision_user, "open_connection", lambda t: CommitFails(real_open(t), mode)
+        provision_user, "open_connection", lambda t, *o: CommitFails(real_open(t, *o), mode)
     )
 
     def counting_create(**kwargs):

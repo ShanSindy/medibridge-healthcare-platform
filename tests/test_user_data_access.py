@@ -39,8 +39,21 @@ from token_service import create_access_token
 from user_service import create_user, get_user_by_id, get_user_by_username
 
 CREATED_KEYS = ["id", "username", "email", "role", "is_active", "created_at"]
-BY_USERNAME_KEYS = ["id", "username", "email", "password_hash", "role", "is_active", "created_at"]
+BY_USERNAME_KEYS = [
+    "id",
+    "username",
+    "email",
+    "password_hash",
+    "role",
+    "is_active",
+    "created_at",
+    "credentials_version",
+]
 AUTHENTICATED_KEYS = ["id", "username", "email", "role", "is_active"]
+# authenticate_user: the public fields plus the version, which login turns into the token.
+SIGNED_IN_KEYS = [*AUTHENTICATED_KEYS, "credentials_version"]
+# get_user_by_id: the public account fields plus the version used for token validation.
+BY_ID_KEYS = [*CREATED_KEYS, "credentials_version"]
 UNAUTHORIZED = {"detail": "Invalid or missing authentication credentials"}
 BAD_LOGIN = {"detail": "Incorrect username or password"}
 
@@ -92,7 +105,8 @@ def client():
 
 def stored(direct, user_id):
     row = direct.execute(
-        "SELECT id, username, email, password_hash, role, is_active, created_at "
+        "SELECT id, username, email, password_hash, role, is_active, created_at, "
+        "credentials_version "
         "FROM users WHERE id = %s",
         (user_id,),
     ).fetchone()
@@ -248,8 +262,9 @@ def test_lookup_by_id_never_includes_the_hash(direct):
     found = get_user_by_id(created["id"])
 
     assert type(found) is dict
-    assert list(found) == CREATED_KEYS
-    assert found == created
+    assert list(found) == BY_ID_KEYS
+    assert "password_hash" not in found
+    assert found == {**created, "credentials_version": 1}
     assert get_user_by_id(created["id"] + 1000) is None
 
 
@@ -261,8 +276,8 @@ def test_authentication_outcomes(direct):
 
     signed_in = authenticate_user("synthetic.active", secret)
 
-    assert list(signed_in) == AUTHENTICATED_KEYS
-    assert signed_in == {k: active[k] for k in AUTHENTICATED_KEYS}
+    assert list(signed_in) == SIGNED_IN_KEYS
+    assert signed_in == {**{k: active[k] for k in AUTHENTICATED_KEYS}, "credentials_version": 1}
     assert authenticate_user("synthetic.active", "wrong-" + secret) is None
     assert authenticate_user("synthetic.inactive", secret) is None
     assert authenticate_user("synthetic.nobody", secret) is None
@@ -285,7 +300,8 @@ def test_rest_login_and_current_user_keep_their_responses(client, direct):
     assert (bad.status_code, bad.json()) == (401, BAD_LOGIN)
     direct.execute("UPDATE users SET is_active = false WHERE id = %s", (user["id"],))
     stale = client.get(
-        "/auth/me", headers={"Authorization": f"Bearer {create_access_token(user['id'])}"}
+        "/auth/me",
+        headers={"Authorization": f"Bearer {create_access_token(user['id'], 1)}"},
     )
     assert (stale.status_code, stale.json()) == (401, UNAUTHORIZED)
 
@@ -498,7 +514,7 @@ def test_database_failures_are_server_errors_never_invalid_credentials(
 ):
     secret = password()
     user = create_user("synthetic.avail", "avail@example.org", secret)
-    token = create_access_token(user["id"])
+    token = create_access_token(user["id"], 1)
 
     @contextmanager
     def unavailable():

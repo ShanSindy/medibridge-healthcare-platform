@@ -22,7 +22,7 @@ def make_credentials(token):
 
 
 def test_get_current_user_valid_token(monkeypatch):
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     def fake_get_user_by_id(user_id):
         assert user_id == 1
@@ -33,6 +33,7 @@ def test_get_current_user_valid_token(monkeypatch):
             "email": "demo@example.com",
             "role": "viewer",
             "is_active": True,
+            "credentials_version": 1,
         }
 
     monkeypatch.setattr(
@@ -62,7 +63,7 @@ def test_get_current_user_invalid_token():
 
 
 def test_get_current_user_missing_account(monkeypatch):
-    token = create_access_token(999)
+    token = create_access_token(999, 1)
 
     monkeypatch.setattr(
         "auth_dependencies.get_user_by_id",
@@ -76,7 +77,7 @@ def test_get_current_user_missing_account(monkeypatch):
 
 
 def test_get_current_user_disabled_account(monkeypatch):
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     monkeypatch.setattr(
         "auth_dependencies.get_user_by_id",
@@ -86,6 +87,7 @@ def test_get_current_user_disabled_account(monkeypatch):
             "email": "disabled@example.com",
             "role": "viewer",
             "is_active": False,
+            "credentials_version": 1,
         },
     )
 

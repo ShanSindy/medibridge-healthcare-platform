@@ -17,8 +17,12 @@ domains such as `example.org`, for any data you create.
 ## Authentication
 
 - **Tokens.** `POST /auth/login` issues an HS256-signed JWT ([token_service.py](../token_service.py)).
-  Verification requires the `sub`, `iat`, `nbf`, `exp` and `type` claims, accepts only
+  Verification requires the `sub`, `cv`, `iat`, `nbf`, `exp` and `type` claims, accepts only
   `type: access` and a positive numeric subject, and allows 5 seconds of clock skew.
+  The `cv` claim is the account's credential version when the token was issued. A request
+  is accepted only while that version is still the account's current version, so password
+  rotation, deactivation and reactivation refuse every token issued before the change. The
+  refusal is the same 401 as for any other invalid token.
   The signing key comes from `JWT_SECRET_KEY` and must be at least 48 characters, or the
   application does not start. Tokens expire after `JWT_ACCESS_TOKEN_EXPIRE_MINUTES`
   (default 30).

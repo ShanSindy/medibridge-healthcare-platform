@@ -12,6 +12,7 @@ def make_test_user(is_active=True):
         "password_hash": hash_password("DemoPassword123!"),
         "role": "viewer",
         "is_active": is_active,
+        "credentials_version": 3,
     }
 
 

@@ -17,6 +17,7 @@ def test_login_success(monkeypatch):
             "email": "demo@example.com",
             "role": "viewer",
             "is_active": True,
+            "credentials_version": 1,
         }
 
     monkeypatch.setattr(

@@ -97,6 +97,10 @@ This shows that the process is running. It does not check the database.
 
 ### Authentication
 
+A token stays valid only until its expiry or the next change to its account's credentials
+or active state (password rotation, deactivation, reactivation performed by the operator
+command). After such a change the same token receives the generic 401.
+
 `POST /auth/login` takes a **form-encoded** body (`application/x-www-form-urlencoded`)
 with `username` and `password`, not JSON. The following prompts for the credentials,
 sends the password through standard input (so it appears neither in the command line nor

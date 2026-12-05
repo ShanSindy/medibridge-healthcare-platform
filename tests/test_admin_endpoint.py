@@ -13,6 +13,7 @@ def make_user(role):
         "email": "demo@example.com",
         "role": role,
         "is_active": True,
+        "credentials_version": 1,
     }
 
 
@@ -22,7 +23,7 @@ def test_admin_endpoint_allows_admin(monkeypatch):
         lambda user_id: make_user("admin"),
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     response = client.get(
         "/auth/admin-check",
@@ -38,7 +39,7 @@ def test_admin_endpoint_rejects_viewer(monkeypatch):
         lambda user_id: make_user("viewer"),
     )
 
-    token = create_access_token(1)
+    token = create_access_token(1, 1)
 
     response = client.get(
         "/auth/admin-check",

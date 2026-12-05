@@ -33,7 +33,7 @@ def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    access_token = create_access_token(user["id"])
+    access_token = create_access_token(user["id"], user["credentials_version"])
 
     return {
         "access_token": access_token,
