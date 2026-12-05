@@ -99,6 +99,36 @@ Details: [development-and-testing.md](development-and-testing.md). A passing tes
 and clean audits show that known checks pass; they do not show that the application is
 secure.
 
+## Browser access and response headers
+
+- **Preferred path.** The Vite development server proxies `/api` to the backend, so the browser
+  is same-origin and needs no CORS. Set `VITE_API_BASE_URL=/api` for this path.
+- **Explicit cross-origin access.** `CORS_ALLOWED_ORIGINS` is a comma-separated list of exact
+  origins (`scheme://host[:port]`). Unset in development and test, it allows
+  `http://localhost:5173` and `http://127.0.0.1:5173`, the Vite default port. Unset in production,
+  it allows no cross-origin access, and production never inherits the development origins.
+- **Refused configuration.** Wildcards, paths, queries, fragments, credentials and malformed values
+  stop startup with a fixed message that does not echo the value. Localhost origins are refused in
+  production. Credentialed CORS is never enabled; the frontend sends bearer tokens with
+  `credentials: 'omit'`.
+- **Allowed requests.** Methods `DELETE, GET, OPTIONS, PATCH, POST, PUT`; request headers
+  `Authorization` and `Content-Type`; exposed header `X-Total-Count`.
+- **Response headers on every HTTP response.** `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`. Responses other than the HTML
+  documentation also carry `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
+  Headers the application sets are kept, except as stated below.
+- **Caching.** Token responses (`/auth/...`) and responses to authenticated requests always carry
+  `Cache-Control: no-store`, replacing any directive the application set. Other responses keep
+  the application's caching headers.
+- **Documentation exclusion.** `/docs` and `/redoc` load scripts and styles from a CDN, so they
+  get no CSP. `/openapi.json` is JSON without scripts and does get the API CSP. The exclusion is
+  limited to these two paths and is not a general relaxation.
+- **Unexpected errors.** A 500 from an allowed origin keeps the CORS headers and the sanitized
+  body. The error boundary, its access event and the sanitized response are unchanged.
+- **Not provided here.** HSTS and TLS are ingress responsibilities; HSTS is not sent by the
+  application, which also serves plain HTTP in development. These headers do not replace
+  authentication or authorization, and CORS does not restrict non-browser clients.
+
 ## Known limitations
 
 These findings come from code review during development. The priorities are preliminary

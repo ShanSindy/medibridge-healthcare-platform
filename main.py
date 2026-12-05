@@ -12,6 +12,7 @@ idle connections, if the engine was ever created (see db_engine.py).
 
 import asyncio
 import logging
+import os
 import re
 import sys
 import time
@@ -31,6 +32,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 import db_engine
 from db_errors import sqlstate
 from fhir import create_operation_outcome
+from http_policy import http_policy_origins, wrap_with_http_policy
 from routers import appointments, audit_logs, auth, dashboard, hl7, patients, providers, system
 from routers import fhir as fhir_routes
 
@@ -218,7 +220,12 @@ class SafeFastAPI(FastAPI):
     The stack is built by the app, so uvicorn and TestClient both use it."""
 
     def build_middleware_stack(self) -> ASGIApp:
-        return UnexpectedErrorBoundary(super().build_middleware_stack())
+        # Inside the boundary: security headers, then CORS for the configured origins, then
+        # Starlette's error middleware. A 500 from an allowed origin keeps the CORS headers and
+        # the sanitized body; the access event and the sanitized response are unchanged.
+        return UnexpectedErrorBoundary(
+            wrap_with_http_policy(super().build_middleware_stack(), HTTP_POLICY_ORIGINS)
+        )
 
     def openapi(self) -> dict:
         # Applied on every call: FastAPI regenerates the schema when the routes change, which
@@ -230,6 +237,7 @@ class SafeFastAPI(FastAPI):
         return schema
 
 
+HTTP_POLICY_ORIGINS = http_policy_origins(os.environ)
 app = SafeFastAPI(lifespan=lifespan)
 
 
