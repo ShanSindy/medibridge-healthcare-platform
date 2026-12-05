@@ -129,6 +129,24 @@ secure.
   application, which also serves plain HTTP in development. These headers do not replace
   authentication or authorization, and CORS does not restrict non-browser clients.
 
+## Request body limits
+
+Every request has a body limit, enforced on the bytes the application actually receives:
+
+- **Default: 1 MiB** for every route without its own limit.
+- **`POST /auth/login`: 16 KiB.** A login form is small.
+- **`POST /hl7/adt`: 1 MiB.**
+
+A declared `Content-Length` above the limit is refused before the application runs, so no route
+reads the body and nothing is changed. A chunked or undeclared body is counted as it arrives; the
+first chunk that takes the total past the limit stops the application. Either way the client gets
+one `413` response with the JSON body `{"detail":"Request body is too large."}` and the security
+headers above. A malformed or conflicting `Content-Length` gets a `400`. A response the application
+has already started is never replaced.
+
+Because the declared-length check runs before routing, an oversized `POST /hl7/adt` gets `413`
+before authentication. This reveals nothing protected, and no body is read or stored.
+
 ## Known limitations
 
 These findings come from code review during development. The priorities are preliminary
