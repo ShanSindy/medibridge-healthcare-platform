@@ -279,7 +279,7 @@ def test_an_unmapped_constraint_violation_is_not_translated_by_the_router(direct
     )
 
     with pytest.raises(DATABASE_ERRORS) as caught:
-        create_provider_endpoint(blank)
+        create_provider_endpoint(blank, current_user={"id": None})
 
     assert not isinstance(caught.value, HTTPException)
     assert violated_constraint(caught.value) == "providers_first_name_not_blank"

@@ -14,6 +14,7 @@ from datetime import datetime
 
 from sqlalchemy import bindparam, column, func, insert, select, table, update
 
+from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
 from models import AppointmentCreate, AppointmentUpdate
 
@@ -45,9 +46,22 @@ PROVIDER_NAMES = table(
 )
 
 
-def create_appointment(appointment: AppointmentCreate) -> dict:
+def _audit(conn, action: str, appointment_id: int, actor_id: int | None) -> None:
+    """The success event, on the write's own connection: it commits or rolls back with it."""
+    log_audit_event(
+        action=action,
+        resource_type="appointment",
+        resource_id=str(appointment_id),
+        outcome="success",
+        user_id=actor_id,
+        connection=conn,
+    )
+
+
+def create_appointment(appointment: AppointmentCreate, actor_id: int | None = None) -> dict:
     """
     Insert a new appointment; PostgreSQL supplies id, status ('scheduled') and created_at.
+    The audit event is written in the same transaction.
     """
     statement = (
         insert(APPOINTMENTS)
@@ -63,6 +77,7 @@ def create_appointment(appointment: AppointmentCreate) -> dict:
 
     with write_transaction() as conn:
         row = conn.execute(statement).mappings().one()
+        _audit(conn, "appointment.create", row["id"], actor_id)
 
     return dict(row)
 
@@ -188,34 +203,51 @@ def get_appointment_by_id(appointment_id: int) -> dict | None:
 def update_appointment(
     appointment_id: int,
     appointment: AppointmentUpdate,
+    actor_id: int | None = None,
 ) -> dict | None:
     """
     Replace the times, status and reason (an omitted reason becomes NULL, as before).
     Returns None if the appointment does not exist.
+
+    The row is locked and compared first: when every field already holds the requested value,
+    nothing is written and no audit event is recorded (a no-op).
     """
+    fields = {
+        "starts_at": appointment.starts_at,
+        "ends_at": appointment.ends_at,
+        "status": appointment.status,
+        "reason": appointment.reason,
+    }
+    locked = select(APPOINTMENTS).where(APPOINTMENTS.c.id == appointment_id).with_for_update()
     statement = (
         update(APPOINTMENTS)
         .where(APPOINTMENTS.c.id == appointment_id)
-        .values(
-            starts_at=appointment.starts_at,
-            ends_at=appointment.ends_at,
-            status=appointment.status,
-            reason=appointment.reason,
-        )
+        .values(**fields)
         .returning(*APPOINTMENTS.c)
     )
 
     with write_transaction() as conn:
-        row = conn.execute(statement).mappings().one_or_none()
+        current = conn.execute(locked).mappings().one_or_none()
 
-    return dict(row) if row is not None else None
+        if current is None:
+            return None
+
+        if all(current[name] == value for name, value in fields.items()):
+            return dict(current)
+
+        row = conn.execute(statement).mappings().one()
+        _audit(conn, "appointment.update", appointment_id, actor_id)
+
+    return dict(row)
 
 
-def cancel_appointment(appointment_id: int) -> dict | None:
+def cancel_appointment(appointment_id: int, actor_id: int | None = None) -> dict | None:
     """
     Set the status to 'cancelled', whatever it was; nothing else changes.
-    Returns None if the appointment does not exist.
+    Returns None if the appointment does not exist. An appointment that is already cancelled
+    is returned unchanged, with no audit event (a no-op).
     """
+    locked = select(APPOINTMENTS).where(APPOINTMENTS.c.id == appointment_id).with_for_update()
     statement = (
         update(APPOINTMENTS)
         .where(APPOINTMENTS.c.id == appointment_id)
@@ -224,6 +256,15 @@ def cancel_appointment(appointment_id: int) -> dict | None:
     )
 
     with write_transaction() as conn:
-        row = conn.execute(statement).mappings().one_or_none()
+        current = conn.execute(locked).mappings().one_or_none()
 
-    return dict(row) if row is not None else None
+        if current is None:
+            return None
+
+        if current["status"] == "cancelled":
+            return dict(current)
+
+        row = conn.execute(statement).mappings().one()
+        _audit(conn, "appointment.cancel", appointment_id, actor_id)
+
+    return dict(row)

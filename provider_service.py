@@ -12,6 +12,7 @@ translates the known constraint violations.
 
 from sqlalchemy import bindparam, column, delete, func, insert, or_, select, table, update
 
+from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
 from models import ProviderCreate
 
@@ -40,14 +41,27 @@ def _fields(provider: ProviderCreate) -> dict:
     }
 
 
-def create_provider(provider: ProviderCreate) -> dict:
+def _audit(conn, action: str, provider_id: int, actor_id: int | None) -> None:
+    """The success event, on the write's own connection: it commits or rolls back with it."""
+    log_audit_event(
+        action=action,
+        resource_type="provider",
+        resource_id=str(provider_id),
+        outcome="success",
+        user_id=actor_id,
+        connection=conn,
+    )
+
+
+def create_provider(provider: ProviderCreate, actor_id: int | None = None) -> dict:
     """
-    Create a new healthcare provider in PostgreSQL.
+    Create a new healthcare provider in PostgreSQL, with its audit event in the same transaction.
     """
     statement = insert(PROVIDERS).values(**_fields(provider)).returning(*PROVIDERS.c)
 
     with write_transaction() as conn:
         row = conn.execute(statement).mappings().one()
+        _audit(conn, "provider.create", row["id"], actor_id)
 
     return dict(row)
 
@@ -78,11 +92,16 @@ def get_provider_by_id(provider_id: int) -> dict | None:
 def update_provider(
     provider_id: int,
     provider: ProviderCreate,
+    actor_id: int | None = None,
 ) -> dict | None:
     """
     Update an existing healthcare provider.
     Returns None if the provider does not exist.
+
+    The row is locked and compared first: when every writable column already holds the
+    requested value, nothing is written and no audit event is recorded (a no-op).
     """
+    locked = select(PROVIDERS).where(PROVIDERS.c.id == provider_id).with_for_update()
     statement = (
         update(PROVIDERS)
         .where(PROVIDERS.c.id == provider_id)
@@ -91,24 +110,38 @@ def update_provider(
     )
 
     with write_transaction() as conn:
-        row = conn.execute(statement).mappings().one_or_none()
+        current = conn.execute(locked).mappings().one_or_none()
 
-    return dict(row) if row is not None else None
+        if current is None:
+            return None
+
+        if all(current[name] == value for name, value in _fields(provider).items()):
+            return dict(current)
+
+        row = conn.execute(statement).mappings().one()
+        _audit(conn, "provider.update", provider_id, actor_id)
+
+    return dict(row)
 
 
-def delete_provider(provider_id: int) -> bool:
+def delete_provider(provider_id: int, actor_id: int | None = None) -> bool:
     """
     Delete a healthcare provider by ID.
 
-    Returns True if the provider was deleted.
-    Returns False if the provider does not exist.
+    Returns True if the provider was deleted; its audit event commits with the deletion.
+    Returns False if the provider does not exist (no audit event).
     """
     statement = delete(PROVIDERS).where(PROVIDERS.c.id == provider_id).returning(PROVIDERS.c.id)
 
     with write_transaction() as conn:
         deleted_id = conn.execute(statement).scalar_one_or_none()
 
-    return deleted_id is not None
+        if deleted_id is None:
+            return False
+
+        _audit(conn, "provider.delete", deleted_id, actor_id)
+
+    return True
 
 
 def search_providers(

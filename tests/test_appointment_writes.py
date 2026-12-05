@@ -366,14 +366,17 @@ def test_an_unmapped_constraint_violation_is_not_translated_by_the_router(people
             ends_at=NINE,
             reason=None,
         )
-        call, expected = (lambda: create_appointment_endpoint(bad)), "appointments_valid_time"
+        call, expected = (
+            (lambda: create_appointment_endpoint(bad, current_user={"id": None})),
+            "appointments_valid_time",
+        )
     else:
         created = create_appointment(booking(people))
         bad = AppointmentUpdate.model_construct(
             starts_at=NINE, ends_at=NINE + timedelta(minutes=30), status="postponed", reason=None
         )
         call, expected = (
-            (lambda: update_appointment_endpoint(created["id"], bad)),
+            (lambda: update_appointment_endpoint(created["id"], bad, current_user={"id": None})),
             "appointments_valid_status",
         )
     before = all_rows(direct)
@@ -406,16 +409,24 @@ def test_an_integrity_error_for_another_constraint_is_reraised_unchanged(
 
     wrapped = sa_exc.IntegrityError("INSERT ...", {}, Other("synthetic"), hide_parameters=True)
 
-    def raising(*args):
+    def raising(*args, **kwargs):
         raise wrapped
 
     import routers.appointments as router
 
     monkeypatch.setattr(router, f"{endpoint}_appointment", raising)
     call = (
-        (lambda: router.create_appointment_endpoint(AppointmentCreate.model_construct()))
+        (
+            lambda: router.create_appointment_endpoint(
+                AppointmentCreate.model_construct(), current_user={"id": None}
+            )
+        )
         if endpoint == "create"
-        else (lambda: router.update_appointment_endpoint(1, AppointmentUpdate.model_construct()))
+        else (
+            lambda: router.update_appointment_endpoint(
+                1, AppointmentUpdate.model_construct(), current_user={"id": None}
+            )
+        )
     )
     with pytest.raises(sa_exc.IntegrityError) as caught:
         call()

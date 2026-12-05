@@ -161,9 +161,10 @@ Tests enforce these rules (see
   (PostgreSQL `btree_gist`). The patient, provider and appointment routers translate the
   relevant violations into 404 or 409 responses through `db_errors`; unexpected
   violations remain server errors.
-- **Audit.** Only REST patient create, update and delete write audit events, in the same
-  transaction as the change. Provider, appointment and HL7 writes, reads, and logins are
-  not audited ([security.md](security.md#known-limitations)).
+- **Audit.** Successful REST patient, provider and appointment writes, and successful HL7
+  patient registrations and updates, write an audit event in the same transaction as the
+  change. Failed, duplicate and no-op writes, reads, and logins are not audited
+  ([security.md](security.md#known-limitations)).
 
 ## Authenticated request flow
 
@@ -239,7 +240,7 @@ flowchart TD
     exists --> ok
     created --> ok
     updated --> ok
-    ok -.- audit["No audit event is written for HL7 processing"]
+    ok -.- audit["Successful registrations and updates write an audit event in the same transaction"]
 ```
 
 "If requested" means the request's `Accept` header contains `application/hl7-v2`. The

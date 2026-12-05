@@ -684,7 +684,9 @@ def test_an_a08_waits_for_a_concurrent_update_of_the_same_patient(
         disposable_database,
     )
 
-    assert_blocking_evidence(evidence, "UPDATE PATIENTS", record_property)
+    # The A08 first takes the patient row lock (SELECT ... FOR UPDATE) before it updates.
+    assert_blocking_evidence(evidence, "SELECT PATIENTS", record_property)
+    assert "FOR UPDATE" in evidence["b_query"].upper()
     assert kind == "ok", value
     assert value == {"status": "updated", "patient_id": patient_id, "mrn": "SYN-CONC-999"}
     conn = connect(autocommit=True)
@@ -697,19 +699,25 @@ def test_an_a08_waits_for_a_concurrent_update_of_the_same_patient(
 
 @pytest.fixture
 def hl7_client():
-    """A TestClient whose caller holds patients:write; no user rows are needed."""
+    """A TestClient whose caller holds patients:write, as a real users row (audit actor)."""
+    import secrets
+    from uuid import uuid4
+
     from fastapi.testclient import TestClient
 
     from auth_dependencies import get_current_user
     from main import app
+    from user_service import create_user
 
+    user = create_user(
+        username=f"synthetic.hl7.{uuid4().hex[:12]}",
+        email=f"hl7.{uuid4().hex[:12]}@example.org",
+        password=secrets.token_urlsafe(24),
+        role="admin",
+    )
     original = app.dependency_overrides.copy()
     app.dependency_overrides[get_current_user] = lambda: {
-        "id": 1,
-        "username": "synthetic_hl7_sender",
-        "email": "synthetic.hl7@example.org",
-        "role": "admin",
-        "is_active": True,
+        key: user[key] for key in ("id", "username", "email", "role", "is_active")
     }
     try:
         yield TestClient(app)

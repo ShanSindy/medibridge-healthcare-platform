@@ -495,7 +495,11 @@ def test_pooled_reads_and_writes_alternate_without_interference(direct):
 
     updated = update_provider(created["id"], synthetic("After", "mixed.after@example.org"))
     assert get_provider_by_id(created["id"]) == updated
-    assert get_audit_logs() == []  # the other engine consumer is unaffected
+    # Only the two writes above are audited; the reads are unaffected.
+    assert sorted(row["action"] for row in get_audit_logs()) == [
+        "provider.create",
+        "provider.update",
+    ]
 
     assert delete_provider(created["id"]) is True
     assert get_provider_by_id(created["id"]) is None

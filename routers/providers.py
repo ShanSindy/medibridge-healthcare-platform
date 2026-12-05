@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.exc import IntegrityError
 
-from auth_dependencies import require_permission
+from auth_dependencies import get_current_user, require_permission
 from db_errors import raise_for_constraint
 from models import Provider, ProviderCreate
 from provider_service import (
@@ -57,12 +57,15 @@ PROVIDER_WRITE_CONSTRAINTS = {
     tags=["Providers"],
     dependencies=[Depends(require_permission("providers:write"))],
 )
-def create_provider_endpoint(provider: ProviderCreate):
+def create_provider_endpoint(
+    provider: ProviderCreate,
+    current_user: dict = Depends(get_current_user),
+):
     """
     Create a new healthcare provider.
     """
     try:
-        return create_provider(provider)
+        return create_provider(provider, actor_id=current_user["id"])
     except IntegrityError as exc:
         raise_for_constraint(exc, PROVIDER_WRITE_CONSTRAINTS)
 
@@ -128,12 +131,13 @@ def get_provider_endpoint(provider_id: int):
 def update_provider_endpoint(
     provider_id: int,
     provider: ProviderCreate,
+    current_user: dict = Depends(get_current_user),
 ):
     """
     Update an existing healthcare provider.
     """
     try:
-        updated_provider = update_provider(provider_id, provider)
+        updated_provider = update_provider(provider_id, provider, actor_id=current_user["id"])
     except IntegrityError as exc:
         raise_for_constraint(exc, PROVIDER_WRITE_CONSTRAINTS)
 
@@ -152,12 +156,15 @@ def update_provider_endpoint(
     tags=["Providers"],
     dependencies=[Depends(require_permission("providers:write"))],
 )
-def delete_provider_endpoint(provider_id: int):
+def delete_provider_endpoint(
+    provider_id: int,
+    current_user: dict = Depends(get_current_user),
+):
     """
     Delete a healthcare provider by ID.
     """
     try:
-        deleted = delete_provider(provider_id)
+        deleted = delete_provider(provider_id, actor_id=current_user["id"])
     except IntegrityError as exc:
         raise_for_constraint(exc, PROVIDER_DELETE_CONSTRAINTS)
 

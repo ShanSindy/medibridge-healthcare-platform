@@ -279,7 +279,7 @@ def test_delete_provider_success():
     assert response.status_code == 204
     assert response.content == b""
 
-    mock_delete.assert_called_once_with(1)
+    mock_delete.assert_called_once_with(1, actor_id=1)
 
 
 def test_delete_provider_not_found():
@@ -292,7 +292,7 @@ def test_delete_provider_not_found():
     assert response.status_code == 404
     assert response.json() == {"detail": "Provider not found"}
 
-    mock_delete.assert_called_once_with(99999)
+    mock_delete.assert_called_once_with(99999, actor_id=1)
 
 
 def test_delete_provider_invalid_id():

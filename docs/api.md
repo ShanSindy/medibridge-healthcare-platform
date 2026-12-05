@@ -428,8 +428,10 @@ Optional filters, all exact (case-sensitive) matches combined with AND: `action`
 exclusive). Naive, malformed, equal or inverted bounds and out-of-range values return
 `422`; the error text never contains stored data. Filter values are bound parameters.
 
-Only REST patient create, update and delete write audit events;
-see [security.md](security.md#known-limitations).
+Successful REST patient, provider and appointment writes, and successful HL7 patient
+registrations and updates, write audit events; failed, duplicate and no-op requests write
+none, and logins and reads are not audited. See
+[security.md](security.md#known-limitations).
 
 ### HL7 messages
 

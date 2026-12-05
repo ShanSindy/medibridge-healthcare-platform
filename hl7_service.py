@@ -1,6 +1,7 @@
 from sqlalchemy import bindparam, insert, select, update
 from sqlalchemy import exc as sa_exc
 
+from audit import log_audit_event
 from database import PATIENT_IDENTIFIERS
 from db_engine import write_transaction
 from db_errors import sqlstate, violated_constraint
@@ -19,12 +20,13 @@ PATIENT_IDENTIFIER_CONSTRAINT = "unique_patient_identifier"
 UNIQUE_VIOLATION = "23505"
 
 
-def register_patient_from_hl7(message: str) -> dict:
+def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
     """
     Register a patient from an HL7 ADT^A04 message.
 
-    Patient creation, MRN insertion, and message tracking occur in one
-    db_engine.write_transaction(), committed before this returns.
+    Patient creation, MRN insertion, message tracking and the patient.create audit event occur
+    in one db_engine.write_transaction(), committed before this returns. Duplicate and
+    already_exists results record no audit event. actor_id is the authenticated submitter.
     """
     segments = parse_hl7_message(message)
 
@@ -72,6 +74,16 @@ def register_patient_from_hl7(message: str) -> dict:
                 raise
             return _already_exists(existing_id, patient["mrn"])
 
+        log_audit_event(
+            action="patient.create",
+            resource_type="patient",
+            resource_id=str(patient_id),
+            outcome="success",
+            user_id=actor_id,
+            details={"source": "hl7", "message_type": "ADT^A04"},
+            connection=conn,
+        )
+
     return {"status": "created", "patient_id": patient_id, "mrn": patient["mrn"]}
 
 
@@ -106,13 +118,22 @@ def _demographics(patient: dict) -> dict:
     return {name: patient[name] for name in ("first_name", "last_name", "date_of_birth", "gender")}
 
 
-def update_patient_from_hl7(message: str) -> dict:
+def _same_demographics(current, demographics: dict) -> bool:
+    """Whether the stored row already holds these values (date_of_birth is stored as a DATE)."""
+    stored = {name: current[name] for name in demographics}
+    stored["date_of_birth"] = stored["date_of_birth"].isoformat()
+    return stored == demographics
+
+
+def update_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
     """
     Update an existing patient from an HL7 ADT^A08 message.
 
-    Message tracking and the patient update occur in one
+    Message tracking, the patient update and the patient.update audit event occur in one
     db_engine.write_transaction(), committed before this returns. An unknown MRN raises
-    ValueError and rolls back the tracking row, so the message can be sent again.
+    ValueError and rolls back the tracking row, so the message can be sent again. When the
+    stored demographics already match the message, the patient row is not written and no audit
+    event is recorded; the result is still "updated". actor_id is the authenticated submitter.
     """
     segments = parse_hl7_message(message)
 
@@ -121,18 +142,7 @@ def update_patient_from_hl7(message: str) -> dict:
 
     patient = process_hl7_adt_message(message)
     metadata = extract_hl7_message_metadata(segments)
-
-    identifiers = PATIENT_IDENTIFIERS.c
-    statement = (
-        update(PATIENTS)
-        .values(_demographics(patient))
-        .where(
-            identifiers.patient_id == PATIENTS.c.id,
-            identifiers.system == HL7_MRN_SYSTEM,
-            identifiers.value == patient["mrn"],
-        )
-        .returning(PATIENTS.c.id)
-    )
+    demographics = _demographics(patient)
 
     with write_transaction() as conn:
         # Record the message before modifying patient data.
@@ -145,12 +155,27 @@ def update_patient_from_hl7(message: str) -> dict:
                 "message_control_id": metadata["message_control_id"],
             }
 
-        # Update the patient identified by the MRN (UPDATE ... FROM patient_identifiers).
-        updated = conn.execute(statement).first()
+        patient_id = _patient_id_for_mrn(conn, patient["mrn"])
 
-        if updated is None:
+        if patient_id is None:
             raise ValueError("Cannot update patient: MRN not found.")
 
-        patient_id = updated[0]
+        current = (
+            conn.execute(select(PATIENTS).where(PATIENTS.c.id == patient_id).with_for_update())
+            .mappings()
+            .one()
+        )
+
+        if not _same_demographics(current, demographics):
+            conn.execute(update(PATIENTS).where(PATIENTS.c.id == patient_id).values(demographics))
+            log_audit_event(
+                action="patient.update",
+                resource_type="patient",
+                resource_id=str(patient_id),
+                outcome="success",
+                user_id=actor_id,
+                details={"source": "hl7", "message_type": "ADT^A08"},
+                connection=conn,
+            )
 
     return {"status": "updated", "patient_id": patient_id, "mrn": patient["mrn"]}

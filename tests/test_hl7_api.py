@@ -1,3 +1,4 @@
+import secrets
 from unittest.mock import patch
 
 import pytest
@@ -5,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from auth_dependencies import get_current_user
 from main import app
+from user_service import create_user
 
 client = TestClient(app)
 
@@ -27,6 +29,26 @@ def authenticated_admin():
     app.dependency_overrides.update(original_overrides)
 
 
+@pytest.fixture
+def real_actor():
+    """
+    A real users row for the tests that write to the database: audit events reference users.id,
+    so the module's fake identity (id 1) is not enough there.
+    """
+    from uuid import uuid4
+
+    user = create_user(
+        username=f"hl7.actor.{uuid4().hex[:12]}",
+        email=f"hl7.actor.{uuid4().hex[:12]}@example.org",
+        password=secrets.token_urlsafe(24),
+        role="admin",
+    )
+    app.dependency_overrides[get_current_user] = lambda: {
+        key: user[key] for key in ("id", "username", "email", "role", "is_active")
+    }
+    return user
+
+
 def test_hl7_adt_endpoint_success():
     message = (
         "MSH|^~\\&|REGISTRATION|HOSPITAL|MEDIBRIDGE|HOSPITAL|"
@@ -44,7 +66,7 @@ def test_hl7_adt_endpoint_success():
 
     assert response.status_code == 200
     assert response.json() == expected_result
-    mock_register.assert_called_once_with(message)
+    mock_register.assert_called_once_with(message, actor_id=1)
 
 
 def test_hl7_adt_endpoint_invalid_message():
@@ -91,7 +113,7 @@ def test_hl7_adt_endpoint_duplicate_registration():
 
     assert response.status_code == 200
     assert response.json() == expected_result
-    mock_register.assert_called_once_with(message)
+    mock_register.assert_called_once_with(message, actor_id=1)
 
 
 def test_hl7_adt_endpoint_a08_update():
@@ -111,7 +133,7 @@ def test_hl7_adt_endpoint_a08_update():
 
     assert response.status_code == 200
     assert response.json() == expected_result
-    mock_update.assert_called_once_with(message)
+    mock_update.assert_called_once_with(message, actor_id=1)
 
 
 def test_hl7_adt_endpoint_invalid_content_type():
@@ -123,7 +145,7 @@ def test_hl7_adt_endpoint_invalid_content_type():
     assert response.json()["detail"] == ("Content-Type must be text/plain.")
 
 
-def test_hl7_adt_endpoint_returns_ack():
+def test_hl7_adt_endpoint_returns_ack(real_actor):
     from uuid import uuid4
 
     from fastapi.testclient import TestClient
@@ -212,7 +234,7 @@ def test_hl7_adt_endpoint_returns_rejection_ack():
     assert "Cannot update patient" in response.text
 
 
-def test_hl7_adt_endpoint_duplicate_returns_ack():
+def test_hl7_adt_endpoint_duplicate_returns_ack(real_actor):
     from uuid import uuid4
 
     from fastapi.testclient import TestClient
@@ -315,7 +337,7 @@ def test_hl7_adt_endpoint_returns_application_error_ack(monkeypatch):
         "PID|1||MRN-ERROR-TEST||Doe^Jane||19900101|F\r"
     )
 
-    def simulate_database_failure(_message):
+    def simulate_database_failure(_message, actor_id=None):
         raise RuntimeError("Simulated database failure")
 
     monkeypatch.setattr(hl7_router, "register_patient_from_hl7", simulate_database_failure)
@@ -352,7 +374,7 @@ def test_hl7_adt_endpoint_defaults_to_json(monkeypatch):
         "PID|1||MRN-JSON-TEST||Doe^Jane||19900101|F\r"
     )
 
-    def simulate_registration(_message):
+    def simulate_registration(_message, actor_id=None):
         return {"status": "created", "patient_id": 123, "mrn": "MRN-JSON-TEST"}
 
     monkeypatch.setattr(hl7_router, "register_patient_from_hl7", simulate_registration)
