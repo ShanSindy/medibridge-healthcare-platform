@@ -22,9 +22,9 @@ from pathlib import Path
 
 import psycopg
 from fastapi import FastAPI, Request
-from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy import exc as sa_exc
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -200,6 +200,19 @@ def _log_access(scope: Scope, response: dict, outcome: str, started_at: float) -
     )
 
 
+# The non-FHIR 422 entry: exactly loc, msg and type (no input or ctx).
+SAFE_VALIDATION_ERROR_SCHEMA = {
+    "title": "ValidationError",
+    "type": "object",
+    "properties": {
+        "loc": {"type": "array", "items": {"type": "string"}},
+        "msg": {"type": "string"},
+        "type": {"type": "string"},
+    },
+    "required": ["loc", "msg", "type"],
+}
+
+
 class SafeFastAPI(FastAPI):
     """FastAPI with the unexpected-error boundary outside Starlette's error middleware.
     The stack is built by the app, so uvicorn and TestClient both use it."""
@@ -207,8 +220,120 @@ class SafeFastAPI(FastAPI):
     def build_middleware_stack(self) -> ASGIApp:
         return UnexpectedErrorBoundary(super().build_middleware_stack())
 
+    def openapi(self) -> dict:
+        # Applied on every call: FastAPI regenerates the schema when the routes change, which
+        # drops any earlier edit. Only the ValidationError component is replaced.
+        schema = super().openapi()
+        schemas = schema.get("components", {}).get("schemas", {})
+        if "ValidationError" in schemas:
+            schemas["ValidationError"] = SAFE_VALIDATION_ERROR_SCHEMA
+        return schema
+
 
 app = SafeFastAPI(lifespan=lifespan)
+
+
+# Non-FHIR 422 responses carry only loc, msg and type. Messages come from this fixed map,
+# keyed by Pydantic's error type; every other type gets the generic fallback. Messages are
+# never taken from the error, so custom validator text and submitted values never appear.
+VALIDATION_MESSAGES = {
+    "missing": "Field required",
+    "int_parsing": "Input should be a valid integer",
+    "int_type": "Input should be a valid integer",
+    "float_parsing": "Input should be a valid number",
+    "float_type": "Input should be a valid number",
+    "bool_parsing": "Input should be a valid boolean",
+    "bool_type": "Input should be a valid boolean",
+    "date_parsing": "Input should be a valid date",
+    "date_type": "Input should be a valid date",
+    "datetime_parsing": "Input should be a valid datetime",
+    "datetime_type": "Input should be a valid datetime",
+    "string_type": "Input should be a valid string",
+    "string_too_short": "String is too short",
+    "string_too_long": "String is too long",
+    "string_pattern_mismatch": "String does not match the required format",
+    "literal_error": "Input is not an allowed value",
+    "enum": "Input is not an allowed value",
+    "extra_forbidden": "Extra field is not allowed",
+    "json_invalid": "Malformed JSON",
+    "json_type": "Input should be a JSON object",
+    "list_type": "Input should be a valid list",
+    "dict_type": "Input should be a valid object",
+    "value_error": "Invalid value",
+    "assertion_error": "Invalid value",
+}
+FALLBACK_VALIDATION_TYPE = "value_error"
+FALLBACK_VALIDATION_MESSAGE = "Invalid value"
+MAX_VALIDATION_ERRORS = 20
+SAFE_LOCATION_CATEGORIES = frozenset({"body", "query", "path"})
+UNTRUSTED_LOCATION = "?"
+
+
+def _trusted_location_names(route) -> dict[str, set[str]]:
+    """Names the matched route declares at the first location level. Nothing deeper is trusted.
+
+    A single body model's fields are trusted. A single non-model body (for example a dict)
+    has no trusted first-level names, because its keys come from the client. With several
+    body parameters, the declared parameter names are trusted.
+    """
+    names = {"body": set(), "query": set(), "path": set()}
+    dependant = getattr(route, "dependant", None)
+    if dependant is None:
+        return names
+    body = list(dependant.body_params)
+    if len(body) == 1:
+        model = body[0].field_info.annotation
+        if isinstance(model, type) and issubclass(model, BaseModel):
+            for field_name, field in model.model_fields.items():
+                names["body"].add(field_name)
+                if field.alias:
+                    names["body"].add(field.alias)
+    else:
+        names["body"].update(param.name for param in body)
+    for param in dependant.query_params:
+        names["query"].update(filter(None, (param.name, param.alias)))
+    for param in dependant.path_params:
+        names["path"].update(filter(None, (param.name, param.alias)))
+    return names
+
+
+def _safe_location(loc, names: dict[str, set[str]], error_type: str) -> list[str]:
+    """At most three components: category, then one trusted name. Everything else is '?'."""
+    items = list(loc)[:3]
+    if not items or not isinstance(items[0], str) or items[0] not in SAFE_LOCATION_CATEGORIES:
+        return [UNTRUSTED_LOCATION]
+    category = items[0]
+    result = [category]
+    if len(items) > 1:
+        component = items[1]
+        trusted = (
+            isinstance(component, str)
+            and error_type != "extra_forbidden"
+            and component in names[category]
+        )
+        result.append(component if trusted else UNTRUSTED_LOCATION)
+    if len(items) > 2:
+        result.append(UNTRUSTED_LOCATION)
+    return result
+
+
+def safe_validation_detail(errors: list[dict], route) -> list[dict]:
+    names = _trusted_location_names(route)
+    detail = []
+    for error in errors[:MAX_VALIDATION_ERRORS]:
+        error_type = error.get("type", "")
+        if error_type in VALIDATION_MESSAGES:
+            safe_type, message = error_type, VALIDATION_MESSAGES[error_type]
+        else:
+            safe_type, message = FALLBACK_VALIDATION_TYPE, FALLBACK_VALIDATION_MESSAGE
+        detail.append(
+            {
+                "loc": _safe_location(error.get("loc", ()), names, safe_type),
+                "msg": message,
+                "type": safe_type,
+            }
+        )
+    return detail
 
 
 @app.exception_handler(RequestValidationError)
@@ -222,7 +347,10 @@ async def fhir_validation_exception_handler(request: Request, exc: RequestValida
             media_type="application/fhir+json",
         )
 
-    return await request_validation_exception_handler(request, exc)
+    return JSONResponse(
+        status_code=422,
+        content={"detail": safe_validation_detail(exc.errors(), request.scope.get("route"))},
+    )
 
 
 # Routers are included in this order, which is also the order of the
