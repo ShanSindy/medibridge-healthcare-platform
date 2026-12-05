@@ -4,17 +4,13 @@ from datetime import UTC, datetime, timedelta
 import jwt
 from dotenv import load_dotenv
 
+from runtime_config import parse_token_lifetime, validate_signing_key
+
 load_dotenv()
 
-JWT_SECRET_KEY = os.environ["JWT_SECRET_KEY"]
+JWT_SECRET_KEY = validate_signing_key(os.environ["JWT_SECRET_KEY"])
 JWT_ALGORITHM = "HS256"
-JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
-
-if len(JWT_SECRET_KEY) < 48:
-    raise ValueError("JWT_SECRET_KEY must be at least 48 characters")
-
-if JWT_ACCESS_TOKEN_EXPIRE_MINUTES <= 0:
-    raise ValueError("JWT token lifetime must be positive")
+JWT_ACCESS_TOKEN_EXPIRE_MINUTES = parse_token_lifetime(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES"))
 
 
 # The credential version is stored in an INTEGER column (users.credentials_version).
