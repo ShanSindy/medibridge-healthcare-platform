@@ -1,3 +1,11 @@
+"""
+Historical baseline only: applies migrations 000-007, the schema that revision 0001 of
+Alembic builds. It does not build the current schema (Alembic head adds
+users.credentials_version in revision 0002), it does not add migrations, and it refuses
+databases managed by Alembic. The Alembic environment is the only path to the current
+schema for new databases.
+"""
+
 from pathlib import Path
 
 from database import get_connection

@@ -38,7 +38,8 @@ HISTORICAL_MIGRATIONS = (
 )
 LEDGER_TABLE = "schema_migrations"
 ALEMBIC_TABLE = "alembic_version"
-ALEMBIC_BASELINE = "0001_baseline"
+ALEMBIC_BASELINE = db_schema.BASELINE_REVISION
+ALEMBIC_HEAD = db_schema.HEAD_REVISION
 # The PostgreSQL advisory lock key that serializes migrations (any fixed bigint).
 MIGRATION_LOCK_KEY = 4_812_115_501
 
@@ -320,6 +321,7 @@ def materialize_expected(conn, metadata, scratch: str) -> None:
 
 FRESH = "fresh"
 ALEMBIC_BASELINE_STATE = "alembic-baseline"
+ALEMBIC_HEAD_STATE = "alembic-head"
 ELIGIBLE = "eligible-for-future-adoption-not-adopted"
 INVALID_LEDGER = "invalid-historical-ledger"
 SCHEMA_DRIFT = "schema-drift"
@@ -430,11 +432,15 @@ def is_empty(conn) -> bool:
     return not any(snapshot(conn, "public").values())
 
 
-def inspect_migration_state(conn, *, database_name: str, expected: dict) -> MigrationState:
+def inspect_migration_state(
+    conn, *, database_name: str, expected: dict, expected_head: dict
+) -> MigrationState:
     """
     Classifies the public schema of the connected database. Read-only: it runs SELECTs
-    only (run it in a READ ONLY transaction). `expected` is a snapshot of the schema the
-    metadata describes, as materialize_expected() and snapshot() produce it.
+    only (run it in a READ ONLY transaction). `expected` is the historical baseline's
+    snapshot (what the ledger and revision 0001 build) and `expected_head` the current
+    schema's, both as materialize_expected() and snapshot() produce them. Each database is
+    compared with the snapshot of the revision it records.
     """
     connected = rows(conn, "SELECT current_database()")[0][0]
     if connected != database_name:
@@ -461,12 +467,16 @@ def inspect_migration_state(conn, *, database_name: str, expected: dict) -> Migr
         if _table_columns(conn, ALEMBIC_TABLE) != ALEMBIC_COLUMNS:
             return MigrationState(UNSUPPORTED, ("alembic_version has an unexpected structure",))
         versions = [r[0] for r in rows(conn, "SELECT version_num FROM alembic_version")]
-        if versions != [ALEMBIC_BASELINE]:
+        if versions == [ALEMBIC_BASELINE]:
+            reference, ok_state = expected, ALEMBIC_BASELINE_STATE
+        elif versions == [ALEMBIC_HEAD]:
+            reference, ok_state = expected_head, ALEMBIC_HEAD_STATE
+        else:
             return MigrationState(UNSUPPORTED, (f"unexpected Alembic versions {sorted(versions)}",))
         if problems:
             return MigrationState(UNSUPPORTED, tuple(problems))
-        found = differences(expected, snapshot(conn, "public", (ALEMBIC_TABLE,)))
-        state = ALEMBIC_BASELINE_STATE if not found else SCHEMA_DRIFT
+        found = differences(reference, snapshot(conn, "public", (ALEMBIC_TABLE,)))
+        state = ok_state if not found else SCHEMA_DRIFT
         return MigrationState(state, tuple(found))
 
     if not has_ledger:

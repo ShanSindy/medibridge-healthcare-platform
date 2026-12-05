@@ -211,7 +211,7 @@ totals, page contents and id order across pages; and the role rules.
 | `test_pg_audit_logs.py` | Audit-log order (including the id tie-breaker) and paging | 7 |
 | `test_pg_schema.py` | Migration ledger and re-runs; constraints, foreign keys, indexes and `btree_gist` from the catalogs | 16 |
 | `test_schema_drift.py` | `db_schema` metadata against the migrated schema: every table, column, default, identity, constraint, index and extension, built in a rolled-back scratch schema; changes to either side are detected (see [ADR 0002](decisions/0002-schema-metadata-and-drift-check.md)) | 43 |
-| `test_alembic_baseline.py` | The Alembic baseline in fresh disposable databases against the `migrate.py` schema; refusals (existing, partial, wrong database, lock held, failing statement) change nothing; read-only migration-state inspection; `migrate.py` and Alembic exclude each other, and a drifted or mismatching result is never committed (see [ADR 0003](decisions/0003-alembic-baseline.md)) | 49 |
+| `test_alembic_baseline.py` | The Alembic baseline (revision 0001) in fresh disposable databases against the `migrate.py` historical schema (built in its own disposable database); refusals (existing, partial, wrong database, lock held, failing statement) change nothing; read-only migration-state inspection; `migrate.py` and Alembic exclude each other, and a drifted or mismatching result is never committed (see [ADR 0003](decisions/0003-alembic-baseline.md)) | 49 |
 
 Run them as a group or one module at a time (from the repository root, same in bash and
 PowerShell):
@@ -434,3 +434,26 @@ Before the integration tests (revision `4e6ddc8`): 731 passed, 2 skipped, about 
 
 GitHub Actions reports a pass or fail result for each CI job; the figures above are local
 measurements, not taken from CI logs.
+
+## Schema initialization paths
+
+The test session database is created empty and upgraded to Alembic head (`alembic upgrade
+head`, through an engine verified to reach exactly that database), so the ordinary suite
+runs against the current schema. The current schema is revision 0002, which adds
+`users.credentials_version` (`INTEGER NOT NULL DEFAULT 1`, check `users_credentials_version_positive`).
+
+Other paths are used only where a test needs them:
+
+- **Historical schema (migrations 000-007).** `migrate.py` builds it, and only it. The
+  `historical_reference` fixture in `test_alembic_baseline.py` builds it in its own
+  disposable database, for the baseline-equivalence and ledger-classification tests.
+- **Revision 0001 (baseline).** Fresh disposable databases upgraded with
+  `alembic upgrade 0001_baseline`; the baseline tests check that this equals the historical schema.
+- **Revision 0002.** Databases upgraded from 0001 to 0002 keep their rows, and new rows
+  receive version 1. Repeated upgrades change nothing.
+
+Existing databases are not migrated by these changes. A database built by `migrate.py` (a
+historical ledger) is classified as `eligible` but is never adopted or upgraded by Alembic.
+`migrate.py` does not add the credential version and must not be used for new
+installations that need the current schema. Revision 0002 does not yet enforce a
+credential-version claim in tokens; that is a later change.

@@ -98,6 +98,46 @@ def test_database_config() -> db_safety.TestDatabaseConfig:
     return _state["config"]
 
 
+@pytest.fixture(scope="session")
+def historical_reference(test_database_config):
+    """A disposable database built by migrate.py: the historical 000-007 schema that revision
+    0001 must reproduce. Created and dropped through the harness, never the session database."""
+    database = DisposableDatabase(test_database_config, db_safety.new_database_name())
+    database.create()
+    try:
+        patch = pytest.MonkeyPatch()
+        try:
+            patch.setenv("DB_NAME", database.name)
+            import migrate
+
+            migrate.apply_migrations()
+        finally:
+            patch.undo()
+        yield database
+    finally:
+        database.drop()
+        assert database.dropped  # noqa: S101 - teardown check, not a test assertion
+
+
+def apply_current_schema(database) -> None:
+    """Upgrades the new disposable database to Alembic head (the current schema). The engine
+    is verified to reach exactly this database, and the migration's own checks (identity,
+    advisory lock, state classification, result comparison) run inside the upgrade."""
+    from alembic.config import Config
+
+    from alembic import command
+    from tests.pg_helpers import verified_engine
+
+    config = Config(str(Path(__file__).resolve().parent / "alembic.ini"))
+    with verified_engine(database, DB_NAME=database.name) as engine:
+        with engine.connect() as connection:
+            connection.commit()
+            config.attributes["connection"] = connection
+            config.attributes["database_name"] = database.name
+            command.upgrade(config, "head")
+            connection.commit()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def disposable_database(request):
     database: DisposableDatabase = _state["database"]
@@ -123,9 +163,7 @@ def disposable_database(request):
         _state["abandoned"] = database.abandoned_databases()
 
         database.create()
-        import migrate  # reads DB_NAME, which names the disposable database
-
-        migrate.apply_migrations()
+        apply_current_schema(database)
         database.open_cleanup_connection()
         database.clean()  # also proves only supported tables exist
     except BaseException:

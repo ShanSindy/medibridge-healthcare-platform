@@ -22,20 +22,20 @@ MIGRATIONS = sorted(
 )
 
 
-@pytest.fixture
-def db(disposable_database):
+def connection_factory(database):
+    """Verified connections to one disposable database; closed at teardown."""
     opened = []
 
     def connect(autocommit=True):
         conn = psycopg.connect(
-            **disposable_database.config.connect_kwargs(disposable_database.name),
+            **database.config.connect_kwargs(database.name),
             autocommit=autocommit,
         )
         opened.append(conn)
-        found, role_oid = db_safety.fetch_identity(conn, disposable_database.name)
+        found, role_oid = db_safety.fetch_identity(conn, database.name)
         db_safety.check_identity(
-            session_name=disposable_database.name,
-            created=disposable_database.created,
+            session_name=database.name,
+            created=database.created,
             found=found,
             current_role_oid=role_oid,
             require_marker=True,
@@ -48,6 +48,18 @@ def db(disposable_database):
     for conn in opened:
         if not conn.closed:
             conn.close()
+
+
+@pytest.fixture
+def db(disposable_database):
+    """Connections to the session database, which is at Alembic head."""
+    yield from connection_factory(disposable_database)
+
+
+@pytest.fixture
+def historical_db(historical_reference):
+    """Connections to the migrate.py-built historical database (migrations 000-007)."""
+    yield from connection_factory(historical_reference)
 
 
 def constraint_columns(conn, name):
@@ -85,16 +97,22 @@ def schema_snapshot(conn):
 # --- migrations ------------------------------------------------------------------------
 
 
-def test_migration_ledger_lists_every_migration_file_once(db):
-    rows = db().execute("SELECT filename FROM schema_migrations ORDER BY filename").fetchall()
+def test_migration_ledger_lists_every_migration_file_once(historical_db):
+    rows = (
+        historical_db()
+        .execute("SELECT filename FROM schema_migrations ORDER BY filename")
+        .fetchall()
+    )
 
     assert [r[0] for r in rows] == MIGRATIONS
     assert len(MIGRATIONS) == 8
     assert MIGRATIONS[0].startswith("000_")
 
 
-def test_rerunning_migrations_applies_nothing_and_keeps_schema_and_data(db):
-    conn = db()
+def test_rerunning_migrations_applies_nothing_and_keeps_schema_and_data(
+    historical_db, historical_reference, monkeypatch
+):
+    conn = historical_db()
     ledger = conn.execute(
         "SELECT filename, applied_at FROM schema_migrations ORDER BY filename"
     ).fetchall()
@@ -105,9 +123,10 @@ def test_rerunning_migrations_applies_nothing_and_keeps_schema_and_data(db):
         ("Sky", "Migration", "1988-11-30", "other"),
     ).fetchone()[0]
 
+    monkeypatch.setenv("DB_NAME", historical_reference.name)
     migrate.apply_migrations()  # the project's own entry point, against this database
 
-    after = db()
+    after = historical_db()
     assert (
         after.execute(
             "SELECT filename, applied_at FROM schema_migrations ORDER BY filename"
@@ -121,8 +140,8 @@ def test_rerunning_migrations_applies_nothing_and_keeps_schema_and_data(db):
 # --- schema ---------------------------------------------------------------------------
 
 
-def test_application_tables_and_extension_exist(db):
-    conn = db()
+def test_application_tables_and_extension_exist(historical_db):
+    conn = historical_db()
     tables = conn.execute(
         "SELECT array_agg(tablename ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public'"
     ).fetchone()[0]

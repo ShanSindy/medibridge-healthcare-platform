@@ -111,6 +111,7 @@ include = [
     "migrate.py",
     "alembic/env.py",
     "alembic/versions/0001_baseline.py",
+    "alembic/versions/0002_credentials_version.py",
     # Test-database safety infrastructure
     "conftest.py",
     "tests/conftest.py",

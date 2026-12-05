@@ -1,9 +1,11 @@
 """
 Alembic migration environment (Phase 2 Milestone 6 candidate; ADR 0003).
 
-Supported: upgrading a fresh, empty database to the baseline, or re-running an upgrade
-on a database already at the baseline (a no-op). Everything else is refused before any
-change, inside the same transaction that would have run the migration:
+Supported: upgrading a fresh, empty database to head (the baseline, then revision 0002), or
+upgrading a database at the baseline to head (0002 only). A database already at head is a
+no-op. Each run verifies the reached revision against its metadata (the baseline's for
+revision 0001, the head's for 0002). Everything else is refused before any change, inside
+the same transaction that would have run the migration:
 
 - Only one migration runs at a time: the transaction takes a PostgreSQL advisory lock
   with pg_try_advisory_xact_lock and fails immediately if another session holds it.
@@ -27,7 +29,7 @@ import db_schema
 import schema_inspection
 from alembic import context
 
-target_metadata = db_schema.metadata
+target_metadata = db_schema.head_metadata
 
 
 class MigrationRefused(Exception):
@@ -59,12 +61,26 @@ def _require_supported_state(connection, database_name: str) -> None:
         if schema_inspection.alembic_table_problems(raw):
             raise MigrationRefused("alembic_version does not have the expected structure.")
         versions = [r[0] for r in raw.execute("SELECT version_num FROM alembic_version")]
-        if versions == [schema_inspection.ALEMBIC_BASELINE]:
-            return  # already at the baseline: the upgrade is a no-op
+        if versions in (
+            [schema_inspection.ALEMBIC_BASELINE],
+            [schema_inspection.ALEMBIC_HEAD],
+        ):
+            return  # the upgrade runs the remaining revisions, or is a no-op at head
     raise MigrationRefused(
         "The database is not empty and not at the Alembic baseline; adopting an existing "
         "database is not supported."
     )
+
+
+def _target_metadata():
+    """The metadata of the revision this run reaches: the head unless it was asked for the
+    baseline explicitly (used when building a 0001 fixture)."""
+    target = context.get_revision_argument()
+    if target in (None, "head", db_schema.HEAD_REVISION):
+        return db_schema.head_metadata
+    if target == db_schema.BASELINE_REVISION:
+        return db_schema.metadata
+    raise MigrationRefused(f"Unsupported target revision {target!r}.")
 
 
 def _run(connection, database_name: str) -> None:
@@ -82,7 +98,7 @@ def _run(connection, database_name: str) -> None:
         # comparison), whether the baseline was just built or was already there. A version
         # row alone is never taken as proof of the schema.
         raw = connection.connection.driver_connection
-        found = schema_inspection.verify_against_metadata(raw, db_schema.metadata)
+        found = schema_inspection.verify_against_metadata(raw, _target_metadata())
         if found:
             raise MigrationRefused(
                 f"The schema does not match the metadata ({len(found)} differences); "
