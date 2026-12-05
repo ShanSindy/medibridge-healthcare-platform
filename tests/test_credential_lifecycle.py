@@ -10,6 +10,8 @@ Every database write goes to the disposable test database from the harness.
 
 import os
 import secrets
+import threading
+import time
 from contextlib import contextmanager
 
 import jwt
@@ -17,7 +19,9 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+import audit_service
 import auth_dependencies
+import auth_service
 import main
 import provision_user
 import token_service
@@ -542,3 +546,235 @@ def test_password_hashing_for_rotation_uses_the_same_hasher_as_creation():
     secret = password()
     assert user_service.hash_password_for_rotation(secret).startswith("$argon2id$")
     assert hash_password(secret).startswith("$argon2id$")
+
+
+# --- login against a concurrent rotation -------------------------------------------------
+
+
+def test_login_that_read_the_old_snapshot_issues_the_old_version_and_then_fails(
+    disposable_database, db, client, monkeypatch
+):
+    """The real /auth/login route. The login reads its snapshot, is paused before password
+    verification, the password is rotated and committed in a separate transaction, and only
+    then is the login resumed."""
+    old_secret, new_secret = password(), password()
+    create_user("synthetic.race-login", "race-login@example.org", old_secret)
+    snapshot_read = threading.Event()
+    rotation_committed = threading.Event()
+    real_verify = auth_service.verify_password
+
+    def paused_verify(candidate, stored_hash):
+        snapshot_read.set()
+        if not rotation_committed.wait(timeout=30):
+            raise RuntimeError("the rotation did not commit")
+        return real_verify(candidate, stored_hash)
+
+    monkeypatch.setattr(auth_service, "verify_password", paused_verify)
+    response = {}
+
+    def login():
+        response["r"] = client.post(
+            "/auth/login", data={"username": "synthetic.race-login", "password": old_secret}
+        )
+
+    worker = threading.Thread(target=login)
+    worker.start()
+    try:
+        assert snapshot_read.wait(timeout=30), "the login never reached verification"
+        with transaction(disposable_database) as conn:
+            user_service.rotate_password(
+                conn,
+                "synthetic.race-login",
+                user_service.hash_password_for_rotation(new_secret),
+            )
+    finally:
+        rotation_committed.set()
+        worker.join(timeout=30)
+    assert not worker.is_alive()
+
+    issued = response["r"]
+    assert issued.status_code == 200
+    token = issued.json()["access_token"]
+    assert verify_access_token(token)["cv"] == 1  # the snapshot's version, not the new one
+    assert me(client, token).json() == UNAUTHORIZED
+    assert account(db, "synthetic.race-login")[2] == 2
+
+    assert authenticate_user("synthetic.race-login", old_secret) is None
+    current = client.post(
+        "/auth/login", data={"username": "synthetic.race-login", "password": new_secret}
+    )
+    assert current.status_code == 200
+    fresh = current.json()["access_token"]
+    assert verify_access_token(fresh)["cv"] == 2
+    assert me(client, fresh).status_code == 200
+
+
+# --- lifecycle concurrency (row-lock serialization) --------------------------------------
+
+
+def _connect(database):
+    conn = psycopg.connect(**database.config.connect_kwargs(database.name))
+    conn.autocommit = False
+    conn.execute("SET idle_in_transaction_session_timeout = '60s'")
+    return conn
+
+
+def _wait_until_blocked(database, timeout=30.0):
+    """Bounded poll for a session waiting on a lock in this database."""
+    deadline = time.monotonic() + timeout
+    with verified_connection(database) as watcher:
+        while time.monotonic() < deadline:
+            (waiting,) = watcher.execute(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = %s "
+                "AND wait_event_type = 'Lock'",
+                (database.name,),
+            ).fetchone()
+            if waiting:
+                return
+            time.sleep(0.02)
+    raise AssertionError("the second change never waited on the row lock")
+
+
+def _second_change_behind_first(database, first_change, second_change):
+    """Applies first_change in an uncommitted transaction, starts second_change in another
+    thread (it must wait for the row lock), commits the first, and returns the second's
+    result."""
+    first = _connect(database)
+    result = {}
+    try:
+        first_change(first)
+        second = _connect(database)
+
+        def run_second():
+            try:
+                result["value"] = second_change(second)
+                second.commit()
+            except BaseException as exc:  # reported to the test thread below
+                second.rollback()
+                result["error"] = exc
+            finally:
+                second.close()
+
+        worker = threading.Thread(target=run_second)
+        worker.start()
+        _wait_until_blocked(database)
+        first.commit()
+        worker.join(timeout=30)
+        assert not worker.is_alive()
+    finally:
+        first.close()
+    if "error" in result:
+        raise result["error"]
+    return result["value"]
+
+
+def test_two_concurrent_rotations_both_apply_and_each_writes_one_audit_event(
+    disposable_database, db
+):
+    create_user("synthetic.twice", "twice@example.org", password())
+    hashes = [user_service.hash_password_for_rotation(password()) for _ in range(2)]
+
+    second = _second_change_behind_first(
+        disposable_database,
+        lambda conn: user_service.rotate_password(conn, "synthetic.twice", hashes[0]),
+        lambda conn: user_service.rotate_password(conn, "synthetic.twice", hashes[1]),
+    )
+
+    assert second["credentials_version"] == 3  # no increment lost
+    assert account(db, "synthetic.twice")[2] == 3
+    assert len(audit_rows(db, "user.password_rotated")) == 2
+
+
+def test_a_reactivation_after_a_deactivation_applies_in_lock_order(disposable_database, db):
+    create_user("synthetic.toggled", "toggled@example.org", password())
+
+    second = _second_change_behind_first(
+        disposable_database,
+        lambda conn: user_service.set_account_active(conn, "synthetic.toggled", active=False),
+        lambda conn: user_service.set_account_active(conn, "synthetic.toggled", active=True),
+    )
+
+    assert (second["changed"], second["is_active"], second["credentials_version"]) == (
+        True,
+        True,
+        3,
+    )
+    assert account(db, "synthetic.toggled")[1:3] == (True, 3)
+    assert len(audit_rows(db, "user.deactivated")) == 1
+    assert len(audit_rows(db, "user.reactivated")) == 1
+
+
+def test_a_repeated_deactivation_queued_behind_the_first_is_a_truthful_no_op(
+    disposable_database, db
+):
+    create_user("synthetic.repeat", "repeat@example.org", password())
+
+    second = _second_change_behind_first(
+        disposable_database,
+        lambda conn: user_service.set_account_active(conn, "synthetic.repeat", active=False),
+        lambda conn: user_service.set_account_active(conn, "synthetic.repeat", active=False),
+    )
+
+    assert second["changed"] is False
+    assert account(db, "synthetic.repeat")[1:3] == (False, 2)
+    assert len(audit_rows(db, "user.deactivated")) == 1  # no duplicate for the no-op
+
+
+# --- overflow, inactive accounts and the audit API -------------------------------------
+
+
+def test_overflow_leaves_the_account_and_its_audit_history_unchanged(disposable_database, db):
+    create_user("synthetic.maxed", "maxed@example.org", password())
+    db.execute(
+        "UPDATE users SET credentials_version = 2147483647 WHERE username = %s",
+        ("synthetic.maxed",),
+    )
+    before = account(db, "synthetic.maxed")
+
+    with pytest.raises(psycopg.errors.NumericValueOutOfRange):
+        with transaction(disposable_database) as conn:
+            user_service.rotate_password(
+                conn, "synthetic.maxed", user_service.hash_password_for_rotation(password())
+            )
+    with pytest.raises(psycopg.errors.NumericValueOutOfRange):
+        with transaction(disposable_database) as conn:
+            user_service.set_account_active(conn, "synthetic.maxed", active=False)
+
+    assert account(db, "synthetic.maxed") == before
+    assert audit_rows(db, "user.password_rotated") == []
+    assert audit_rows(db, "user.deactivated") == []
+
+
+def test_rotating_the_password_of_an_inactive_account_keeps_it_inactive(
+    client, disposable_database, db
+):
+    secret, newer = password(), password()
+    create_user("synthetic.dormant", "dormant@example.org", secret)
+    with transaction(disposable_database) as conn:
+        user_service.set_account_active(conn, "synthetic.dormant", active=False)
+    with transaction(disposable_database) as conn:
+        user_service.rotate_password(
+            conn, "synthetic.dormant", user_service.hash_password_for_rotation(newer)
+        )
+
+    assert account(db, "synthetic.dormant")[1] is False
+    assert authenticate_user("synthetic.dormant", newer) is None
+    assert account(db, "synthetic.dormant")[2] == 3
+
+
+def test_lifecycle_events_are_listed_by_the_audit_api_without_an_actor(disposable_database, db):
+    create_user("synthetic.listed", "listed@example.org", password())
+    with transaction(disposable_database) as conn:
+        user_service.set_account_active(conn, "synthetic.listed", active=False)
+    user_id = account(db, "synthetic.listed")[0]
+
+    events = [
+        item
+        for item in audit_service.get_audit_logs(limit=100, offset=0)
+        if item["action"] == "user.deactivated" and item["resource_id"] == str(user_id)
+    ]
+
+    assert len(events) == 1
+    assert events[0]["user_id"] is None
+    assert events[0]["resource_type"] == "user"
+    assert events[0]["outcome"] == "success"
