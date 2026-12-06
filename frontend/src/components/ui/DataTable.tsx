@@ -33,18 +33,18 @@ export function DataTable<T>({ caption, columns, rows, getRowKey, emptyState, mi
       role="region"
       aria-label={caption}
       tabIndex={0}
-      className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600"
+      className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
     >
-      <table className="w-full border-collapse text-left text-sm" style={{ minWidth }}>
+      <table className="w-full border-collapse text-left text-sm tabular-nums" style={{ minWidth }}>
         <caption className="sr-only">{caption}</caption>
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50/70">
+          <tr className="border-b border-line bg-surface-sunken">
             {columns.map((column) => (
               <th
                 key={column.key}
                 scope="col"
                 className={cx(
-                  'px-5 py-3 text-xs font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase',
+                  'px-5 py-3 text-overline font-semibold whitespace-nowrap text-ink-muted uppercase',
                   column.className,
                 )}
               >
@@ -53,11 +53,11 @@ export function DataTable<T>({ caption, columns, rows, getRowKey, emptyState, mi
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-line-subtle">
           {rows.map((row) => (
-            <tr key={getRowKey(row)} className="transition-colors hover:bg-slate-50/70">
+            <tr key={getRowKey(row)} className="transition-colors hover:bg-surface-sunken">
               {columns.map((column) => (
-                <td key={column.key} className={cx('px-5 py-3.5 align-middle text-navy-800', column.className)}>
+                <td key={column.key} className={cx('px-5 py-3.5 align-middle text-ink', column.className)}>
                   {column.cell(row)}
                 </td>
               ))}

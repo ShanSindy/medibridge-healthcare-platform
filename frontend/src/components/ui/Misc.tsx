@@ -1,35 +1,42 @@
 import type { ReactNode } from 'react'
 import { cx } from '../../lib/cx'
 import { Badge } from './Badge'
-import { Icon } from './Icon'
+import { Icon, type IconName } from './Icon'
 
 /** Compact label marking content as synthetic demo data. */
 export function DemoBadge() {
   return (
-    <Badge tone="warning" dot>
+    <Badge tone="warning" icon>
       Demo data
     </Badge>
   )
 }
 
+type CalloutTone = 'info' | 'warning' | 'success' | 'danger'
+
+const CALLOUT_STYLES: Record<CalloutTone, { classes: string; icon: IconName }> = {
+  info: { classes: 'border-info-line bg-info-bg text-info-fg', icon: 'info' },
+  warning: { classes: 'border-warning-line bg-warning-bg text-warning-fg', icon: 'alert' },
+  success: { classes: 'border-success-line bg-success-bg text-success-fg', icon: 'check' },
+  danger: { classes: 'border-danger-line bg-danger-bg text-danger-fg', icon: 'xCircle' },
+}
+
 interface CalloutProps {
   title: string
   children: ReactNode
-  tone?: 'info' | 'warning'
+  tone?: CalloutTone
   className?: string
 }
 
+/** A short, page-level notice. Not announced: use it for context that is present when the page renders. */
 export function Callout({ title, children, tone = 'info', className }: CalloutProps) {
-  const styles =
-    tone === 'warning'
-      ? 'border-amber-200 bg-amber-50/70 text-amber-900 [&_svg]:text-amber-600'
-      : 'border-sky-200 bg-sky-50/70 text-sky-950 [&_svg]:text-sky-600'
+  const { classes, icon } = CALLOUT_STYLES[tone]
   return (
-    <div className={cx('flex gap-3 rounded-xl border px-4 py-3.5 text-sm', styles, className)}>
-      <Icon name={tone === 'warning' ? 'alert' : 'info'} className="mt-0.5 size-4 shrink-0" />
-      <div>
+    <div className={cx('flex gap-3 rounded-panel border px-4 py-3.5 text-sm', classes, className)}>
+      <Icon name={icon} className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0">
         <p className="font-semibold">{title}</p>
-        <div className="mt-0.5 opacity-90">{children}</div>
+        <div className="mt-0.5 text-ink-secondary">{children}</div>
       </div>
     </div>
   )
@@ -46,7 +53,7 @@ export function Avatar({ initials, size = 'md' }: AvatarProps) {
     <span
       aria-hidden="true"
       className={cx(
-        'inline-flex shrink-0 items-center justify-center rounded-full bg-navy-100 font-semibold text-navy-700',
+        'inline-flex shrink-0 items-center justify-center rounded-full bg-accent-subtle font-semibold text-accent-ink ring-1 ring-inset ring-accent-line',
         sizes[size],
       )}
     >
@@ -63,7 +70,7 @@ interface CodeBlockProps {
 /** Scrollable, keyboard-focusable code sample. */
 export function CodeBlock({ label, code }: CodeBlockProps) {
   return (
-    <figure className="overflow-hidden rounded-lg border border-navy-800 bg-navy-950">
+    <figure className="overflow-hidden rounded-control border border-navy-800 bg-navy-950">
       <figcaption className="border-b border-navy-800 px-4 py-2 text-xs font-medium text-navy-300">{label}</figcaption>
       <pre
         tabIndex={0}
@@ -79,12 +86,33 @@ interface ResultCountProps {
   shown: number
   total: number
   noun: string
+  /**
+   * The list is paginated, so not every match is on screen: count matches instead of claiming
+   * they are all shown (the pager states which rows are visible).
+   */
+  paginated?: boolean
 }
 
-export function ResultCount({ shown, total, noun }: ResultCountProps) {
+export function ResultCount({ shown, total, noun, paginated = false }: ResultCountProps) {
+  if (paginated) {
+    return (
+      <p className="text-sm text-ink-muted" aria-live="polite">
+        {shown === total ? (
+          <>
+            <span className="font-medium text-ink tabular-nums">{total}</span> {noun}
+          </>
+        ) : (
+          <>
+            <span className="font-medium text-ink tabular-nums">{shown}</span> of{' '}
+            <span className="tabular-nums">{total}</span> {noun} match
+          </>
+        )}
+      </p>
+    )
+  }
   return (
-    <p className="text-sm text-slate-500" aria-live="polite">
-      Showing <span className="font-medium text-navy-800 tabular-nums">{shown}</span> of{' '}
+    <p className="text-sm text-ink-muted" aria-live="polite">
+      Showing <span className="font-medium text-ink tabular-nums">{shown}</span> of{' '}
       <span className="tabular-nums">{total}</span> {noun}
     </p>
   )

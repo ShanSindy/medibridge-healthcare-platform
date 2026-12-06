@@ -11,7 +11,7 @@ interface SegmentedControlProps<T extends string> {
 /** Compact switch between a few views of the same data. */
 export function SegmentedControl<T extends string>({ label, options, value, onChange }: SegmentedControlProps<T>) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-lg bg-slate-100 p-0.5">
+    <div role="group" aria-label={label} className="inline-flex rounded-control bg-surface-sunken p-0.5">
       {options.map((option) => {
         const selected = option.value === value
         return (
@@ -23,7 +23,7 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
             className={cx(
               'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
               focusRing,
-              selected ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-600 hover:text-navy-900',
+              selected ? 'bg-surface text-ink shadow-sm' : 'text-ink-secondary hover:text-ink',
             )}
           >
             {option.label}

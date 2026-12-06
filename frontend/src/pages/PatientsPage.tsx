@@ -1,16 +1,19 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { PatientStatusBadge } from '../components/domain/StatusBadges'
 import { AsyncContent } from '../components/ui/AsyncContent'
+import { AccessDeniedState } from '../components/auth/AccessDeniedState'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { DataTable, type Column } from '../components/ui/DataTable'
 import { SearchField, SelectField, type SelectOption } from '../components/ui/FormFields'
 import { Avatar, Callout, DemoBadge, ResultCount } from '../components/ui/Misc'
+import { Pagination } from '../components/ui/Pagination'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/States'
 import { DATA_SOURCE } from '../config/api'
 import { useAsync } from '../hooks/useAsync'
 import { useAuthSession } from '../hooks/useAuthSession'
+import { paginate } from '../lib/pagination'
 import {
   ageInYears,
   formatDate,
@@ -21,11 +24,14 @@ import {
   patientName,
   providerName,
 } from '../lib/format'
-import { signOut, type AuthSession, type AuthUser } from '../services/auth'
+import type { AuthSession, AuthUser } from '../services/auth'
 import { isApiError } from '../services/http'
 import { listPatients } from '../services/patients'
 import { listProviders } from '../services/providers'
 import type { Gender, Patient, PatientStatus, Provider, RecordSource } from '../types/domain'
+
+/** Rows per page in the table (client-side; the API does not page yet). */
+const PAGE_SIZE = 20
 
 type StatusFilter = 'all' | PatientStatus
 type GenderFilter = 'all' | Gender
@@ -103,25 +109,11 @@ function ApiPatientList({ session }: { session: AuthSession }) {
 
 function ForbiddenState({ user }: { user: AuthUser | null }) {
   return (
-    <Card>
-      <EmptyState
-        icon="lock"
-        headingLevel={2}
-        title="You don’t have access to patient records"
-        description={
-          <>
-            {user && (
-              <>
-                Signed in as <strong className="font-medium text-navy-800">{user.username}</strong> ({user.role}).{' '}
-              </>
-            )}
-            Viewing patients requires the admin, clinician or scheduler role. Ask an administrator for access, or sign
-            in with a different account.
-          </>
-        }
-        action={<Button onClick={signOut}>Sign out</Button>}
-      />
-    </Card>
+    <AccessDeniedState
+      title="You don’t have access to patient records"
+      user={user}
+      explanation="Viewing patients requires the admin, clinician or scheduler role. Ask an administrator for access, or sign in with a different account."
+    />
   )
 }
 
@@ -131,7 +123,7 @@ function ForbiddenState({ user }: { user: AuthUser | null }) {
 
 function NotAvailable() {
   return (
-    <span className="text-slate-400">
+    <span className="text-ink-muted">
       <span aria-hidden="true">—</span>
       <span className="sr-only">Not available</span>
     </span>
@@ -152,6 +144,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<StatusFilter>('all')
   const [gender, setGender] = useState<GenderFilter>('all')
+  const [page, setPage] = useState(1)
   const deferredQuery = useDeferredValue(query)
 
   // Only show columns and filters for fields the data source actually provides.
@@ -189,11 +182,13 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
     [patients, status, gender, deferredQuery],
   )
 
+  const slice = paginate(filtered, page, PAGE_SIZE)
   const hasFilters = query !== '' || status !== 'all' || gender !== 'all'
   const clearFilters = () => {
     setQuery('')
     setStatus('all')
     setGender('all')
+    setPage(1)
   }
 
   const columns: Column<Patient>[] = [
@@ -204,10 +199,10 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
         <div className="flex items-center gap-3">
           <Avatar initials={initials(patient.firstName, patient.lastName)} />
           <div className="min-w-0">
-            <p className="font-medium text-navy-900">
+            <p className="font-medium text-ink">
               {patient.lastName}, {patient.firstName}
             </p>
-            <p className="text-xs text-slate-500">{patientIdentifier(patient)}</p>
+            <p className="text-xs text-ink-muted">{patientIdentifier(patient)}</p>
           </div>
         </div>
       ),
@@ -218,7 +213,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
       cell: (patient) => (
         <div>
           <p className="tabular-nums">{formatDateOnly(patient.dateOfBirth)}</p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-muted">
             {ageInYears(patient.dateOfBirth)} yrs · {formatGender(patient.gender)}
           </p>
         </div>
@@ -234,7 +229,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
         patient.phone || patient.email ? (
           <div className="text-sm">
             {patient.phone && <p className="tabular-nums">{patient.phone}</p>}
-            {patient.email && <p className="text-xs text-slate-500">{patient.email}</p>}
+            {patient.email && <p className="text-xs text-ink-muted">{patient.email}</p>}
           </div>
         ) : (
           <NotAvailable />
@@ -250,7 +245,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
         patient.primaryProviderId !== null ? (
           (providerNames.get(patient.primaryProviderId) ?? <NotAvailable />)
         ) : patient.recordSource === 'demo' ? (
-          <span className="text-slate-400">Unassigned</span>
+          <span className="text-ink-muted">Unassigned</span>
         ) : (
           <NotAvailable />
         ),
@@ -265,7 +260,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
         patient.lastVisit ? (
           <span className="tabular-nums">{formatDate(patient.lastVisit)}</span>
         ) : patient.recordSource === 'demo' ? (
-          <span className="text-slate-400">No visits</span>
+          <span className="text-ink-muted">No visits</span>
         ) : (
           <NotAvailable />
         ),
@@ -313,30 +308,36 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
         isDemo ? (
           <DemoBadge />
         ) : (
-          <Badge tone="brand" dot>
+          <Badge tone="brand" icon>
             Live API data
           </Badge>
         )
       }
       bodyClassName="p-0"
     >
-      <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 md:flex-row md:items-center">
+      <div className="flex flex-col gap-3 border-b border-line-subtle px-5 py-4 lg:flex-row lg:items-center">
         <SearchField
           label="Search patients"
           placeholder={isDemo ? 'Search by name, MRN, email or phone' : 'Search by name or patient ID'}
           value={query}
-          onChange={setQuery}
-          className="md:max-w-sm md:flex-1"
+          onChange={(value) => {
+            setQuery(value)
+            setPage(1)
+          }}
+          className="lg:max-w-sm lg:flex-1"
         />
-        <div className="grid grid-cols-2 gap-3 md:flex">
+        <div className="grid grid-cols-2 gap-3 lg:flex">
           {available.status && (
             <SelectField
               label="Filter by status"
               hideLabel
               value={status}
               options={STATUS_OPTIONS}
-              onChange={setStatus}
-              className="md:w-44"
+              onChange={(value) => {
+                setStatus(value)
+                setPage(1)
+              }}
+              className="lg:w-44"
             />
           )}
           <SelectField
@@ -344,19 +345,22 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
             hideLabel
             value={gender}
             options={GENDER_OPTIONS}
-            onChange={setGender}
-            className="md:w-40"
+            onChange={(value) => {
+              setGender(value)
+              setPage(1)
+            }}
+            className="lg:w-40"
           />
         </div>
-        <div className="md:ml-auto">
-          <ResultCount shown={filtered.length} total={patients.length} noun="patients" />
+        <div className="lg:ml-auto">
+          <ResultCount shown={filtered.length} total={patients.length} noun="patients" paginated />
         </div>
       </div>
 
       <DataTable
         caption={isDemo ? 'Patients (synthetic demo data)' : 'Patients (MediBridge API)'}
         columns={columns}
-        rows={filtered}
+        rows={slice.rows}
         getRowKey={(patient) => `${patient.recordSource}-${patient.id}`}
         minWidth={columns.length > 3 ? '1040px' : '560px'}
         emptyState={
@@ -374,6 +378,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
           />
         }
       />
+      <Pagination slice={slice} noun="patients" onPageChange={setPage} />
     </Card>
   )
 }

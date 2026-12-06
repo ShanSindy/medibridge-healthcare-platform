@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Button } from '../components/ui/Button'
+import { ConfirmDialog } from '../components/ui/Dialog'
 import { CheckboxField, SelectField, TextField, type SelectOption } from '../components/ui/FormFields'
 import { Callout } from '../components/ui/Misc'
 import {
@@ -37,6 +38,7 @@ export function SettingsPage() {
   const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' })
   const orgNameError = settings.organizationName.trim() === '' ? 'Organization name is required.' : undefined
   const [showErrors, setShowErrors] = useState(false)
+  const [confirmingReset, setConfirmingReset] = useState(false)
 
   const update = (patch: Partial<AppSettings>) => {
     setSettings((current) => ({ ...current, ...patch }))
@@ -152,31 +154,46 @@ export function SettingsPage() {
         />
       </SettingsSection>
 
-      <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col-reverse gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
         <p role="status" aria-live="polite" className="text-sm">
           {status.kind === 'saved' && (
-            <span className="text-emerald-700">Preferences saved in this browser. Nothing was sent to a server.</span>
+            <span className="text-success-fg">Preferences saved in this browser. Nothing was sent to a server.</span>
           )}
-          {status.kind === 'reset' && <span className="text-navy-700">Preferences restored to defaults.</span>}
-          {status.kind === 'error' && <span className="font-medium text-rose-700">{status.message}</span>}
+          {status.kind === 'reset' && <span className="text-ink-secondary">Preferences restored to defaults.</span>}
+          {status.kind === 'error' && <span className="font-medium text-danger-fg">{status.message}</span>}
         </p>
         <div className="flex gap-3">
-          <Button onClick={handleReset}>Restore defaults</Button>
+          <Button onClick={() => setConfirmingReset(true)}>Restore defaults</Button>
           <Button type="submit" variant="primary">
             Save preferences
           </Button>
         </div>
       </div>
+      {confirmingReset && (
+        <ConfirmDialog
+          title="Restore default preferences?"
+          confirmLabel="Restore defaults"
+          tone="danger"
+          onConfirm={() => {
+            setConfirmingReset(false)
+            handleReset()
+          }}
+          onCancel={() => setConfirmingReset(false)}
+        >
+          Your saved display and demo preferences in this browser will be replaced with the defaults. This cannot be
+          undone.
+        </ConfirmDialog>
+      )}
     </form>
   )
 }
 
 function SettingsSection({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <section className="grid gap-x-8 gap-y-4 rounded-xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-6 lg:grid-cols-3">
+    <section className="grid gap-x-8 gap-y-4 rounded-panel border border-line bg-surface p-5 shadow-panel sm:p-6 lg:grid-cols-3">
       <div>
-        <h2 className="text-[15px] font-semibold text-navy-900">{title}</h2>
-        <p className="mt-1 text-sm text-slate-500">{description}</p>
+        <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+        <p className="mt-1 text-sm text-ink-muted">{description}</p>
       </div>
       <div className="space-y-5 lg:col-span-2">{children}</div>
     </section>

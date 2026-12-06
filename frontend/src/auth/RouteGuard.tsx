@@ -1,12 +1,10 @@
 import { Fragment, type ReactNode } from 'react'
 import { SignInPanel } from '../components/auth/SignInPanel'
-import { Button } from '../components/ui/Button'
-import { Card } from '../components/ui/Card'
-import { EmptyState } from '../components/ui/States'
+import { AccessDeniedState } from '../components/auth/AccessDeniedState'
 import { DATA_SOURCE, type DataSource } from '../config/api'
 import { useAuthSession } from '../hooks/useAuthSession'
 import type { AppRoute } from '../routes'
-import { signOut, type AuthUser } from '../services/auth'
+import type { AuthUser } from '../services/auth'
 import { accessNote, decideAccess } from './access'
 
 interface RouteGuardProps {
@@ -37,25 +35,10 @@ export function RouteGuard({ route, mode = DATA_SOURCE, children }: RouteGuardPr
 
 function AccessDenied({ route, user }: { route: AppRoute; user: AuthUser | null }) {
   return (
-    <Card>
-      <EmptyState
-        icon="lock"
-        headingLevel={2}
-        title={`You don’t have access to ${route.label}`}
-        description={
-          <>
-            {user ? (
-              <>
-                Signed in as <strong className="font-medium text-navy-800">{user.username}</strong> ({user.role}).{' '}
-              </>
-            ) : (
-              <>Your account profile could not be loaded, so access cannot be confirmed. </>
-            )}
-            {accessNote(route.access)} Ask an administrator for access, or sign in with a different account.
-          </>
-        }
-        action={<Button onClick={signOut}>Sign out</Button>}
-      />
-    </Card>
+    <AccessDeniedState
+      title={`You don’t have access to ${route.label}`}
+      user={user}
+      explanation={`${accessNote(route.access)} Ask an administrator for access, or sign in with a different account.`}
+    />
   )
 }

@@ -7,12 +7,17 @@ import { DataTable, type Column } from '../components/ui/DataTable'
 import { SearchField, SelectField, type SelectOption } from '../components/ui/FormFields'
 import { Icon } from '../components/ui/Icon'
 import { DemoBadge, ResultCount } from '../components/ui/Misc'
+import { Pagination } from '../components/ui/Pagination'
 import { EmptyState } from '../components/ui/States'
 import { useAsync } from '../hooks/useAsync'
 import { DEMO_NOW, isSameLocalDay } from '../lib/clock'
 import { formatTimeRange, formatWeekdayDate, matchesSearch } from '../lib/format'
+import { paginate } from '../lib/pagination'
 import { listAppointments } from '../services/appointments'
 import type { AppointmentDetails, AppointmentStatus } from '../types/domain'
+
+/** Rows per page in the table (client-side; the API does not page yet). */
+const PAGE_SIZE = 20
 
 type StatusFilter = 'all' | AppointmentStatus
 type RangeFilter = 'all' | 'today' | 'upcoming' | 'past'
@@ -51,10 +56,10 @@ const COLUMNS: Column<AppointmentDetails>[] = [
     header: 'Date & time',
     cell: (appointment) => (
       <div>
-        <p className="font-medium whitespace-nowrap text-navy-900">
+        <p className="font-medium whitespace-nowrap text-ink">
           <time dateTime={appointment.startsAt}>{formatWeekdayDate(appointment.startsAt)}</time>
         </p>
-        <p className="text-xs whitespace-nowrap text-slate-500 tabular-nums">
+        <p className="text-xs whitespace-nowrap text-ink-muted tabular-nums">
           {formatTimeRange(appointment.startsAt, appointment.endsAt)}
         </p>
       </div>
@@ -65,8 +70,8 @@ const COLUMNS: Column<AppointmentDetails>[] = [
     header: 'Patient',
     cell: (appointment) => (
       <div>
-        <p className="font-medium text-navy-900">{appointment.patientName}</p>
-        <p className="text-xs text-slate-500">{appointment.patientMrn}</p>
+        <p className="font-medium text-ink">{appointment.patientName}</p>
+        <p className="text-xs text-ink-muted">{appointment.patientMrn}</p>
       </div>
     ),
   },
@@ -76,21 +81,21 @@ const COLUMNS: Column<AppointmentDetails>[] = [
     cell: (appointment) => (
       <div>
         <p>{appointment.providerName}</p>
-        <p className="text-xs text-slate-500">{appointment.providerSpecialty}</p>
+        <p className="text-xs text-ink-muted">{appointment.providerSpecialty}</p>
       </div>
     ),
   },
   {
     key: 'reason',
     header: 'Reason',
-    cell: (appointment) => appointment.reason ?? <span className="text-slate-400">Not specified</span>,
+    cell: (appointment) => appointment.reason ?? <span className="text-ink-muted">Not specified</span>,
   },
   {
     key: 'visit',
     header: 'Visit type',
     cell: (appointment) => (
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-600">
-        <Icon name={appointment.mode === 'telehealth' ? 'video' : 'pin'} className="size-4 text-slate-400" />
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-ink-secondary">
+        <Icon name={appointment.mode === 'telehealth' ? 'video' : 'pin'} className="size-4 text-ink-muted" />
         {appointment.location}
       </span>
     ),
@@ -120,6 +125,7 @@ function AppointmentSchedule({ appointments }: { appointments: AppointmentDetail
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<StatusFilter>('all')
   const [range, setRange] = useState<RangeFilter>('all')
+  const [page, setPage] = useState(1)
   const deferredQuery = useDeferredValue(query)
 
   const filtered = useMemo(
@@ -140,11 +146,13 @@ function AppointmentSchedule({ appointments }: { appointments: AppointmentDetail
     [appointments, status, range, deferredQuery],
   )
 
+  const slice = paginate(filtered, page, PAGE_SIZE)
   const hasFilters = query !== '' || status !== 'all' || range !== 'all'
   const clearFilters = () => {
     setQuery('')
     setStatus('all')
     setRange('all')
+    setPage(1)
   }
 
   return (
@@ -154,12 +162,15 @@ function AppointmentSchedule({ appointments }: { appointments: AppointmentDetail
       actions={<DemoBadge />}
       bodyClassName="p-0"
     >
-      <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center">
+      <div className="flex flex-col gap-3 border-b border-line-subtle px-5 py-4 lg:flex-row lg:items-center">
         <SearchField
           label="Search appointments"
           placeholder="Search patient, provider or reason"
           value={query}
-          onChange={setQuery}
+          onChange={(value) => {
+            setQuery(value)
+            setPage(1)
+          }}
           className="lg:max-w-sm lg:flex-1"
         />
         <div className="grid grid-cols-2 gap-3 lg:flex">
@@ -168,7 +179,10 @@ function AppointmentSchedule({ appointments }: { appointments: AppointmentDetail
             hideLabel
             value={range}
             options={RANGE_OPTIONS}
-            onChange={setRange}
+            onChange={(value) => {
+              setRange(value)
+              setPage(1)
+            }}
             className="lg:w-40"
           />
           <SelectField
@@ -176,19 +190,22 @@ function AppointmentSchedule({ appointments }: { appointments: AppointmentDetail
             hideLabel
             value={status}
             options={STATUS_OPTIONS}
-            onChange={setStatus}
+            onChange={(value) => {
+              setStatus(value)
+              setPage(1)
+            }}
             className="lg:w-44"
           />
         </div>
         <div className="lg:ml-auto">
-          <ResultCount shown={filtered.length} total={appointments.length} noun="appointments" />
+          <ResultCount shown={filtered.length} total={appointments.length} noun="appointments" paginated />
         </div>
       </div>
 
       <DataTable
         caption="Appointments (synthetic demo data)"
         columns={COLUMNS}
-        rows={filtered}
+        rows={slice.rows}
         getRowKey={(appointment) => appointment.id}
         minWidth="980px"
         emptyState={
@@ -202,6 +219,7 @@ function AppointmentSchedule({ appointments }: { appointments: AppointmentDetail
           />
         }
       />
+      <Pagination slice={slice} noun="appointments" onPageChange={setPage} />
     </Card>
   )
 }

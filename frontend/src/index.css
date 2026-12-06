@@ -2,12 +2,31 @@
 
 /*
  * MediBridge design tokens.
- * Navy is used for text and structure; teal ("brand") is the restrained accent.
+ *
+ * Components use the semantic tokens (ink, surface, line, status, accent); the raw navy and
+ * brand (teal) ramps remain for the few places that need a specific step. Contrast of every
+ * text token was measured against every surface token (see frontend/README.md, "Design system"):
+ * text tokens are at least 4.5:1, control borders and the focus ring at least 3:1.
+ *
+ * Breakpoints are Tailwind's defaults: sm 40rem (640px), md 48rem (768px), lg 64rem (1024px),
+ * xl 80rem (1280px). Navigation: a drawer below md, an icon rail from md, the full sidebar from lg.
  */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* System UI family: no web font is downloaded, so the CSP stays font-src 'self'. */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, Consolas, monospace;
 
+  /* Type scale additions (Tailwind's text-xs … text-3xl remain). Body copy is text-sm (14px). */
+  --text-overline: 0.6875rem;
+  --text-overline--line-height: 1rem;
+  --text-overline--letter-spacing: 0.06em;
+  --text-section: 0.9375rem;
+  --text-section--line-height: 1.375rem;
+  --text-page-title: 1.5rem;
+  --text-page-title--line-height: 2rem;
+  --text-page-title--letter-spacing: -0.015em;
+
+  /* Raw ramps. */
   --color-navy-50: #f3f6fb;
   --color-navy-100: #e4eaf4;
   --color-navy-200: #c9d4e6;
@@ -31,7 +50,67 @@
   --color-brand-800: #144f4e;
   --color-brand-900: #134241;
 
+  /* Surfaces. */
   --color-canvas: #f6f8fb;
+  --color-surface: #ffffff;
+  --color-surface-sunken: #f1f4f8;
+  --color-surface-hover: #eaeef3;
+
+  /* Text. */
+  --color-ink: #121c31;
+  --color-ink-secondary: #3b4a63;
+  --color-ink-muted: #56657a;
+  --color-ink-disabled: #94a3b8;
+  --color-ink-inverse: #ffffff;
+
+  /* Lines. line-control meets 3:1 against surfaces (WCAG 1.4.11) for form-control boundaries. */
+  --color-line-subtle: #edf0f4;
+  --color-line: #dde3ea;
+  --color-line-strong: #c3ccd8;
+  --color-line-control: #7a879b;
+
+  /* Accent (teal) and focus. */
+  --color-accent: #157a77;
+  --color-accent-hover: #146261;
+  --color-accent-subtle: #effaf9;
+  --color-accent-line: #ade4df;
+  --color-accent-ink: #146261;
+  --color-focus: #157a77;
+
+  /* Status: background, line, foreground (text and icon). Status always carries text and an icon. */
+  --color-success-bg: #ecf7f1;
+  --color-success-line: #a7d8bf;
+  --color-success-fg: #17633f;
+  --color-warning-bg: #fdf5e6;
+  --color-warning-line: #ecd09a;
+  --color-warning-fg: #7a4a03;
+  --color-danger-bg: #fdf0f1;
+  --color-danger-line: #f1b8bf;
+  --color-danger-fg: #a3202f;
+  --color-danger-hover: #87192a;
+  --color-info-bg: #edf4fb;
+  --color-info-line: #b6d2ea;
+  --color-info-fg: #1d4f7c;
+  --color-neutral-bg: #f1f4f8;
+  --color-neutral-line: #d3dae3;
+  --color-neutral-fg: #3b4a63;
+
+  /* Radii: controls (buttons, inputs, nav items) and panels (cards, dialogs, states). */
+  --radius-control: 0.5rem;
+  --radius-panel: 0.75rem;
+
+  /* Elevation: resting panels, raised (hover, menus), overlays (dialogs, drawer). */
+  --shadow-panel: 0 1px 2px rgb(16 24 40 / 0.05);
+  --shadow-raised: 0 4px 12px rgb(16 24 40 / 0.08);
+  --shadow-overlay: 0 16px 40px rgb(16 24 40 / 0.2);
+
+  /* Layout. */
+  --spacing-sidebar: 16rem;
+  --spacing-rail: 4.5rem;
+  --spacing-header: 4rem;
+
+  /* Motion: short, functional transitions only; disabled under prefers-reduced-motion. */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @layer base {
@@ -48,7 +127,24 @@
     min-width: 320px;
     min-height: 100vh;
     background-color: var(--color-canvas);
-    color: var(--color-navy-900);
+    color: var(--color-ink);
     font-family: var(--font-sans);
+  }
+
+  /* One focus indicator everywhere, including elements without their own focus style. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

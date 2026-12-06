@@ -58,7 +58,7 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
       {series.length > 1 && (
         <ul className="mb-4 flex flex-wrap gap-x-4 gap-y-1">
           {series.map((item) => (
-            <li key={item.key} className="flex items-center gap-1.5 text-xs text-slate-600">
+            <li key={item.key} className="flex items-center gap-1.5 text-xs text-ink-secondary">
               <span aria-hidden="true" className="size-2.5 rounded-sm" style={{ backgroundColor: item.color }} />
               {item.label}
             </li>
@@ -67,7 +67,7 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
       )}
 
       <div role="img" aria-label={label} className="flex gap-2">
-        <div aria-hidden="true" className="relative h-44 w-6 shrink-0 text-[11px] text-slate-400 tabular-nums">
+        <div aria-hidden="true" className="relative h-44 w-6 shrink-0 text-[11px] text-ink-muted tabular-nums">
           {ticks.map((tick) => (
             <span
               key={tick}
@@ -85,7 +85,7 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
               <span
                 key={tick}
                 aria-hidden="true"
-                className={cx('absolute inset-x-0 border-t', tick === 0 ? 'border-slate-300' : 'border-slate-100')}
+                className={cx('absolute inset-x-0 border-t', tick === 0 ? 'border-line-control' : 'border-line-subtle')}
                 style={{ bottom: `${(tick / top) * 100}%` }}
               />
             ))}
@@ -98,7 +98,7 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
                     key={datum.id}
                     className={cx(
                       'flex h-full min-w-0 flex-1 items-end justify-center rounded-t-md transition-colors',
-                      activeIndex === index && 'bg-slate-100/80',
+                      activeIndex === index && 'bg-surface-sunken',
                     )}
                     onPointerEnter={() => setActiveIndex(index)}
                     onPointerDown={() => setActiveIndex(index)}
@@ -124,20 +124,20 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
               <div
                 aria-hidden="true"
                 className={cx(
-                  'pointer-events-none absolute top-0 z-10 w-max max-w-56 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg',
+                  'pointer-events-none absolute top-0 z-10 w-max max-w-56 rounded-control border border-line bg-surface px-3 py-2 text-xs shadow-lg',
                   activeIndex < data.length / 2 ? 'translate-x-2' : '-translate-x-full',
                 )}
                 style={{
                   left: `${((activeIndex + (activeIndex < data.length / 2 ? 1 : 0)) / data.length) * 100}%`,
                 }}
               >
-                <p className="font-semibold text-navy-900">{active.title}</p>
+                <p className="font-semibold text-ink">{active.title}</p>
                 <ul className="mt-1 space-y-0.5">
                   {series.map((item) => (
-                    <li key={item.key} className="flex items-center gap-1.5 text-slate-600">
+                    <li key={item.key} className="flex items-center gap-1.5 text-ink-secondary">
                       <span className="size-2 rounded-sm" style={{ backgroundColor: item.color }} />
                       <span className="flex-1">{item.label}</span>
-                      <span className="pl-3 font-medium text-navy-900 tabular-nums">{active.values[item.key] ?? 0}</span>
+                      <span className="pl-3 font-medium text-ink tabular-nums">{active.values[item.key] ?? 0}</span>
                     </li>
                   ))}
                 </ul>
@@ -145,13 +145,13 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
             )}
           </div>
 
-          <div aria-hidden="true" className="mt-2 flex gap-1 text-[11px] text-slate-500">
+          <div aria-hidden="true" className="mt-2 flex gap-1 text-[11px] text-ink-muted">
             {data.map((datum, index) => (
               <span
                 key={datum.id}
                 className={cx(
                   'flex min-w-0 flex-1 justify-center whitespace-nowrap',
-                  datum.highlighted && 'font-semibold text-navy-900',
+                  datum.highlighted && 'font-semibold text-ink',
                 )}
               >
                 {(index - labelAnchor) % labelEvery === 0 ? datum.axisLabel : ''}

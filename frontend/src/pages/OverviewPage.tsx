@@ -170,7 +170,7 @@ function TextLink({ href, children }: { href: string; children: string }) {
     <a
       href={href}
       className={cx(
-        'inline-flex items-center gap-1 rounded text-sm font-medium text-brand-700 hover:text-brand-800',
+        'inline-flex items-center gap-1 rounded text-sm font-medium text-accent-ink hover:text-accent-ink',
         focusRing,
       )}
     >
@@ -192,23 +192,23 @@ function TodaySchedule({ appointments }: { appointments: AppointmentDetails[] })
   }
 
   return (
-    <ul className="divide-y divide-slate-100">
+    <ul className="divide-y divide-line-subtle">
       {appointments.map((appointment) => (
         <li key={appointment.id} className="flex items-center gap-4 px-5 py-3.5">
           <div className="w-[4.5rem] shrink-0">
-            <p className="text-sm font-semibold text-navy-900 tabular-nums">{formatTime(appointment.startsAt)}</p>
-            <p className="text-xs text-slate-500">{durationMinutes(appointment.startsAt, appointment.endsAt)} min</p>
+            <p className="text-sm font-semibold text-ink tabular-nums">{formatTime(appointment.startsAt)}</p>
+            <p className="text-xs text-ink-muted">{durationMinutes(appointment.startsAt, appointment.endsAt)} min</p>
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-navy-900">
+            <p className="truncate text-sm font-medium text-ink">
               {appointment.patientName}
-              <span className="ml-2 text-xs font-normal text-slate-400">{appointment.patientMrn}</span>
+              <span className="ml-2 text-xs font-normal text-ink-muted">{appointment.patientMrn}</span>
             </p>
-            <p className="truncate text-sm text-slate-500">
+            <p className="truncate text-sm text-ink-muted">
               {appointment.reason ?? 'Visit'} · {appointment.providerName}
             </p>
           </div>
-          <p className="hidden shrink-0 items-center gap-1.5 text-xs text-slate-500 md:flex">
+          <p className="hidden shrink-0 items-center gap-1.5 text-xs text-ink-muted md:flex">
             <Icon name={appointment.mode === 'telehealth' ? 'video' : 'pin'} className="size-3.5" />
             {appointment.location}
           </p>
@@ -233,26 +233,26 @@ function ActivityFeed({ events }: { events: ActivityEvent[] }) {
   }
 
   return (
-    <ol className="divide-y divide-slate-100">
+    <ol className="divide-y divide-line-subtle">
       {events.map((event) => {
         const failed = event.outcome === 'failure'
         return (
           <li key={event.id} className="flex gap-3 px-5 py-3.5">
             <span
               className={cx(
-                'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg',
-                failed ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-navy-600',
+                'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-control',
+                failed ? 'bg-danger-bg text-danger-fg' : 'bg-surface-sunken text-ink-secondary',
               )}
             >
               <Icon name={ACTIVITY_ICONS[event.category]} className="size-4" />
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <p className="text-sm font-medium text-navy-900">{event.title}</p>
+                <p className="text-sm font-medium text-ink">{event.title}</p>
                 {failed && <Badge tone="danger">Failed</Badge>}
               </div>
-              <p className="mt-0.5 text-sm text-slate-500">{event.description}</p>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-0.5 text-sm text-ink-muted">{event.description}</p>
+              <p className="mt-1 text-xs text-ink-muted">
                 <time dateTime={event.occurredAt}>{formatRelative(event.occurredAt)}</time>
               </p>
             </div>
@@ -277,16 +277,14 @@ function StatusBreakdown({ counts, total }: { counts: Record<AppointmentStatus, 
         const count = counts[status]
         const percent = total === 0 ? 0 : Math.round((count / total) * 100)
         return (
-          <div key={status}>
-            <div className="flex items-baseline justify-between text-sm">
-              <dt className="font-medium text-navy-800">{label}</dt>
-              <dd className="text-slate-500 tabular-nums">
-                <span className="font-semibold text-navy-900">{count}</span> · {percent}%
-              </dd>
-            </div>
-            <div aria-hidden="true" className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+          <div key={status} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 text-sm">
+            <dt className="font-medium text-ink">{label}</dt>
+            <dd className="text-ink-muted tabular-nums">
+              <span className="font-semibold text-ink">{count}</span> · {percent}%
+            </dd>
+            <dd aria-hidden="true" className="col-span-2 mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-sunken">
               <div className="h-full rounded-full bg-brand-500" style={{ width: `${percent}%` }} />
-            </div>
+            </dd>
           </div>
         )
       })}
@@ -326,31 +324,31 @@ const READINESS: Array<{ icon: IconName; name: string; detail: string; ready: bo
 
 function IntegrationReadiness() {
   return (
-    <ul className="divide-y divide-slate-100">
+    <ul className="divide-y divide-line-subtle">
       {READINESS.map((item) => (
         <li key={item.name} className="flex items-center gap-4 px-5 py-3.5">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-navy-600">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-surface-sunken text-ink-secondary">
             <Icon name={item.icon} className="size-4" />
           </span>
           <div className="min-w-0 flex-1">
             {item.href ? (
               <a
                 href={routeHref(item.href)}
-                className={cx('rounded text-sm font-medium text-navy-900 hover:text-brand-700', focusRing)}
+                className={cx('rounded text-sm font-medium text-ink hover:text-accent-ink', focusRing)}
               >
                 {item.name}
               </a>
             ) : (
-              <p className="text-sm font-medium text-navy-900">{item.name}</p>
+              <p className="text-sm font-medium text-ink">{item.name}</p>
             )}
-            <p className="text-sm text-slate-500">{item.detail}</p>
+            <p className="text-sm text-ink-muted">{item.detail}</p>
           </div>
           {item.ready ? (
-            <Badge tone="brand" dot>
+            <Badge tone="brand" icon>
               Backend ready
             </Badge>
           ) : (
-            <Badge tone="warning" dot>
+            <Badge tone="warning" icon>
               Off in demo mode
             </Badge>
           )}
