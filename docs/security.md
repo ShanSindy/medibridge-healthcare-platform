@@ -183,9 +183,13 @@ credentials.
 Configuration is checked when the application starts, and the process refuses to start on a violation.
 Messages are fixed and never echo a configured value.
 
-- **Signing key (`JWT_SECRET_KEY`).** At least 48 characters. A value starting with `replace`, in any
-  case, is refused as a placeholder. A key using fewer than 12 distinct characters is refused; a 64-character hexadecimal key from a secure random source passes in practice, even when one hex digit is absent. Generate one
-  with a cryptographically secure random source.
+- **Signing key (`JWT_SECRET_KEY`).** At least 48 characters, and three exact checks: a value starting with
+  `replace`, in any case, or containing a known default phrase (such as `changeme` or `your-secret`) is
+  refused as a placeholder; a repeated pattern (a shorter block repeated, such as `abcdefghijkl` four times)
+  is refused; and a key in which one character makes up half the key or more is refused. These checks do not
+  estimate entropy, and the application cannot tell a weak key from a strong one by looking at it. Generate
+  the key with a cryptographically secure random source, for example `openssl rand -hex 32`, which yields a
+  64-character key that passes.
 - **Token lifetime (`JWT_ACCESS_TOKEN_EXPIRE_MINUTES`).** A whole number from 1 to 1440; default 30.
 - **Production (`MEDIBRIDGE_ENV=production`).** `TEST_DB_ALLOW_SUPERUSER` must not be set, and `DB_PASSWORD`
   must be non-empty. Production also requires the token settings above and refuses localhost CORS origins
