@@ -240,7 +240,6 @@ engineering judgements, not the result of a formal security assessment.
 | No login rate limiting or account lockout | Medium |
 | No refresh tokens and no token revocation list; tokens stay valid until they expire, unless the account is deactivated | Low |
 | No password-strength policy for created users | Low |
-| No application-level CORS configuration (the dashboard relies on the Vite development proxy) | Low |
 | Connections from `database.get_connection()`, now used only by `migrate.py` and tests, have no application-configured timeout (existing PostgreSQL server or session settings may still apply), so a migration run can hang if PostgreSQL is unreachable (the shared engine, used by every application request, has a connect timeout, a pool wait timeout and per-transaction statement and lock timeouts, but no network read timeout or keepalive, so a call can still hang if the server stops responding mid-query) | Low (reliability) |
 | Outside the test suite, libpq environment variables such as `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` still apply to the application's connections (the shared engine) and to `migrate.py`, `provision_user.py` and `seed_demo_data.py`; the process environment must be trusted | Low (operational) |
 | Database error messages can contain data: the shared engine hides bound parameters from its errors and statement log, but not the SQL text or PostgreSQL's own messages (such as a duplicate key value); unhandled errors reach the server log | Low |

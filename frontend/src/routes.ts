@@ -1,3 +1,4 @@
+import type { RouteAccess } from './auth/access'
 import type { IconName } from './components/ui/Icon'
 
 export type RouteId =
@@ -20,6 +21,8 @@ export interface AppRoute {
   description: string
   icon: IconName
   section: NavSection
+  /** Who may open the page; navigation and the route guard both read it (see auth/access.ts). */
+  access: RouteAccess
 }
 
 export const NAV_SECTIONS: NavSection[] = ['Workspace', 'Clinical', 'Integrations', 'Administration']
@@ -33,6 +36,7 @@ export const ROUTES: AppRoute[] = [
     description: 'Operational snapshot of patients, providers, scheduling and integrations.',
     icon: 'dashboard',
     section: 'Workspace',
+    access: { kind: 'authenticated' },
   },
   {
     id: 'patients',
@@ -42,6 +46,7 @@ export const ROUTES: AppRoute[] = [
     description: 'Search and review registered patient records.',
     icon: 'users',
     section: 'Clinical',
+    access: { kind: 'permission', permission: 'patients:read' },
   },
   {
     id: 'providers',
@@ -51,6 +56,7 @@ export const ROUTES: AppRoute[] = [
     description: 'Clinicians, specialties and contact information across care sites.',
     icon: 'stethoscope',
     section: 'Clinical',
+    access: { kind: 'permission', permission: 'providers:read' },
   },
   {
     id: 'appointments',
@@ -60,6 +66,7 @@ export const ROUTES: AppRoute[] = [
     description: 'Scheduled, completed and cancelled visits across all providers.',
     icon: 'calendar',
     section: 'Clinical',
+    access: { kind: 'permission', permission: 'appointments:read' },
   },
   {
     id: 'fhir',
@@ -69,6 +76,7 @@ export const ROUTES: AppRoute[] = [
     description: 'Browse MediBridge data as HL7® FHIR® R4 resources.',
     icon: 'braces',
     section: 'Integrations',
+    access: { kind: 'permission', permission: 'providers:read' },
   },
   {
     id: 'hl7',
@@ -78,6 +86,7 @@ export const ROUTES: AppRoute[] = [
     description: 'Inbound HL7 v2 ADT message processing and acknowledgements.',
     icon: 'arrows',
     section: 'Integrations',
+    access: { kind: 'permission', permission: 'integration:read' },
   },
   {
     id: 'audit',
@@ -87,6 +96,7 @@ export const ROUTES: AppRoute[] = [
     description: 'Security and data-access events for compliance review.',
     icon: 'shield',
     section: 'Administration',
+    access: { kind: 'permission', permission: 'audit:read' },
   },
   {
     id: 'settings',
@@ -96,6 +106,7 @@ export const ROUTES: AppRoute[] = [
     description: 'Workspace preferences and demo environment controls.',
     icon: 'sliders',
     section: 'Administration',
+    access: { kind: 'public' },
   },
 ]
 

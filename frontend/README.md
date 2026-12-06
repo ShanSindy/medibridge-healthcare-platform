@@ -89,10 +89,9 @@ compiled into the JavaScript bundle.
 
 #### Vite proxy and CORS
 
-The backend does not currently enable CORS, so a browser on
-`http://localhost:5173` cannot call `http://localhost:8000` directly (the
-preflight request is rejected). The dev server and `npm run preview` therefore
-proxy `/api/*` to the backend:
+The simplest local setup is same-origin: the dev server and `npm run preview`
+proxy `/api/*` to the backend, so the browser never makes a cross-origin
+request:
 
 ```
 browser → http://localhost:5173/api/patients → http://localhost:8000/patients
@@ -100,28 +99,70 @@ browser → http://localhost:5173/api/patients → http://localhost:8000/patient
 
 Set `VITE_API_BASE_URL=/api` to use it, and `API_PROXY_TARGET` if the backend
 is not on port 8000. The proxy exists only in Vite's dev and preview servers.
+
+To call the backend directly (for example `VITE_API_BASE_URL=http://localhost:8000`),
+the backend's `CORS_ALLOWED_ORIGINS` must list the dashboard's exact origin. In
+development and test, when it is unset, the backend allows `http://localhost:5173`
+and `http://127.0.0.1:5173`; in production, when it is unset, it allows no
+cross-origin access, and localhost origins are refused. Credentials (cookies) are
+never sent. Details: [docs/security.md](../docs/security.md).
+
 A production deployment needs either a reverse proxy that serves the dashboard
-and API from the same origin, or CORS enabled on the backend for the
-dashboard's origin.
+and API from the same origin, or `CORS_ALLOWED_ORIGINS` set to the dashboard's
+origin.
+
+#### Content-Security-Policy
+
+`npm run preview` serves the production build with a Content-Security-Policy
+(`preview-csp.ts`) so the build can be checked locally under a strict policy:
+scripts, styles, fonts and images from the page's own origin only (images also
+as `data:` URLs), API connections to the page's origin or, when
+`VITE_API_BASE_URL` is an absolute URL, to that origin only, no plugins, no
+framing. The build needs no `'unsafe-inline'` or `'unsafe-eval'`.
+
+The development server (`npm run dev`) sends no CSP, because Vite's hot module
+replacement needs inline scripts and a WebSocket.
+
+This header is not a production setting. The host that serves the built
+dashboard must send its own Content-Security-Policy (at least as strict as the
+preview policy, with `connect-src` naming the real API origin) and its own
+security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy`,
+`frame-ancestors` or `X-Frame-Options`, and HTTPS with HSTS).
 
 ## Authentication
 
 API mode uses the backend's existing security model. Nothing is bypassed and
 no credentials are stored in the code.
 
-- **Sign-in:** the sign-in form on the Patients page posts username and password to
+- **Sign-in:** opening any page that needs an account while signed out shows
+  the sign-in form in place of the page; the address stays the same, and the
+  page opens after signing in. The form posts username and password to
   `POST /auth/login` and receives a short-lived JWT. `GET /auth/me` is then
   used to show the user's name and role.
 - **Requests:** the token is sent as `Authorization: Bearer …`. Cookies are not used.
-- **Authorization:** enforced by the backend. `GET /patients` requires the
-  `patients:read` permission (roles `admin`, `clinician` or `scheduler`).
-  Other roles see an "access denied" message.
-- **Token storage:** in memory only, never in localStorage or sessionStorage.
-  Reloading the page or signing out discards it.
-- **Expiry:** the session ends automatically when the token expires, even if
-  the page is idle, and any 401 response also ends it. Patient data is then
-  removed from the screen and the user is asked to sign in again. The backend
-  has no refresh tokens, so re-authentication is expected.
+  Every authenticated request goes through `services/authorizedRequest.ts`.
+- **Authorization:** enforced by the backend on every request. The dashboard
+  mirrors the backend role permissions (`src/auth/permissions.ts`) only to
+  decide what to show: navigation lists the pages the user's role may open, and
+  a page the role may not open is never mounted, so it makes no request; a direct
+  visit shows an "access denied" message. An unknown role, or a profile that
+  could not be loaded, gets no protected page. A test fails if the mirror and
+  the backend's `permissions.py` differ. The backend's own 403 is still handled.
+- **Token storage:** in memory only, never in localStorage, sessionStorage or
+  cookies. Reloading the page or signing out discards it.
+- **Session end:** the session ends when the user signs out, when the token
+  expires (even if the page is idle), or when the server rejects the token
+  (401). Each page is then removed, with the patient data it showed, and the
+  sign-in form appears. A 401 ends only the session that sent the request,
+  compared by session rather than by token (two quick sign-ins can receive the
+  same token): a late 401 from an earlier session never signs out a newer one,
+  and several 401s at once end the session once. A response that arrives after
+  its session ended, including one still being read, is discarded. A failed
+  sign-in ends nothing, and a 403 never ends a session.
+- **Signing out is local.** The backend has no logout or revocation endpoint, so
+  the token stays valid at the server until it expires (30 minutes by default),
+  unless the account is deactivated or its password changes. There are no
+  refresh tokens, so re-authentication is expected.
 
 ## What uses real data
 
@@ -219,7 +260,20 @@ npm test
 ```
 
 Vitest runs in Node (no browser required). Tests live next to the code they
-cover (`src/**/*.test.ts`) and stub `fetch`, so they never call a real server:
+cover (`src/**/*.test.ts`, and `*.test.tsx` for components) and stub `fetch`, so
+they never call a real server. Component tests opt in to a simulated DOM with a
+`// @vitest-environment jsdom` comment and use Testing Library; `vitest-axe`
+runs automated accessibility checks on rendered pages (colour contrast cannot be
+computed in jsdom and is excluded there):
+
+- `App.test.tsx` — route guards, role-aware navigation, sign-in, sign-out,
+  expiry, 401 and 403 handling, removal of patient data, accessibility checks
+- `auth/access.test.ts` — the access decision for every route and every role
+- `auth/permissions.test.ts` — the permission mirror against `permissions.py`,
+  and the parser rejecting any definition it does not support
+- `services/authorizedRequest.test.ts` — session handling for authenticated
+  requests: 401, 403, concurrent and stale responses, failed sign-in, expiry
+- `preview-csp.test.ts` — the `vite preview` Content-Security-Policy
 
 - `config/api.test.ts` — demo/API mode selection and base URL handling
 - `services/http.test.ts` — request building and HTTP/network/timeout error mapping
@@ -249,11 +303,14 @@ src/
                 cards, auth, domain badges
   config/       data source and API base URL
   data/demo/    synthetic demo records
+  auth/         route access policy, route guard, permission mirror
   hooks/        async data loading, hash routing, auth session
   lib/          formatting, dates, class-name helpers
   pages/        one component per route
-  services/     data access: demo data, HTTP client, auth, patient mapping,
-                dashboard aggregations, system status
+  services/     data access: demo data, HTTP client, auth session,
+                authorized requests, patient mapping, dashboard aggregations,
+                system status
+  test/         test helpers (the permissions.py reader)
   types/        domain models
 ```
 
@@ -299,6 +356,14 @@ Sign in again.
 - There are no refresh tokens. Users sign in again after the token expires or
   the page reloads.
 - The `/api` proxy exists only in Vite's dev and preview servers. Production
-  needs a reverse proxy or CORS on the backend.
-- Automated frontend tests cover the service layer. There are no component
-  or browser tests in the repository.
+  needs a reverse proxy or `CORS_ALLOWED_ORIGINS` on the backend.
+- The access token can be read by any script running in the dashboard's
+  origin. A Content-Security-Policy on the production host reduces that risk;
+  the repository provides one for `vite preview` only.
+- Signing out does not revoke the token at the server (see Authentication).
+- Component tests run in jsdom, not a real browser; there are no end-to-end or
+  browser tests yet, and colour contrast is not checked automatically.
+- Accessibility linting (`eslint-plugin-jsx-a11y`) is deferred: its current
+  release does not support ESLint 10. Until it does, accessibility is checked
+  by the `vitest-axe` tests and by review, and it remains a requirement for
+  later frontend work.

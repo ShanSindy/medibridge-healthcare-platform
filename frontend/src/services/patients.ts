@@ -1,9 +1,9 @@
 import { DATA_SOURCE, type DataSource } from '../config/api'
 import { demoPatients } from '../data/demo/patients'
 import type { Patient } from '../types/domain'
-import { endSession, getAccessToken } from './auth'
+import { getAccessToken } from './auth'
+import { authorizedRequest } from './authorizedRequest'
 import { demoRequest } from './demoRequest'
-import { apiRequest, ApiError, isApiError } from './http'
 import { parsePatientList } from './patientMapper'
 
 export interface ListPatientsOptions {
@@ -11,7 +11,7 @@ export interface ListPatientsOptions {
   source?: DataSource
   /** Returns the current access token (API mode). */
   getToken?: () => string | null
-  /** Called when the backend rejects the token, so the session can be ended. */
+  /** Replaces the default handling of a rejected token (ending the requesting session). */
   onUnauthorized?: () => void
 }
 
@@ -32,24 +32,16 @@ function sortByName(patients: Patient[]): Patient[] {
 export async function listPatients({
   source = DATA_SOURCE,
   getToken = getAccessToken,
-  onUnauthorized = () => endSession('expired'),
+  onUnauthorized,
 }: ListPatientsOptions = {}): Promise<Patient[]> {
   if (source === 'demo') {
     return demoRequest(() => sortByName(demoPatients))
   }
 
-  const token = getToken()
-  if (!token) {
-    throw new ApiError('unauthorized', 'Sign in to view patients from the MediBridge API.', 401)
-  }
-
-  let payload: unknown
-  try {
-    payload = await apiRequest('/patients', { token })
-  } catch (error) {
-    if (isApiError(error, 'unauthorized')) onUnauthorized()
-    throw error
-  }
-
+  const payload = await authorizedRequest('/patients', {
+    getToken,
+    onUnauthorized,
+    signInMessage: 'Sign in to view patients from the MediBridge API.',
+  })
   return sortByName(parsePatientList(payload))
 }

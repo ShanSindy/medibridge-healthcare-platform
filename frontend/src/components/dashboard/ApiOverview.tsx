@@ -1,3 +1,4 @@
+import { hasPermission } from '../../auth/permissions'
 import { useAsync, type AsyncState } from '../../hooks/useAsync'
 import { useAuthSession } from '../../hooks/useAuthSession'
 import { cx, focusRing } from '../../lib/cx'
@@ -5,7 +6,7 @@ import { formatNumber } from '../../lib/format'
 import { routeHref } from '../../routes'
 import { getAccessToken } from '../../services/auth'
 import { patientDemographics } from '../../services/dashboardTrends'
-import { isApiError } from '../../services/http'
+import { ApiError, isApiError } from '../../services/http'
 import { listPatients } from '../../services/patients'
 import { getSystemStatus } from '../../services/systemStatus'
 import type { PatientDemographics } from '../../types/domain'
@@ -30,6 +31,10 @@ async function fetchPatientMetrics(): Promise<ApiPatientMetrics | null> {
   return { total: patients.length, demographics: patientDemographics(patients, new Date()) }
 }
 
+/** For a role without patients:read: no request is made, and the section explains why. */
+const withoutPatientAccess = (): Promise<ApiPatientMetrics | null> =>
+  Promise.reject(new ApiError('forbidden', 'Patient totals require the admin, clinician or scheduler role.', 403))
+
 const fetchApiStatus = () => getSystemStatus({ source: 'api' })
 
 /**
@@ -39,12 +44,13 @@ const fetchApiStatus = () => getSystemStatus({ source: 'api' })
  */
 export function ApiOverview() {
   const { session } = useAuthSession()
-  // Keyed by token so signing in or out refetches.
-  return <ApiOverviewContent key={session?.accessToken ?? 'signed-out'} />
+  const canReadPatients = hasPermission(session?.user?.role, 'patients:read')
+  // Keyed by session so signing in or out refetches.
+  return <ApiOverviewContent key={session?.id ?? 'signed-out'} canReadPatients={canReadPatients} />
 }
 
-function ApiOverviewContent() {
-  const metrics = useAsync(fetchPatientMetrics)
+function ApiOverviewContent({ canReadPatients }: { canReadPatients: boolean }) {
+  const metrics = useAsync(canReadPatients ? fetchPatientMetrics : withoutPatientAccess)
   const status = useAsync(fetchApiStatus)
   const refreshing = metrics.refreshing || status.refreshing
   // While signed out nothing is requested, so there is no live refresh to report.

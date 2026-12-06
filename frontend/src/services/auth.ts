@@ -8,7 +8,15 @@
  * The access token is held in memory only — never in localStorage or
  * sessionStorage — so it is discarded on sign-out or page reload. The
  * backend has no refresh-token or logout endpoint; signing out simply
- * discards the token client-side.
+ * discards the token client-side, and the token stays valid at the server
+ * until it expires.
+ *
+ * This module is the single owner of the session lifecycle: sign-in, sign-out,
+ * expiry, and invalidation after the server rejects a token (401). A rejection
+ * ends the session that made the request only if it is still the current session,
+ * compared by session identity rather than by token (two sign-ins can receive the
+ * same JWT string), so a late 401 from an earlier session never ends a newer one,
+ * and concurrent 401s end it once. A 403 never ends a session.
  */
 import { apiRequest, ApiError, isApiError } from './http'
 
@@ -19,6 +27,8 @@ export interface AuthUser {
 }
 
 export interface AuthSession {
+  /** Non-secret identifier of this session, unique per sign-in; use it for keys, not the token. */
+  id: number
   accessToken: string
   /** Epoch milliseconds after which the token is treated as expired. */
   expiresAt: number
@@ -37,6 +47,7 @@ export interface AuthState {
 const EXPIRY_SKEW_MS = 30_000
 
 let state: AuthState = { session: null, endedReason: null }
+let nextSessionId = 1
 const listeners = new Set<() => void>()
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
 /** Ends the session when the token expires, even if no request is made. */
@@ -48,13 +59,23 @@ function setState(next: AuthState) {
     expiryTimer = null
   }
   state = next
-  if (next.session) {
-    // Clears patient data from screen and prompts sign-in on an idle, expired session.
-    // setTimeout overflows above 2^31-1 ms; getAccessToken() still enforces expiry.
-    const delay = Math.min(Math.max(0, next.session.expiresAt - Date.now()), MAX_TIMER_DELAY_MS)
-    expiryTimer = setTimeout(() => getAccessToken(), delay)
-  }
+  if (next.session) armExpiryTimer(next.session)
   listeners.forEach((listener) => listener())
+}
+
+/**
+ * Ends `session` when it expires, even if no request is made, which clears patient data
+ * from the screen and prompts sign-in. A timer that fires early (setTimeout's 2^31-1 ms
+ * limit, throttling, or a clock set back) re-arms itself for the remaining time.
+ */
+function armExpiryTimer(session: AuthSession) {
+  const delay = Math.min(Math.max(0, session.expiresAt - Date.now()), MAX_TIMER_DELAY_MS)
+  expiryTimer = setTimeout(() => {
+    expiryTimer = null
+    if (state.session !== session) return
+    if (Date.now() >= session.expiresAt) endSession('expired')
+    else armExpiryTimer(session)
+  }, delay)
 }
 
 export function subscribeAuth(listener: () => void): () => void {
@@ -84,6 +105,18 @@ export function endSession(reason: Exclude<SessionEndReason, null>): void {
 
 export function signOut(): void {
   endSession('signed_out')
+}
+
+/**
+ * Ends `session` after the server rejected its token (HTTP 401), if it is still the
+ * current session. Returns whether a session was ended. A 401 for an earlier session,
+ * or a repeated 401 for this one, changes nothing. Sessions are compared by identity,
+ * not by token: consecutive sign-ins can receive identical JWT strings.
+ */
+export function expireSession(session: AuthSession): boolean {
+  if (state.session === null || state.session !== session) return false
+  endSession('expired')
+  return true
 }
 
 function parseTokenResponse(payload: unknown): { accessToken: string; expiresInSeconds: number } {
@@ -143,7 +176,7 @@ export async function signIn(username: string, password: string): Promise<AuthSe
     user = null
   }
 
-  const session: AuthSession = { accessToken, expiresAt, user }
+  const session: AuthSession = { id: nextSessionId++, accessToken, expiresAt, user }
   setState({ session, endedReason: null })
   return session
 }

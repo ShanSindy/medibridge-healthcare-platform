@@ -1,4 +1,5 @@
 import { useEffect, type ComponentType } from 'react'
+import { RouteGuard } from './auth/RouteGuard'
 import { AppShell } from './components/layout/AppShell'
 import { useHashPath } from './hooks/useHashPath'
 import { AppointmentsPage } from './pages/AppointmentsPage'
@@ -44,8 +45,15 @@ function App() {
       title={title}
       description={route?.description}
     >
-      {/* Keyed by path so each page mounts fresh and refetches its data. */}
-      <Page key={path} />
+      {/* Keyed by path so each page mounts fresh and refetches its data. The guard mounts
+          a page only for a user who may open it (API mode), and remounts it per session. */}
+      {route ? (
+        <RouteGuard route={route}>
+          <Page key={path} />
+        </RouteGuard>
+      ) : (
+        <Page key={path} />
+      )}
     </AppShell>
   )
 }
