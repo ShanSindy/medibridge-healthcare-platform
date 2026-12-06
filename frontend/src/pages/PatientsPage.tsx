@@ -1,5 +1,4 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { SignInPanel } from '../components/auth/SignInPanel'
 import { PatientStatusBadge } from '../components/domain/StatusBadges'
 import { AsyncContent } from '../components/ui/AsyncContent'
 import { Badge } from '../components/ui/Badge'
@@ -70,10 +69,11 @@ function DemoPatientsView() {
 /* ------------------------------------------------------------------ */
 
 function ApiPatientsView() {
-  const { session, endedReason } = useAuthSession()
-  if (!session) return <SignInPanel endedReason={endedReason} resourceLabel="patient records" />
-  // Keyed by token so a new sign-in always refetches.
-  return <ApiPatientList key={session.accessToken} session={session} />
+  const { session } = useAuthSession()
+  // The route guard shows sign-in while signed out; this only guards a render race.
+  if (!session) return null
+  // Keyed by session so a new sign-in always refetches.
+  return <ApiPatientList key={session.id} session={session} />
 }
 
 const fetchApiPatients = () => listPatients({ source: 'api' })
@@ -86,7 +86,7 @@ function ApiPatientList({ session }: { session: AuthSession }) {
   if (state.status === 'error') {
     const { error } = state
     if (isApiError(error, 'forbidden')) return <ForbiddenState user={session.user} />
-    // A 401 ends the session, which swaps this view for the sign-in form.
+    // A 401 ends the session; the route guard then replaces this page with the sign-in form.
     return <ErrorState title="Unable to load patients" message={error.message} onRetry={reload} />
   }
 
@@ -106,6 +106,7 @@ function ForbiddenState({ user }: { user: AuthUser | null }) {
     <Card>
       <EmptyState
         icon="lock"
+        headingLevel={2}
         title="You don’t have access to patient records"
         description={
           <>

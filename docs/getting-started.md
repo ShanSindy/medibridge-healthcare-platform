@@ -413,9 +413,9 @@ VITE_DATA_SOURCE=api
 VITE_API_BASE_URL=/api
 ```
 
-and restart `npm run dev`. The backend has no CORS configuration, so the browser reaches
-it through the Vite `/api` proxy, which forwards to `http://localhost:8000` (set
-`API_PROXY_TARGET` to change it). Open **Patients** and sign in with an `admin`,
+and restart `npm run dev`. With `/api` the browser reaches the backend through the Vite
+proxy, which forwards to `http://localhost:8000` (set `API_PROXY_TARGET` to change it), so
+no cross-origin request is made. Open **Patients** and sign in with an `admin`,
 `clinician` or `scheduler` account. Only Dashboard, Patients and Providers read from the
 API; the [frontend README](../frontend/README.md) explains each mode.
 
@@ -432,5 +432,5 @@ API; the [frontend README](../frontend/README.md) explains each mode.
 | `/health` is fine but other requests fail | `/health` does not check the database. Check PostgreSQL and the `DB_*` settings |
 | `.venv\Scripts\Activate.ps1` is blocked by execution policy | Run the environment's interpreter directly instead, for example `.venv\Scripts\python -m pip ...` and `.venv\Scripts\python migrate.py` |
 | `401 Incorrect username or password` | Wrong credentials, an inactive account, or a user created in a different database (check the target printed by `provision_user.py`) |
-| The browser shows CORS errors | Use `VITE_API_BASE_URL=/api` so requests go through the Vite proxy |
+| The browser shows CORS errors | Use `VITE_API_BASE_URL=/api` so requests go through the Vite proxy, or add the dashboard's exact origin to the backend's `CORS_ALLOWED_ORIGINS` ([security](security.md)) |
 | Frontend problems such as missing styles or a blank page | See the troubleshooting section of the [frontend README](../frontend/README.md#troubleshooting) |

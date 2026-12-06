@@ -1,5 +1,4 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { SignInPanel } from '../components/auth/SignInPanel'
 import { ProviderDetailDialog } from '../components/providers/ProviderDetailDialog'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -29,18 +28,11 @@ export function ProvidersPage() {
 }
 
 function ApiProvidersView() {
-  const { session, endedReason } = useAuthSession()
-  if (!session) {
-    return (
-      <SignInPanel
-        endedReason={endedReason}
-        resourceLabel="the provider directory"
-        accessNote="Any active MediBridge account can view providers."
-      />
-    )
-  }
-  // Keyed by token so a new sign-in always refetches.
-  return <ProviderDirectoryView key={session.accessToken} source="api" user={session.user} />
+  const { session } = useAuthSession()
+  // The route guard shows sign-in while signed out; this only guards a render race.
+  if (!session) return null
+  // Keyed by session so a new sign-in always refetches.
+  return <ProviderDirectoryView key={session.id} source="api" user={session.user} />
 }
 
 const fetchDemoProviders = () => listProviders({ source: 'demo' })
@@ -61,7 +53,7 @@ function ProviderDirectoryView({ source, user }: { source: DataSource; user: Aut
 
   if (state.status === 'error') {
     if (isApiError(state.error, 'forbidden')) return <ForbiddenState user={user} />
-    // A 401 ends the session, which swaps this view for the sign-in form.
+    // A 401 ends the session; the route guard then replaces this page with the sign-in form.
     return <ErrorState title="Unable to load providers" message={state.error.message} onRetry={reload} />
   }
 
@@ -89,6 +81,7 @@ function ForbiddenState({ user }: { user: AuthUser | null }) {
     <Card>
       <EmptyState
         icon="lock"
+        headingLevel={2}
         title="You don’t have access to the provider directory"
         description={
           <>

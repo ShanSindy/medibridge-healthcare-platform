@@ -1,4 +1,6 @@
+import { decideAccess } from '../../auth/access'
 import { DATA_SOURCE } from '../../config/api'
+import { useAuthSession } from '../../hooks/useAuthSession'
 import { cx, focusRing } from '../../lib/cx'
 import { NAV_SECTIONS, ROUTES, routeHref } from '../../routes'
 import { Icon } from '../ui/Icon'
@@ -11,6 +13,10 @@ interface SidebarNavProps {
 }
 
 export function SidebarNav({ currentPath, onNavigate }: SidebarNavProps) {
+  const { session } = useAuthSession()
+  // Links the current user may not open are hidden; the route guard still refuses a direct visit.
+  const visible = ROUTES.filter((route) => decideAccess(route.access, DATA_SOURCE, session) !== 'forbidden')
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-16 shrink-0 items-center px-5">
@@ -21,13 +27,13 @@ export function SidebarNav({ currentPath, onNavigate }: SidebarNavProps) {
       </div>
 
       <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 pt-2 pb-4">
-        {NAV_SECTIONS.map((section) => (
+        {NAV_SECTIONS.filter((section) => visible.some((route) => route.section === section)).map((section) => (
           <div key={section} className="mb-5">
             <h2 className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
               {section}
             </h2>
             <ul className="space-y-0.5">
-              {ROUTES.filter((route) => route.section === section).map((route) => {
+              {visible.filter((route) => route.section === section).map((route) => {
                 const active = route.path === currentPath
                 return (
                   <li key={route.id}>

@@ -32,15 +32,18 @@ interface EmptyStateProps {
   title: string
   description?: ReactNode
   action?: ReactNode
+  /** 2 when the state stands directly under the page heading; 3 (default) inside a section. */
+  headingLevel?: 2 | 3
 }
 
-export function EmptyState({ icon = 'inbox', title, description, action }: EmptyStateProps) {
+export function EmptyState({ icon = 'inbox', title, description, action, headingLevel = 3 }: EmptyStateProps) {
+  const Heading = headingLevel === 2 ? 'h2' : 'h3'
   return (
     <div className="flex flex-col items-center px-6 py-12 text-center">
       <div className="flex size-11 items-center justify-center rounded-full bg-slate-100 text-slate-500">
         <Icon name={icon} className="size-5" />
       </div>
-      <h3 className="mt-4 text-sm font-semibold text-navy-900">{title}</h3>
+      <Heading className="mt-4 text-sm font-semibold text-navy-900">{title}</Heading>
       {description && <p className="mt-1 max-w-md text-sm text-slate-500">{description}</p>}
       {action && <div className="mt-5">{action}</div>}
     </div>

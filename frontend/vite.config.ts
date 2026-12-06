@@ -2,6 +2,7 @@
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, loadEnv } from 'vite'
+import { previewContentSecurityPolicy } from './preview-csp.ts'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -25,10 +26,15 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss()],
     server: { proxy },
-    preview: { proxy },
+    // CSP for local checks of the production build only (see preview-csp.ts).
+    preview: {
+      proxy,
+      headers: { 'Content-Security-Policy': previewContentSecurityPolicy(env.VITE_API_BASE_URL) },
+    },
     test: {
+      // Unit tests run in Node; component tests opt in with `@vitest-environment jsdom`.
       environment: 'node',
-      include: ['src/**/*.test.ts'],
+      include: ['src/**/*.test.{ts,tsx}', 'preview-csp.test.ts'],
       restoreMocks: true,
       unstubGlobals: true,
     },

@@ -1,9 +1,10 @@
 import { DATA_SOURCE, type DataSource } from '../config/api'
 import { demoProviders } from '../data/demo/providers'
 import type { Provider } from '../types/domain'
-import { endSession, getAccessToken } from './auth'
+import { getAccessToken } from './auth'
+import { authorizedRequest } from './authorizedRequest'
 import { demoRequest } from './demoRequest'
-import { apiRequest, ApiError, isApiError } from './http'
+import { ApiError, isApiError } from './http'
 import { parseProvider, parseProviderList } from './providerMapper'
 
 export interface ProviderRequestOptions {
@@ -11,7 +12,7 @@ export interface ProviderRequestOptions {
   source?: DataSource
   /** Returns the current access token (API mode). */
   getToken?: () => string | null
-  /** Called when the backend rejects the token, so the session can be ended. */
+  /** Replaces the default handling of a rejected token (ending the requesting session). */
   onUnauthorized?: () => void
 }
 
@@ -22,22 +23,17 @@ function sortByName(providers: Provider[]): Provider[] {
   )
 }
 
-/** Authenticated GET. Makes no request without a token, and reports a rejected token. */
-async function authorizedGet(
+/** Authenticated GET through the shared session handling (see `authorizedRequest`). */
+function authorizedGet(
   path: string,
   getToken: () => string | null,
-  onUnauthorized: () => void,
+  onUnauthorized: (() => void) | undefined,
 ): Promise<unknown> {
-  const token = getToken()
-  if (!token) {
-    throw new ApiError('unauthorized', 'Sign in to view providers from the MediBridge API.', 401)
-  }
-  try {
-    return await apiRequest(path, { token })
-  } catch (error) {
-    if (isApiError(error, 'unauthorized')) onUnauthorized()
-    throw error
-  }
+  return authorizedRequest(path, {
+    getToken,
+    onUnauthorized,
+    signInMessage: 'Sign in to view providers from the MediBridge API.',
+  })
 }
 
 /**
@@ -52,7 +48,7 @@ async function authorizedGet(
 export async function listProviders({
   source = DATA_SOURCE,
   getToken = getAccessToken,
-  onUnauthorized = () => endSession('expired'),
+  onUnauthorized,
 }: ProviderRequestOptions = {}): Promise<Provider[]> {
   if (source === 'demo') {
     return demoRequest(() => sortByName(demoProviders))
@@ -72,7 +68,7 @@ export async function getProvider(
   {
     source = DATA_SOURCE,
     getToken = getAccessToken,
-    onUnauthorized = () => endSession('expired'),
+    onUnauthorized,
   }: ProviderRequestOptions = {},
 ): Promise<Provider> {
   if (!Number.isSafeInteger(id) || id <= 0) {
