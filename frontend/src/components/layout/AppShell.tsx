@@ -3,6 +3,8 @@ import { IconButton } from '../ui/Button'
 import { PageHeader } from './PageHeader'
 import { SidebarNav } from './SidebarNav'
 import { Topbar } from './Topbar'
+import { cx } from '../../lib/cx'
+import type { PageLayout } from '../../routes'
 
 interface AppShellProps {
   currentPath: string
@@ -10,10 +12,18 @@ interface AppShellProps {
   pageLabel: string
   title: string
   description?: string
+  /** The main column's cap: narrow 64 rem (forms), standard 96 rem, wide 120 rem (dense pages). */
+  layout?: PageLayout
   children: ReactNode
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+const MAIN_WIDTH: Record<PageLayout, string> = {
+  narrow: 'max-w-[64rem]',
+  standard: 'max-w-[96rem]',
+  wide: 'max-w-[120rem]',
+}
+
 /** Width from which the full sidebar is shown (Tailwind lg). */
 const DESKTOP_QUERY = '(min-width: 64rem)'
 
@@ -21,7 +31,7 @@ const DESKTOP_QUERY = '(min-width: 64rem)'
  * Layout: below md a menu button opens the navigation drawer; from md an icon rail is always
  * visible (the drawer stays available for labels); from lg the full sidebar replaces both.
  */
-export function AppShell({ currentPath, section, pageLabel, title, description, children }: AppShellProps) {
+export function AppShell({ currentPath, section, pageLabel, title, description, layout = 'standard', children }: AppShellProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
@@ -111,7 +121,7 @@ export function AppShell({ currentPath, section, pageLabel, title, description, 
           className="fixed inset-0 z-40 lg:hidden"
           onKeyDown={trapFocus}
         >
-          <div aria-hidden="true" className="absolute inset-0 bg-navy-950/45" onClick={() => closeMenu(true)} />
+          <div aria-hidden="true" className="absolute inset-0 bg-overlay" onClick={() => closeMenu(true)} />
           <div className="relative flex h-full w-72 max-w-[85vw] flex-col bg-surface shadow-overlay">
             <IconButton
               ref={closeButtonRef}
@@ -138,7 +148,9 @@ export function AppShell({ currentPath, section, pageLabel, title, description, 
           id="main-content"
           tabIndex={-1}
           aria-labelledby="page-title"
-          className="mx-auto max-w-7xl px-4 py-6 focus:outline-hidden sm:px-6 sm:py-8 lg:px-8"
+          data-layout={layout}
+          // Left-aligned, not centred, so every page title starts at the same place as the breadcrumb.
+          className={cx('w-full px-4 py-6 focus:outline-hidden sm:px-6 sm:py-8 lg:px-8', MAIN_WIDTH[layout])}
         >
           <PageHeader title={title} description={description}>
             {children}

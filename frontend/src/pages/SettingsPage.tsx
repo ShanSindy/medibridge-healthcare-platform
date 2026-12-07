@@ -1,4 +1,5 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { ThemeChoice } from '../components/layout/ThemeChoice'
 import { Button } from '../components/ui/Button'
 import { ConfirmDialog } from '../components/ui/Dialog'
 import { CheckboxField, SelectField, TextField, type SelectOption } from '../components/ui/FormFields'
@@ -73,129 +74,146 @@ export function SettingsPage() {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-6">
-      <Callout title="Preferences are stored in this browser only" tone="info">
-        Settings are saved to local browser storage for this demo. They are not sent to the MediBridge backend and
-        do not affect other users.
-      </Callout>
-
+    <div className="space-y-8">
+      {/* The only place to choose the theme. It applies at once and is not part of the form below. */}
       <SettingsSection
-        title="Organization"
-        description="How this workspace is identified. Display preferences will apply once user profiles are connected."
+        title="Appearance"
+        description="How MediBridge looks in this browser. A choice applies immediately and needs no saving. System follows your device’s light or dark setting."
       >
-        <TextField
-          label="Organization name"
-          value={settings.organizationName}
-          onChange={(organizationName) => update({ organizationName })}
-          required
-          maxLength={120}
-          error={showErrors ? orgNameError : undefined}
-        />
-        <div className="grid gap-5 sm:grid-cols-2">
-          <SelectField
-            label="Time zone"
-            value={settings.timeZone}
-            options={TIME_ZONES}
-            onChange={(timeZone) => update({ timeZone })}
-          />
-          <SelectField
-            label="Date format"
-            value={settings.dateFormat}
-            options={DATE_FORMATS}
-            onChange={(dateFormat) => update({ dateFormat })}
-          />
-        </div>
+        <ThemeChoice />
       </SettingsSection>
 
-      <SettingsSection
-        title="Notifications"
-        description="Choose which alerts you would like to receive. Delivery will be enabled with backend integration."
-      >
-        <fieldset className="space-y-4">
-          <legend className="sr-only">Notification preferences</legend>
-          <CheckboxField
-            label="Appointment reminders"
-            description="Daily summary of upcoming visits for your providers."
-            checked={settings.notifications.appointmentReminders}
-            onChange={(appointmentReminders) => updateNotifications({ appointmentReminders })}
-          />
-          <CheckboxField
-            label="Integration failure alerts"
-            description="Notify when HL7 messages are rejected or FHIR requests fail."
-            checked={settings.notifications.integrationFailures}
-            onChange={(integrationFailures) => updateNotifications({ integrationFailures })}
-          />
-          <CheckboxField
-            label="Weekly operations summary"
-            description="Patient volume, scheduling and integration trends."
-            checked={settings.notifications.weeklySummary}
-            onChange={(weeklySummary) => updateNotifications({ weeklySummary })}
-          />
-        </fieldset>
-      </SettingsSection>
+      <form onSubmit={handleSubmit} noValidate className="space-y-6">
+        <Callout title="Preferences are stored in this browser only" tone="info">
+          The preferences below are saved to local browser storage when you select Save preferences. They are not sent
+          to the MediBridge backend and do not affect other users.
+        </Callout>
 
-      <SettingsSection
-        title="Demo environment"
-        description="Controls for reviewing the interface. These take effect the next time a page loads data."
-      >
-        <SelectField
-          label="Simulated network latency"
-          value={String(settings.demo.latencyMs)}
-          options={LATENCY_OPTIONS}
-          onChange={(value) => updateDemo({ latencyMs: Number(value) })}
-          hint="Adds a delay to demo data requests so loading states are visible."
-          className="sm:max-w-xs"
-        />
-        <CheckboxField
-          label="Simulate API failure"
-          description="Makes every demo data request fail so error and retry states can be reviewed."
-          checked={settings.demo.simulateFailure}
-          onChange={(simulateFailure) => updateDemo({ simulateFailure })}
-        />
-      </SettingsSection>
-
-      <div className="flex flex-col-reverse gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <p role="status" aria-live="polite" className="text-sm">
-          {status.kind === 'saved' && (
-            <span className="text-success-fg">Preferences saved in this browser. Nothing was sent to a server.</span>
-          )}
-          {status.kind === 'reset' && <span className="text-ink-secondary">Preferences restored to defaults.</span>}
-          {status.kind === 'error' && <span className="font-medium text-danger-fg">{status.message}</span>}
-        </p>
-        <div className="flex gap-3">
-          <Button onClick={() => setConfirmingReset(true)}>Restore defaults</Button>
-          <Button type="submit" variant="primary">
-            Save preferences
-          </Button>
-        </div>
-      </div>
-      {confirmingReset && (
-        <ConfirmDialog
-          title="Restore default preferences?"
-          confirmLabel="Restore defaults"
-          tone="danger"
-          onConfirm={() => {
-            setConfirmingReset(false)
-            handleReset()
-          }}
-          onCancel={() => setConfirmingReset(false)}
+        <SettingsSection
+          title="Organization"
+          description="How this workspace is identified. Display preferences will apply once user profiles are connected."
         >
-          Your saved display and demo preferences in this browser will be replaced with the defaults. This cannot be
-          undone.
-        </ConfirmDialog>
-      )}
-    </form>
+          <TextField
+            label="Organization name"
+            value={settings.organizationName}
+            onChange={(organizationName) => update({ organizationName })}
+            required
+            maxLength={120}
+            error={showErrors ? orgNameError : undefined}
+          />
+          <div className="grid gap-5 sm:grid-cols-2">
+            <SelectField
+              label="Time zone"
+              value={settings.timeZone}
+              options={TIME_ZONES}
+              onChange={(timeZone) => update({ timeZone })}
+            />
+            <SelectField
+              label="Date format"
+              value={settings.dateFormat}
+              options={DATE_FORMATS}
+              onChange={(dateFormat) => update({ dateFormat })}
+            />
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title="Notifications"
+          description="Choose which alerts you would like to receive. Delivery will be enabled with backend integration."
+        >
+          <fieldset className="space-y-4">
+            <legend className="sr-only">Notification preferences</legend>
+            <CheckboxField
+              label="Appointment reminders"
+              description="Daily summary of upcoming visits for your providers."
+              checked={settings.notifications.appointmentReminders}
+              onChange={(appointmentReminders) => updateNotifications({ appointmentReminders })}
+            />
+            <CheckboxField
+              label="Integration failure alerts"
+              description="Notify when HL7 messages are rejected or FHIR requests fail."
+              checked={settings.notifications.integrationFailures}
+              onChange={(integrationFailures) => updateNotifications({ integrationFailures })}
+            />
+            <CheckboxField
+              label="Weekly operations summary"
+              description="Patient volume, scheduling and integration trends."
+              checked={settings.notifications.weeklySummary}
+              onChange={(weeklySummary) => updateNotifications({ weeklySummary })}
+            />
+          </fieldset>
+        </SettingsSection>
+
+        <SettingsSection
+          title="Demo environment"
+          description="Controls for reviewing the interface. These take effect the next time a page loads data."
+        >
+          <SelectField
+            label="Simulated network latency"
+            value={String(settings.demo.latencyMs)}
+            options={LATENCY_OPTIONS}
+            onChange={(value) => updateDemo({ latencyMs: Number(value) })}
+            hint="Adds a delay to demo data requests so loading states are visible."
+            className="sm:max-w-xs"
+          />
+          <CheckboxField
+            label="Simulate API failure"
+            description="Makes every demo data request fail so error and retry states can be reviewed."
+            checked={settings.demo.simulateFailure}
+            onChange={(simulateFailure) => updateDemo({ simulateFailure })}
+          />
+        </SettingsSection>
+
+        <div className="flex flex-col-reverse gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <p role="status" aria-live="polite" className="text-sm">
+            {status.kind === 'saved' && (
+              <span className="text-success-fg">Preferences saved in this browser. Nothing was sent to a server.</span>
+            )}
+            {status.kind === 'reset' && <span className="text-ink-secondary">Preferences restored to defaults.</span>}
+            {status.kind === 'error' && <span className="font-medium text-danger-fg">{status.message}</span>}
+          </p>
+          <div className="flex gap-3">
+            <Button onClick={() => setConfirmingReset(true)}>Restore defaults</Button>
+            <Button type="submit" variant="primary">
+              Save preferences
+            </Button>
+          </div>
+        </div>
+        {confirmingReset && (
+          <ConfirmDialog
+            title="Restore default preferences?"
+            confirmLabel="Restore defaults"
+            tone="danger"
+            onConfirm={() => {
+              setConfirmingReset(false)
+              handleReset()
+            }}
+            onCancel={() => setConfirmingReset(false)}
+          >
+            Your saved display and demo preferences in this browser will be replaced with the defaults. This cannot be
+            undone.
+          </ConfirmDialog>
+        )}
+      </form>
+    </div>
   )
 }
 
+/** A labelled settings group: its name and purpose on the left from lg, the controls on the right. */
 function SettingsSection({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  const headingId = useId()
   return (
-    <section className="grid gap-x-8 gap-y-4 rounded-panel border border-line bg-surface p-5 shadow-panel sm:p-6 lg:grid-cols-3">
+    <section
+      aria-labelledby={headingId}
+      className="grid gap-x-10 gap-y-4 rounded-panel border border-line bg-surface p-5 shadow-panel sm:p-6 lg:grid-cols-[15rem_minmax(0,1fr)]"
+    >
       <div>
-        <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
-        <p className="mt-1 text-sm text-ink-muted">{description}</p>
+        <h2 id={headingId} className="text-section font-semibold text-ink">
+          {title}
+        </h2>
+        <p className="mt-1 text-sm text-ink-secondary">{description}</p>
       </div>
-      <div className="space-y-5 lg:col-span-2">{children}</div>
+      <div className="min-w-0 space-y-5">{children}</div>
     </section>
   )
 }

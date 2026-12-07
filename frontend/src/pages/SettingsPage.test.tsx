@@ -3,6 +3,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { axe } from 'vitest-axe'
 import { installDialogStub, pressEscapeIn } from '../test/dialogStub'
 import { DEFAULT_SETTINGS } from '../services/settingsStore'
 import { SettingsPage } from './SettingsPage'
@@ -59,5 +60,75 @@ describe('Settings — restore defaults', () => {
     expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull()
     expect(screen.getByRole('status').textContent).toBe('Preferences restored to defaults.')
     expect(document.activeElement).toBe(opener)
+  })
+})
+
+describe('Settings — appearance', () => {
+  it('offers Light, Dark and System, applying and saving a choice at once and apart from the form', async () => {
+    render(<SettingsPage />)
+    const group = screen.getByRole('radiogroup', { name: 'Theme' })
+    const system = within(group).getByRole<HTMLInputElement>('radio', { name: /System/ })
+    expect(system.checked).toBe(true)
+
+    await userEvent.click(within(group).getByRole('radio', { name: /Dark/ }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(window.localStorage.getItem('medibridge.theme')).toBe('dark')
+    // Not part of the saved settings form: no save needed, and the settings record is untouched.
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null')).toEqual(SAVED)
+
+    // Restoring default settings does not change the theme.
+    await userEvent.click(screen.getByRole('button', { name: 'Restore defaults' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Restore default preferences?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: /Restore/ }))
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull()
+    expect(window.localStorage.getItem('medibridge.theme')).toBe('dark')
+    expect(within(screen.getByRole('radiogroup', { name: 'Theme' })).getByRole<HTMLInputElement>('radio', { name: /Dark/ }).checked).toBe(true)
+  })
+})
+
+describe('Settings — sections', () => {
+  it('puts Appearance first, outside the saved preferences form', () => {
+    render(<SettingsPage />)
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+    expect(headings[0]).toBe('Appearance')
+    expect(headings).toEqual(expect.arrayContaining(['Organization', 'Notifications', 'Demo environment']))
+    const appearance = screen.getByRole('region', { name: 'Appearance' })
+    expect(appearance.closest('form')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save preferences' }).closest('form')).not.toBeNull()
+  })
+
+  it('describes each theme choice and marks the selected one in text, not colour alone', async () => {
+    render(<SettingsPage />)
+    const group = screen.getByRole('radiogroup', { name: 'Theme' })
+    const card = (name: string) => within(group).getByRole('radio', { name: new RegExp(name) }).closest('label')!
+    // The preference is shared module state; start from System whatever an earlier test chose.
+    await userEvent.click(within(group).getByRole('radio', { name: /System/ }))
+    expect(card('Light').textContent).toContain('Always light')
+    expect(card('Dark').textContent).toContain('Always dark')
+    expect(card('System').textContent).toContain('Match this device')
+    expect(card('System').textContent).toContain('Selected')
+    expect(card('Dark').textContent).not.toContain('Selected')
+
+    await userEvent.click(within(group).getByRole('radio', { name: /Dark/ }))
+    expect(card('Dark').textContent).toContain('Selected')
+    expect(card('System').textContent).not.toContain('Selected')
+  })
+
+  it('moves between theme choices with the arrow keys', async () => {
+    render(<SettingsPage />)
+    const group = screen.getByRole('radiogroup', { name: 'Theme' })
+    await userEvent.click(within(group).getByRole('radio', { name: /System/ }))
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(within(group).getByRole<HTMLInputElement>('radio', { name: /Dark/ }).checked).toBe(true)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
+  it('has no automatically detectable violations', async () => {
+    render(<SettingsPage />)
+    // Rendered without the application shell, so there is no main landmark around it here.
+    const results = await axe(document.body, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    })
+    expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([])
   })
 })

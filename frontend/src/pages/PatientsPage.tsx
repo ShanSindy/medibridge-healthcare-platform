@@ -185,7 +185,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
         <div className="flex items-center gap-3">
           <Avatar initials={initials(patient.firstName, patient.lastName)} />
           <div className="min-w-0">
-            <p className="font-medium text-ink">
+            <p className="font-medium whitespace-nowrap text-ink">
               {patient.lastName}, {patient.firstName}
             </p>
             <p className="text-xs text-ink-muted">{patientIdentifier(patient)}</p>
@@ -196,6 +196,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
     {
       key: 'dob',
       header: 'Date of birth',
+      className: 'whitespace-nowrap',
       cell: (patient) => (
         <div>
           <p className="tabular-nums">{formatDateOnly(patient.dateOfBirth)}</p>
@@ -227,6 +228,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
     columns.push({
       key: 'provider',
       header: 'Primary provider',
+      className: 'whitespace-nowrap',
       cell: (patient) =>
         patient.primaryProviderId !== null ? (
           (providerNames.get(patient.primaryProviderId) ?? <NotAvailable />)
@@ -242,6 +244,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
     columns.push({
       key: 'lastVisit',
       header: 'Last visit',
+      className: 'whitespace-nowrap',
       cell: (patient) =>
         patient.lastVisit ? (
           <span className="tabular-nums">{formatDate(patient.lastVisit)}</span>
@@ -257,6 +260,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
     columns.push({
       key: 'source',
       header: 'Source',
+      className: 'whitespace-nowrap',
       cell: (patient) =>
         patient.registrationSource === 'hl7' ? (
           <Badge tone="brand">HL7 ADT^A04</Badge>
@@ -301,7 +305,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
       }
       bodyClassName="p-0"
     >
-      <div className="flex flex-col gap-3 border-b border-line-subtle px-5 py-4 lg:flex-row lg:items-center">
+      <div className="flex flex-col gap-3 border-b border-line-subtle px-5 py-4 lg:flex-row lg:items-end">
         <SearchField
           label="Search patients"
           placeholder={isDemo ? 'Search by name, MRN, email or phone' : 'Search by name or patient ID'}
@@ -315,8 +319,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
         <div className="grid grid-cols-2 gap-3 lg:flex">
           {available.status && (
             <SelectField
-              label="Filter by status"
-              hideLabel
+              label="Status"
               value={status}
               options={STATUS_OPTIONS}
               onChange={(value) => {
@@ -327,8 +330,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
             />
           )}
           <SelectField
-            label="Filter by gender"
-            hideLabel
+            label="Gender"
             value={gender}
             options={GENDER_OPTIONS}
             onChange={(value) => {
@@ -338,7 +340,7 @@ function PatientRegistry({ patients, providers, source }: PatientRegistryProps) 
             className="lg:w-40"
           />
         </div>
-        <div className="lg:ml-auto">
+        <div className="lg:ml-auto lg:pb-2">
           <ResultCount shown={filtered.length} total={patients.length} noun="patients" paginated />
         </div>
       </div>

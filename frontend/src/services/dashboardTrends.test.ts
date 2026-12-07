@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appointmentsByDay, hl7ByHour, patientDemographics, registrationsByMonth } from './dashboardTrends'
+import { appointmentsByDay, hl7ByHour, patientDemographics, providersBySpecialty, registrationsByMonth } from './dashboardTrends'
 
 /** Local-time reference: Sunday 15 November 2026, 21:10. */
 const NOW = new Date(2026, 10, 15, 21, 10)
@@ -144,5 +144,22 @@ describe('patientDemographics', () => {
     const demographics = patientDemographics([], NOW)
     expect(demographics.gender.every((row) => row.count === 0)).toBe(true)
     expect(demographics.ageGroups.every((row) => row.count === 0)).toBe(true)
+  })
+})
+
+describe('providersBySpecialty', () => {
+  it('counts providers per specialty, largest first, then alphabetically', () => {
+    const providers = ['Cardiology', 'Family Medicine', 'Cardiology', 'Dermatology', 'Family Medicine', 'Cardiology'].map(
+      (specialty) => ({ specialty }),
+    )
+    expect(providersBySpecialty(providers)).toEqual([
+      { label: 'Cardiology', count: 3 },
+      { label: 'Family Medicine', count: 2 },
+      { label: 'Dermatology', count: 1 },
+    ])
+  })
+
+  it('returns nothing for no providers', () => {
+    expect(providersBySpecialty([])).toEqual([])
   })
 })

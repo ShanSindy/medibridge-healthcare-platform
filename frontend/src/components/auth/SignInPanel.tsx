@@ -58,11 +58,11 @@ export function SignInPanel({
       )}
       <Card>
         <div className="mb-5 flex items-start gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-brand-50 text-accent-ink">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-accent-subtle text-accent-ink">
             <Icon name="lock" className="size-5" />
           </span>
           <div>
-            <h2 className="text-[15px] font-semibold text-ink">Sign in to view {resourceLabel}</h2>
+            <h2 className="text-section font-semibold text-ink">Sign in to view {resourceLabel}</h2>
             <p className="mt-0.5 text-sm text-ink-muted">
               Use your MediBridge account. {accessNote}
             </p>

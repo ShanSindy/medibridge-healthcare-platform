@@ -44,6 +44,7 @@ function App() {
       pageLabel={route?.label ?? 'Not found'}
       title={title}
       description={route?.description}
+      layout={route?.layout}
     >
       {/* Keyed by path so each page mounts fresh and refetches its data. The guard mounts
           a page only for a user who may open it (API mode), and remounts it per session. */}

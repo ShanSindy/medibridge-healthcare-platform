@@ -23,6 +23,39 @@ const MESSAGE_TYPES = [
   { type: 'Other ADT / ORM / ORU / SIU', name: 'Rejected as unsupported', supported: false },
 ]
 
+/** Standard HL7 v2 names for the segments used in the sample. */
+const SEGMENT_NAMES: Record<string, string> = {
+  MSH: 'Message header',
+  EVN: 'Event type',
+  PID: 'Patient identification',
+  PV1: 'Patient visit',
+}
+
+/** One row per segment of the sample, in message order. MSH-1 is the field separator itself. */
+function SegmentBreakdown({ message }: { message: string }) {
+  const segments = message.split(/\r\n|\r|\n/).filter(Boolean)
+  return (
+    <div className="mt-4">
+      <p id="hl7-segments" className="text-sm font-medium text-ink">
+        Segments in the sample message
+      </p>
+      <ul aria-labelledby="hl7-segments" className="mt-2 divide-y divide-line-subtle border-y border-line-subtle">
+        {segments.map((segment, index) => {
+          const id = segment.slice(0, 3)
+          const fields = segment.split('|').length - 1 + (id === 'MSH' ? 1 : 0)
+          return (
+            <li key={`${id}-${index}`} className="flex items-baseline gap-3 py-2 text-sm">
+              <code className="w-10 shrink-0 font-mono font-semibold text-ink">{id}</code>
+              <span className="min-w-0 flex-1 text-ink-secondary">{SEGMENT_NAMES[id] ?? 'Segment'}</span>
+              <span className="shrink-0 text-xs text-ink-muted tabular-nums">{fields} fields</span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 export function Hl7IntegrationPage() {
   return (
     <div className="space-y-6">
@@ -78,6 +111,7 @@ export function Hl7IntegrationPage() {
           className="lg:col-span-3"
         >
           <CodeBlock label="HL7 v2.5.1 (pipe-delimited, educational example)" code={HL7_EXAMPLE_MESSAGE} />
+          <SegmentBreakdown message={HL7_EXAMPLE_MESSAGE} />
         </Card>
       </div>
 

@@ -37,8 +37,9 @@ import { Card } from '../ui/Card'
 import { TextField } from '../ui/FormFields'
 import { Callout } from '../ui/Misc'
 import { SegmentedControl } from '../ui/SegmentedControl'
-import { StatCard } from '../ui/StatCard'
+import { StatCard, StatGrid } from '../ui/StatCard'
 import { EmptyState, ErrorState, LoadingState } from '../ui/States'
+import { AboutFigures } from './AboutFigures'
 import { DashboardToolbar } from './DashboardToolbar'
 import { SystemStatusCard } from './SystemStatusCard'
 import { DemographicsCard } from './TrendCards'
@@ -102,6 +103,17 @@ export function ClinicalDashboard({ role }: { role: unknown }) {
       <TrendsSection summaryToday={data ? utcDate(data.asOf) : null} role={role} refreshKey={trendsRefresh} />
 
       <SystemStatusCard state={status.state} checkedAt={status.lastSuccessAt} />
+
+      <AboutFigures
+        items={[
+          ['Source', 'Aggregate counts from the MediBridge API (GET /dashboard/summary and /dashboard/trends). No patient identifiers are returned.'],
+          ['Time', 'One “as of” instant per response, in UTC. “Today” is the UTC calendar date of that instant.'],
+          ['Upcoming count', 'Scheduled appointments starting within the 168 hours after the “as of” time.'],
+          ['Trends', 'Daily counts by UTC date, up to 90 days, never beyond today. Appointments are counted on their start date with their current status, not as a history of status changes.'],
+          ['Unrecognized values', 'Records whose gender or birth date the server could not classify are counted separately, never folded into another group.'],
+          ['Sections not shown', 'Sections your role may not see are omitted by the server and left out here, never shown as zero.'],
+        ]}
+      />
     </div>
   )
 }
@@ -141,12 +153,11 @@ function SummaryContent({ summary }: { summary: DashboardSummary }) {
       </h2>
 
       {hasStats && (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <StatGrid>
           {patients && (
             <StatCard
               label="Total patients"
               value={formatNumber(patients.total)}
-              icon="users"
               detail="All patient records"
               href={routeHref('/patients')}
               linkLabel="View patients"
@@ -156,7 +167,6 @@ function SummaryContent({ summary }: { summary: DashboardSummary }) {
             <StatCard
               label="Providers"
               value={formatNumber(providers.total)}
-              icon="stethoscope"
               detail="All provider records"
               href={routeHref('/providers')}
               linkLabel="View directory"
@@ -167,13 +177,11 @@ function SummaryContent({ summary }: { summary: DashboardSummary }) {
               <StatCard
                 label="Appointments today"
                 value={formatNumber(sum(Object.values(appointments.today)))}
-                icon="calendar"
                 detail={`Starting on ${formatUtcDate(today)} (UTC): ${appointments.today.scheduled} scheduled · ${appointments.today.completed} completed · ${appointments.today.cancelled} cancelled`}
               />
               <StatCard
                 label="Scheduled in the next 7 days"
                 value={formatNumber(appointments.upcomingScheduled7Days)}
-                icon="clock"
                 detail="Scheduled appointments starting within 168 hours of the time above"
               />
             </>
@@ -182,11 +190,10 @@ function SummaryContent({ summary }: { summary: DashboardSummary }) {
             <StatCard
               label="HL7 messages processed today"
               value={formatNumber(hl7.processedToday)}
-              icon="activity"
               detail={`Received on ${formatUtcDate(today)} (UTC) · ${formatNumber(hl7.processedTotal)} processed in total`}
             />
           )}
-        </div>
+        </StatGrid>
       )}
 
       {omitted.length > 0 && (

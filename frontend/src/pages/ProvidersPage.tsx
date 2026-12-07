@@ -130,54 +130,49 @@ function ProviderDirectory({ providers, source, refreshing, lastRefreshedAt, onR
 
   return (
     <div className="space-y-5">
-      <Card bodyClassName="p-4 sm:p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-          <SearchField
-            label="Search providers"
-            placeholder={
-              source === 'api'
-                ? 'Search by name, specialty, email, phone or ID'
-                : 'Search by name, specialty, department or location'
-            }
-            value={query}
-            onChange={setQuery}
-            className="lg:max-w-md lg:flex-1"
-          />
-          <SelectField
-            label="Filter by specialty"
-            hideLabel
-            value={specialty}
-            options={specialtyOptions}
-            onChange={setSelectedSpecialty}
-            className="lg:w-56"
-          />
-          {showAcceptingFilter && (
+      {/* One toolbar row: filters on the left, the result count and data source on the right. */}
+      <div className="flex flex-col gap-3 rounded-panel border border-line bg-surface px-5 py-4 shadow-panel lg:flex-row lg:flex-wrap lg:items-end">
+        <SearchField
+          label="Search providers"
+          placeholder={
+            source === 'api'
+              ? 'Search by name, specialty, email, phone or ID'
+              : 'Search by name, specialty, department or location'
+          }
+          value={query}
+          onChange={setQuery}
+          className="lg:max-w-md lg:flex-1"
+        />
+        <SelectField
+          label="Specialty"
+          value={specialty}
+          options={specialtyOptions}
+          onChange={setSelectedSpecialty}
+          className="lg:w-56"
+        />
+        {showAcceptingFilter && (
+          <div className="lg:pb-2">
             <CheckboxField label="Accepting new patients" checked={acceptingOnly} onChange={setAcceptingOnly} />
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 lg:ml-auto">
+          <ResultCount shown={filtered.length} total={providers.length} noun="providers" />
+          <p className="text-sm text-ink-muted" aria-live="polite">
+            {lastRefreshedAt === null ? '' : `Last refreshed ${formatClock(lastRefreshedAt)}`}
+          </p>
+          {source === 'api' ? (
+            <Badge tone="brand" icon>
+              Live API data
+            </Badge>
+          ) : (
+            <DemoBadge />
           )}
+          <Button onClick={onRefresh} disabled={refreshing}>
+            <Icon name="refresh" className={cx('size-4', refreshing && 'animate-spin')} />
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </Button>
         </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line-subtle pt-4">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <ResultCount shown={filtered.length} total={providers.length} noun="providers" />
-            <p className="text-sm text-ink-muted" aria-live="polite">
-              {lastRefreshedAt === null ? '' : `Last refreshed ${formatClock(lastRefreshedAt)}`}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            {source === 'api' ? (
-              <Badge tone="brand" icon>
-                Live API data
-              </Badge>
-            ) : (
-              <DemoBadge />
-            )}
-            <Button onClick={onRefresh} disabled={refreshing}>
-              <Icon name="refresh" className={cx('size-4', refreshing && 'animate-spin')} />
-              {refreshing ? 'Refreshing…' : 'Refresh'}
-            </Button>
-          </div>
-        </div>
-      </Card>
+      </div>
 
       {filtered.length === 0 ? (
         <Card>
@@ -196,7 +191,7 @@ function ProviderDirectory({ providers, source, refreshing, lastRefreshedAt, onR
         </Card>
       ) : (
         <ul
-          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 min-[112rem]:grid-cols-4"
           aria-label={source === 'api' ? 'Providers' : 'Providers (synthetic demo data)'}
         >
           {filtered.map((provider) => (

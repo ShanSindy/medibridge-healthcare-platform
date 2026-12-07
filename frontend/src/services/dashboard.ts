@@ -2,7 +2,7 @@ import { loadDemoData } from '../data/demo/load'
 import { atDayOffset, DEMO_NOW, isSameLocalDay } from '../lib/clock'
 import type { AppointmentStatus, DashboardOverview } from '../types/domain'
 import { toAppointmentDetails } from './appointments'
-import { appointmentsByDay, hl7ByHour, patientDemographics, registrationsByMonth } from './dashboardTrends'
+import { appointmentsByDay, hl7ByHour, patientDemographics, providersBySpecialty, registrationsByMonth } from './dashboardTrends'
 import { demoRequest } from './demoRequest'
 
 /**
@@ -69,6 +69,7 @@ export async function getDashboardOverview(): Promise<DashboardOverview> {
       },
       demographics: patientDemographics(demoPatients, DEMO_NOW),
       todaysAppointments,
+      providersBySpecialty: providersBySpecialty(demoProviders),
       recentActivity: [...demoActivity].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
     }
   })
