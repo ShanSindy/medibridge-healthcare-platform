@@ -16,7 +16,7 @@ const APPOINTMENT_STATUS: Record<AppointmentStatus, { label: string; tone: Badge
 export function PatientStatusBadge({ status }: { status: PatientStatus }) {
   const { label, tone } = PATIENT_STATUS[status]
   return (
-    <Badge tone={tone} dot>
+    <Badge tone={tone} icon>
       {label}
     </Badge>
   )
@@ -25,7 +25,7 @@ export function PatientStatusBadge({ status }: { status: PatientStatus }) {
 export function AppointmentStatusBadge({ status }: { status: AppointmentStatus }) {
   const { label, tone } = APPOINTMENT_STATUS[status]
   return (
-    <Badge tone={tone} dot>
+    <Badge tone={tone} icon>
       {label}
     </Badge>
   )

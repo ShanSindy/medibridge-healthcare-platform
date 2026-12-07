@@ -39,15 +39,15 @@ export function Hl7IntegrationPage() {
       <Card title="Processing pipeline" description="How the backend handles an inbound ADT message">
         <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {PIPELINE.map((step, index) => (
-            <li key={step.title} className="relative rounded-lg border border-slate-200 bg-slate-50/60 p-4">
+            <li key={step.title} className="relative rounded-control border border-line bg-surface-sunken p-4">
               <div className="flex items-center gap-2">
-                <span className="flex size-7 items-center justify-center rounded-md bg-white text-brand-700 ring-1 ring-slate-200">
+                <span className="flex size-7 items-center justify-center rounded-md bg-surface text-accent-ink ring-1 ring-line">
                   <Icon name={step.icon} className="size-4" />
                 </span>
-                <span className="text-xs font-semibold text-slate-400 tabular-nums">Step {index + 1}</span>
+                <span className="text-xs font-semibold text-ink-muted tabular-nums">Step {index + 1}</span>
               </div>
-              <p className="mt-3 text-sm font-semibold text-navy-900">{step.title}</p>
-              <p className="mt-1 text-sm text-slate-500">{step.detail}</p>
+              <p className="mt-3 text-sm font-semibold text-ink">{step.title}</p>
+              <p className="mt-1 text-sm text-ink-muted">{step.detail}</p>
             </li>
           ))}
         </ol>
@@ -55,19 +55,19 @@ export function Hl7IntegrationPage() {
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card title="Supported message types" className="lg:col-span-2" bodyClassName="p-0">
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-line-subtle">
             {MESSAGE_TYPES.map((message) => (
               <li key={message.type} className="flex items-center justify-between gap-3 px-5 py-3.5">
                 <div>
-                  <p className="font-mono text-sm font-medium text-navy-900">{message.type}</p>
-                  <p className="text-sm text-slate-500">{message.name}</p>
+                  <p className="font-mono text-sm font-medium text-ink">{message.type}</p>
+                  <p className="text-sm text-ink-muted">{message.name}</p>
                 </div>
                 {message.supported ? (
-                  <Badge tone="success" dot>
+                  <Badge tone="success" icon>
                     Supported
                   </Badge>
                 ) : (
-                  <Badge tone="neutral" dot>
+                  <Badge tone="neutral" icon>
                     Not supported
                   </Badge>
                 )}

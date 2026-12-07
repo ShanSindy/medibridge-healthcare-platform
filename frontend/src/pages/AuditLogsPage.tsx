@@ -35,12 +35,12 @@ export function AuditLogsPage() {
           <table className="w-full min-w-[640px] text-left text-sm">
             <caption className="sr-only">Audit events (not yet connected)</caption>
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70">
+              <tr className="border-b border-line bg-surface-sunken">
                 {TABLE_HEADERS.map((header) => (
                   <th
                     key={header}
                     scope="col"
-                    className="px-5 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase"
+                    className="px-5 py-3 text-xs font-semibold tracking-wide text-ink-muted uppercase"
                   >
                     {header}
                   </th>
@@ -64,11 +64,11 @@ export function AuditLogsPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Event fields" description="Recorded by the backend for each audit event">
-          <dl className="divide-y divide-slate-100">
+          <dl className="divide-y divide-line-subtle">
             {EVENT_FIELDS.map((item) => (
               <div key={item.field} className="grid gap-1 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-3 sm:gap-4">
-                <dt className="font-mono text-sm text-navy-800">{item.field}</dt>
-                <dd className="text-sm text-slate-500 sm:col-span-2">{item.description}</dd>
+                <dt className="font-mono text-sm text-ink">{item.field}</dt>
+                <dd className="text-sm text-ink-muted sm:col-span-2">{item.description}</dd>
               </div>
             ))}
           </dl>
@@ -77,7 +77,7 @@ export function AuditLogsPage() {
         <Card title="Planned capabilities">
           <ul className="space-y-3">
             {PLANNED.map((item) => (
-              <li key={item} className="flex gap-3 text-sm text-navy-700">
+              <li key={item} className="flex gap-3 text-sm text-ink-secondary">
                 <Icon name="check" className="mt-0.5 size-4 shrink-0 text-brand-600" />
                 {item}
               </li>

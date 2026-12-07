@@ -19,19 +19,19 @@ export function Card({ title, description, actions, children, className, bodyCla
     <section
       aria-labelledby={title ? headingId : undefined}
       className={cx(
-        'rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]',
+        'rounded-panel border border-line bg-surface shadow-panel',
         className,
       )}
     >
       {(title || actions) && (
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line-subtle px-5 py-4">
           <div className="min-w-0">
             {title && (
-              <h2 id={headingId} className="text-[15px] font-semibold text-navy-900">
+              <h2 id={headingId} className="text-[15px] font-semibold text-ink">
                 {title}
               </h2>
             )}
-            {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
+            {description && <p className="mt-0.5 text-sm text-ink-muted">{description}</p>}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </header>

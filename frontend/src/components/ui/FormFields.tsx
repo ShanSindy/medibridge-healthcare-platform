@@ -3,7 +3,7 @@ import { cx } from '../../lib/cx'
 import { Icon } from './Icon'
 
 const controlClasses =
-  'block w-full rounded-lg border-0 bg-white py-2 text-sm text-navy-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-brand-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500'
+  'block w-full rounded-control border-0 bg-surface py-2 text-sm text-ink shadow-panel ring-1 ring-inset ring-line-control placeholder:text-ink-muted focus:ring-2 focus:ring-inset focus:ring-focus focus:outline-hidden disabled:bg-surface-sunken disabled:text-ink-muted'
 
 interface SearchFieldProps {
   label: string
@@ -23,7 +23,7 @@ export function SearchField({ label, value, onChange, placeholder, className }: 
       </label>
       <Icon
         name="search"
-        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400"
+        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted"
       />
       <input
         id={id}
@@ -53,6 +53,7 @@ interface SelectFieldProps<V extends string> {
   hideLabel?: boolean
   className?: string
   hint?: string
+  error?: string
 }
 
 export function SelectField<V extends string>({
@@ -63,20 +64,23 @@ export function SelectField<V extends string>({
   hideLabel = false,
   className,
   hint,
+  error,
 }: SelectFieldProps<V>) {
   const id = useId()
   const hintId = `${id}-hint`
+  const describedBy = [hint && hintId, error && `${id}-error`].filter(Boolean).join(' ') || undefined
   return (
     <div className={className}>
-      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'mb-1.5 block text-sm font-medium text-navy-800'}>
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'mb-1.5 block text-sm font-medium text-ink'}>
         {label}
       </label>
       <select
         id={id}
         value={value}
-        aria-describedby={hint ? hintId : undefined}
+        aria-describedby={describedBy}
+        aria-invalid={error ? true : undefined}
         onChange={(event) => onChange(event.target.value as V)}
-        className={cx(controlClasses, 'pr-8 pl-3')}
+        className={cx(controlClasses, 'pr-8 pl-3', error && 'ring-2 ring-danger-fg focus:ring-danger-fg')}
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -85,10 +89,11 @@ export function SelectField<V extends string>({
         ))}
       </select>
       {hint && (
-        <p id={hintId} className="mt-1.5 text-xs text-slate-500">
+        <p id={hintId} className="mt-1.5 text-xs text-ink-muted">
           {hint}
         </p>
       )}
+      {error && <FieldError id={`${id}-error`} message={error} />}
     </div>
   )
 }
@@ -122,10 +127,10 @@ export function TextField({
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-navy-800">
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-ink">
         {label}
         {required && (
-          <span className="text-rose-600" aria-hidden="true">
+          <span className="text-danger-fg" aria-hidden="true">
             {' '}
             *
           </span>
@@ -142,18 +147,14 @@ export function TextField({
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         onChange={(event) => onChange(event.target.value)}
-        className={cx(controlClasses, 'px-3', error && 'ring-rose-400 focus:ring-rose-600')}
+        className={cx(controlClasses, 'px-3', error && 'ring-2 ring-danger-fg focus:ring-danger-fg')}
       />
       {hint && (
-        <p id={`${id}-hint`} className="mt-1.5 text-xs text-slate-500">
+        <p id={`${id}-hint`} className="mt-1.5 text-xs text-ink-muted">
           {hint}
         </p>
       )}
-      {error && (
-        <p id={`${id}-error`} className="mt-1.5 text-xs font-medium text-rose-700">
-          {error}
-        </p>
-      )}
+      {error && <FieldError id={`${id}-error`} message={error} />}
     </div>
   )
 }
@@ -176,19 +177,29 @@ export function CheckboxField({ label, description, checked, onChange }: Checkbo
           checked={checked}
           onChange={(event) => onChange(event.target.checked)}
           aria-describedby={description ? `${id}-description` : undefined}
-          className="size-4 rounded border-slate-300 accent-brand-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+          className="size-4 rounded border-line-control accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         />
       </div>
       <div className="text-sm">
-        <label htmlFor={id} className="font-medium text-navy-800">
+        <label htmlFor={id} className="font-medium text-ink">
           {label}
         </label>
         {description && (
-          <p id={`${id}-description`} className="text-slate-500">
+          <p id={`${id}-description`} className="text-ink-muted">
             {description}
           </p>
         )}
       </div>
     </div>
+  )
+}
+
+/** A field's validation message: text plus an icon, linked to the field with aria-describedby. */
+function FieldError({ id, message }: { id: string; message: string }) {
+  return (
+    <p id={id} className="mt-1.5 flex items-start gap-1 text-xs font-medium text-danger-fg">
+      <Icon name="xCircle" className="mt-px size-3.5 shrink-0" />
+      {message}
+    </p>
   )
 }

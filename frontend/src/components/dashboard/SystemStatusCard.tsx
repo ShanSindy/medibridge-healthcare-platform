@@ -25,28 +25,28 @@ export function SystemStatusCard({ state, checkedAt }: SystemStatusCardProps) {
       bodyClassName="p-0"
     >
       {state.status === 'loading' && (
-        <p role="status" className="px-5 py-6 text-sm text-slate-500">
+        <p role="status" className="px-5 py-6 text-sm text-ink-muted">
           Checking services…
         </p>
       )}
 
       {state.status === 'error' && (
-        <p role="alert" className="px-5 py-6 text-sm text-rose-700">
+        <p role="alert" className="px-5 py-6 text-sm text-danger-fg">
           Status checks could not run: {state.error.message}
         </p>
       )}
 
       {state.status === 'success' && (
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-line-subtle">
           {state.data.checks.map((check) => {
             const badge = STATE_BADGES[check.state]
             return (
               <li key={check.id} className="flex items-start justify-between gap-3 px-5 py-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-navy-900">{check.name}</p>
-                  <p className="text-xs text-slate-500">{check.detail}</p>
+                  <p className="text-sm font-medium text-ink">{check.name}</p>
+                  <p className="text-xs text-ink-muted">{check.detail}</p>
                 </div>
-                <Badge tone={badge.tone} dot className="shrink-0">
+                <Badge tone={badge.tone} icon className="shrink-0">
                   {badge.label}
                 </Badge>
               </li>

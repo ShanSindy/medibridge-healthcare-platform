@@ -58,12 +58,12 @@ export function SignInPanel({
       )}
       <Card>
         <div className="mb-5 flex items-start gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-control bg-brand-50 text-accent-ink">
             <Icon name="lock" className="size-5" />
           </span>
           <div>
-            <h2 className="text-[15px] font-semibold text-navy-900">Sign in to view {resourceLabel}</h2>
-            <p className="mt-0.5 text-sm text-slate-500">
+            <h2 className="text-[15px] font-semibold text-ink">Sign in to view {resourceLabel}</h2>
+            <p className="mt-0.5 text-sm text-ink-muted">
               Use your MediBridge account. {accessNote}
             </p>
           </div>
@@ -88,7 +88,7 @@ export function SignInPanel({
             disabled={pending}
           />
           {error && (
-            <p role="alert" className="text-sm font-medium text-rose-700">
+            <p role="alert" className="text-sm font-medium text-danger-fg">
               {error}
             </p>
           )}
@@ -97,7 +97,7 @@ export function SignInPanel({
           </Button>
         </form>
 
-        <p className="mt-4 text-xs text-slate-500">
+        <p className="mt-4 text-xs text-ink-muted">
           Credentials are sent only to <span className="font-mono">{API_BASE_URL}</span>. The access token is kept in
           memory and discarded when you sign out or reload the page.
         </p>

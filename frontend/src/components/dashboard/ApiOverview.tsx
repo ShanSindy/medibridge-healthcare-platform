@@ -69,7 +69,7 @@ function ApiOverviewContent({ canReadPatients }: { canReadPatients: boolean }) {
         disabled={metrics.state.status === 'loading' || refreshing}
         onRefresh={refreshAll}
         badge={
-          <Badge tone="brand" dot>
+          <Badge tone="brand" icon>
             Live API data
           </Badge>
         }
@@ -123,7 +123,7 @@ function PatientMetrics({ state, onRetry }: PatientMetricsProps) {
             <a
               href={routeHref('/patients')}
               className={cx(
-                'inline-flex items-center rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-700',
+                'inline-flex items-center rounded-control bg-brand-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-700',
                 focusRing,
               )}
             >

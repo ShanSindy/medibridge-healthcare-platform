@@ -18,19 +18,17 @@ export function BarList({ rows, color }: BarListProps) {
       {rows.map((row) => {
         const percent = total === 0 ? 0 : Math.round((row.count / total) * 100)
         return (
-          <div key={row.label}>
-            <div className="flex items-baseline justify-between text-sm">
-              <dt className="font-medium text-navy-800">{row.label}</dt>
-              <dd className="text-slate-500 tabular-nums">
-                <span className="font-semibold text-navy-900">{row.count}</span> · {percent}%
-              </dd>
-            </div>
-            <div aria-hidden="true" className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+          <div key={row.label} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 text-sm">
+            <dt className="font-medium text-ink">{row.label}</dt>
+            <dd className="text-ink-muted tabular-nums">
+              <span className="font-semibold text-ink">{row.count}</span> · {percent}%
+            </dd>
+            <dd aria-hidden="true" className="col-span-2 mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-sunken">
               <div
                 className="h-full rounded-full transition-[width] duration-300"
                 style={{ width: `${percent}%`, backgroundColor: color }}
               />
-            </div>
+            </dd>
           </div>
         )
       })}

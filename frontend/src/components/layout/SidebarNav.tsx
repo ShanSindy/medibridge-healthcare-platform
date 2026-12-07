@@ -4,89 +4,132 @@ import { useAuthSession } from '../../hooks/useAuthSession'
 import { cx, focusRing } from '../../lib/cx'
 import { NAV_SECTIONS, ROUTES, routeHref } from '../../routes'
 import { Icon } from '../ui/Icon'
-import { BrandLockup } from './Brand'
+import { BrandLockup, BrandMark } from './Brand'
 
 interface SidebarNavProps {
   currentPath: string
   /** Called after a link is activated (used to close the mobile drawer). */
   onNavigate?: () => void
+  /**
+   * `responsive` (the persistent sidebar): an icon rail from md to lg, where each label stays the
+   * link's accessible name and appears as a tooltip on hover and keyboard focus; the full sidebar
+   * from lg. `full` (the drawer): always labelled.
+   */
+  variant?: 'responsive' | 'full'
 }
 
-export function SidebarNav({ currentPath, onNavigate }: SidebarNavProps) {
+export function SidebarNav({ currentPath, onNavigate, variant = 'full' }: SidebarNavProps) {
   const { session } = useAuthSession()
   // Links the current user may not open are hidden; the route guard still refuses a direct visit.
   const visible = ROUTES.filter((route) => decideAccess(route.access, DATA_SOURCE, session) !== 'forbidden')
+  const sections = NAV_SECTIONS.filter((section) => visible.some((route) => route.section === section))
+  // Class names are written out in full (not built at runtime) so Tailwind generates them.
+  const rail = variant === 'responsive'
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 shrink-0 items-center px-5">
-        <a href={routeHref('/')} onClick={onNavigate} className={cx('rounded-md', focusRing)}>
-          <BrandLockup />
-          <span className="sr-only"> — go to dashboard</span>
+      <div className={cx('flex h-header shrink-0 items-center', rail ? 'justify-center lg:justify-start lg:px-5' : 'px-5')}>
+        <a href={routeHref('/')} onClick={onNavigate} className={cx('rounded-control', focusRing)}>
+          {rail && (
+            <span className="lg:hidden">
+              <BrandMark />
+            </span>
+          )}
+          <span className={rail ? 'hidden lg:inline' : undefined}>
+            <BrandLockup />
+          </span>
+          <span className="sr-only">MediBridge — go to dashboard</span>
         </a>
       </div>
 
-      <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 pt-2 pb-4">
-        {NAV_SECTIONS.filter((section) => visible.some((route) => route.section === section)).map((section) => (
-          <div key={section} className="mb-5">
-            <h2 className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+      {/* The rail does not scroll: a scroll container would clip its tooltips. */}
+      <nav aria-label="Primary" className={cx('flex-1 pt-2 pb-4', rail ? 'px-2 lg:overflow-y-auto lg:px-3' : 'overflow-y-auto px-3')}>
+        {sections.map((section, index) => (
+          <div key={section} className={rail ? 'mb-2 lg:mb-5' : 'mb-5'}>
+            <h2
+              className={cx(
+                rail ? 'sr-only lg:not-sr-only lg:block lg:px-3 lg:pb-1.5' : 'px-3 pb-1.5',
+                'text-overline font-semibold text-ink-muted uppercase',
+              )}
+            >
               {section}
             </h2>
+            {rail && index > 0 && <div aria-hidden="true" className="mx-3 mb-2 border-t border-line lg:hidden" />}
             <ul className="space-y-0.5">
-              {visible.filter((route) => route.section === section).map((route) => {
-                const active = route.path === currentPath
-                return (
-                  <li key={route.id}>
-                    <a
-                      href={routeHref(route.path)}
-                      onClick={onNavigate}
-                      aria-current={active ? 'page' : undefined}
-                      className={cx(
-                        'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                        focusRing,
-                        active
-                          ? 'bg-brand-50 text-brand-800'
-                          : 'text-navy-600 hover:bg-slate-100 hover:text-navy-900',
-                      )}
-                    >
-                      {active && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-brand-600"
-                        />
-                      )}
-                      <Icon
-                        name={route.icon}
+              {visible
+                .filter((route) => route.section === section)
+                .map((route) => {
+                  const active = route.path === currentPath
+                  return (
+                    <li key={route.id}>
+                      <a
+                        href={routeHref(route.path)}
+                        onClick={onNavigate}
+                        aria-current={active ? 'page' : undefined}
                         className={cx(
-                          'size-[18px] shrink-0',
-                          active ? 'text-brand-700' : 'text-slate-400 group-hover:text-navy-600',
+                          'group relative flex items-center rounded-control text-sm font-medium transition-colors duration-150 ease-standard',
+                          rail
+                            ? 'mx-auto size-11 justify-center lg:mx-0 lg:size-auto lg:justify-start lg:gap-3 lg:px-3 lg:py-2'
+                            : 'gap-3 px-3 py-2',
+                          focusRing,
+                          active
+                            ? 'bg-accent-subtle text-accent-ink'
+                            : 'text-ink-secondary hover:bg-surface-hover hover:text-ink',
                         )}
-                      />
-                      {route.label}
-                    </a>
-                  </li>
-                )
-              })}
+                      >
+                        {active && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-accent"
+                          />
+                        )}
+                        <Icon
+                          name={route.icon}
+                          className={cx(
+                            'size-[18px] shrink-0',
+                            active ? 'text-accent-ink' : 'text-ink-muted group-hover:text-ink',
+                          )}
+                        />
+                        <span className={rail ? 'sr-only lg:not-sr-only' : undefined}>{route.label}</span>
+                        {rail && (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none invisible absolute left-full z-50 ml-3 rounded-control bg-ink px-2 py-1 text-xs font-medium whitespace-nowrap text-ink-inverse opacity-0 shadow-raised transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 lg:hidden"
+                          >
+                            {route.label}
+                          </span>
+                        )}
+                      </a>
+                    </li>
+                  )
+                })}
             </ul>
           </div>
         ))}
       </nav>
 
-      {DATA_SOURCE === 'api' ? (
-        <div className="m-3 rounded-lg border border-brand-200 bg-brand-50/70 p-3 text-xs text-brand-900">
-          <p className="font-semibold">API mode</p>
-          <p className="mt-0.5 text-brand-800">
-            The Dashboard, Patients and Providers pages show live data from the MediBridge API. All other pages use synthetic demo data.
-          </p>
-        </div>
-      ) : (
-        <div className="m-3 rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
-          <p className="font-semibold">Demo environment</p>
-          <p className="mt-0.5 text-amber-800">
-            All records are synthetic. No real patient information is shown or stored.
-          </p>
-        </div>
-      )}
+      <div className={rail ? 'hidden lg:block' : undefined}>
+        <EnvironmentNote />
+      </div>
+    </div>
+  )
+}
+
+function EnvironmentNote() {
+  return DATA_SOURCE === 'api' ? (
+    <div className="m-3 rounded-control border border-accent-line bg-accent-subtle p-3 text-xs">
+      <p className="font-semibold text-accent-ink">API mode</p>
+      <p className="mt-0.5 text-ink-secondary">
+        The Dashboard, Patients and Providers pages show live data from the MediBridge API. All other pages use
+        synthetic demo data.
+      </p>
+    </div>
+  ) : (
+    <div className="m-3 rounded-control border border-warning-line bg-warning-bg p-3 text-xs">
+      <p className="font-semibold text-warning-fg">Demo environment</p>
+      <p className="mt-0.5 text-ink-secondary">
+        All records are synthetic. No real patient information is shown or stored.
+      </p>
     </div>
   )
 }

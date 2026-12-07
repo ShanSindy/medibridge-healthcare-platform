@@ -172,6 +172,11 @@ columns are hidden.*
 database). Appointments, FHIR Explorer, HL7 Integration and Audit Logs do not read from
 the API in either mode.*
 
+The interface is built on shared design tokens and components with a responsive
+application shell (drawer, icon rail, full sidebar). Tokens, contrast ratios, navigation
+behaviour, components and how accessibility was checked, including what was not checked:
+[docs/design-system.md](docs/design-system.md).
+
 ## Engineering quality
 
 - **CI** runs three jobs on pull requests and pushes to `main`: backend (Ruff lint and

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { cx, focusRing } from '../../lib/cx'
-import { Icon } from '../ui/Icon'
+import { IconButton } from '../ui/Button'
+import { PageHeader } from './PageHeader'
 import { SidebarNav } from './SidebarNav'
 import { Topbar } from './Topbar'
 
@@ -14,7 +14,13 @@ interface AppShellProps {
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+/** Width from which the full sidebar is shown (Tailwind lg). */
+const DESKTOP_QUERY = '(min-width: 64rem)'
 
+/**
+ * Layout: below md a menu button opens the navigation drawer; from md an icon rail is always
+ * visible (the drawer stays available for labels); from lg the full sidebar replaces both.
+ */
 export function AppShell({ currentPath, section, pageLabel, title, description, children }: AppShellProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
@@ -37,7 +43,7 @@ export function AppShell({ currentPath, section, pageLabel, title, description, 
     if (restoreFocus) menuButtonRef.current?.focus()
   }, [])
 
-  // While the mobile drawer is open: focus it, lock page scroll, close on Escape.
+  // While the drawer is open: focus it, lock page scroll, close on Escape.
   useEffect(() => {
     if (!menuOpen) return
     closeButtonRef.current?.focus()
@@ -55,7 +61,7 @@ export function AppShell({ currentPath, section, pageLabel, title, description, 
 
   // Close the drawer if the viewport grows to the desktop layout.
   useEffect(() => {
-    const query = window.matchMedia('(min-width: 1024px)')
+    const query = window.matchMedia(DESKTOP_QUERY)
     const onChange = (event: MediaQueryListEvent) => {
       if (event.matches) setMenuOpen(false)
     }
@@ -85,17 +91,17 @@ export function AppShell({ currentPath, section, pageLabel, title, description, 
       <button
         type="button"
         onClick={() => mainRef.current?.focus()}
-        className="sr-only z-50 rounded-md bg-white px-4 py-2 text-sm font-medium text-navy-900 shadow focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:outline-2 focus:outline-brand-600"
+        className="sr-only z-50 rounded-control bg-surface px-4 py-2 text-sm font-medium text-ink shadow-raised focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Skip to main content
       </button>
 
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 border-r border-slate-200/80 bg-white lg:block">
-        <SidebarNav currentPath={currentPath} />
+      {/* Persistent navigation: an icon rail from md, the full sidebar from lg (one nav element). */}
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-rail border-r border-line bg-surface md:block lg:w-sidebar">
+        <SidebarNav currentPath={currentPath} variant="responsive" />
       </aside>
 
-      {/* Mobile navigation drawer */}
+      {/* Navigation drawer (below lg). */}
       {menuOpen && (
         <div
           id="mobile-navigation"
@@ -105,30 +111,21 @@ export function AppShell({ currentPath, section, pageLabel, title, description, 
           className="fixed inset-0 z-40 lg:hidden"
           onKeyDown={trapFocus}
         >
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-navy-950/40 backdrop-blur-[2px]"
-            onClick={() => closeMenu(true)}
-          />
-          <div className="relative flex h-full w-72 max-w-[85vw] flex-col bg-white shadow-xl">
-            <button
+          <div aria-hidden="true" className="absolute inset-0 bg-navy-950/45" onClick={() => closeMenu(true)} />
+          <div className="relative flex h-full w-72 max-w-[85vw] flex-col bg-surface shadow-overlay">
+            <IconButton
               ref={closeButtonRef}
-              type="button"
+              icon="close"
+              label="Close navigation menu"
               onClick={() => closeMenu(true)}
-              className={cx(
-                'absolute top-4 right-3 z-10 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-navy-900',
-                focusRing,
-              )}
-            >
-              <Icon name="close" className="size-5" />
-              <span className="sr-only">Close navigation menu</span>
-            </button>
+              className="absolute top-3 right-3 z-10"
+            />
             <SidebarNav currentPath={currentPath} onNavigate={() => closeMenu(false)} />
           </div>
         </div>
       )}
 
-      <div className="lg:pl-64">
+      <div className="md:pl-rail lg:pl-sidebar">
         <Topbar
           section={section}
           pageLabel={pageLabel}
@@ -141,15 +138,11 @@ export function AppShell({ currentPath, section, pageLabel, title, description, 
           id="main-content"
           tabIndex={-1}
           aria-labelledby="page-title"
-          className="mx-auto max-w-7xl px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-8"
+          className="mx-auto max-w-7xl px-4 py-6 focus:outline-hidden sm:px-6 sm:py-8 lg:px-8"
         >
-          <div className="mb-6 sm:mb-8">
-            <h1 id="page-title" className="text-2xl font-semibold tracking-tight text-navy-900 sm:text-[26px]">
-              {title}
-            </h1>
-            {description && <p className="mt-1 max-w-3xl text-sm text-slate-500 sm:text-[15px]">{description}</p>}
-          </div>
-          {children}
+          <PageHeader title={title} description={description}>
+            {children}
+          </PageHeader>
         </main>
       </div>
     </div>

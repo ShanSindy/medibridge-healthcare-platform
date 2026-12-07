@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { ProviderDetailDialog } from '../components/providers/ProviderDetailDialog'
+import { AccessDeniedState } from '../components/auth/AccessDeniedState'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -18,7 +19,7 @@ import {
   hasActiveProviderFilters,
   providerSpecialties,
 } from '../lib/providerFilters'
-import { signOut, type AuthUser } from '../services/auth'
+import type { AuthUser } from '../services/auth'
 import { isApiError } from '../services/http'
 import { listProviders } from '../services/providers'
 import type { Provider } from '../types/domain'
@@ -78,25 +79,11 @@ function ProviderDirectoryView({ source, user }: { source: DataSource; user: Aut
 
 function ForbiddenState({ user }: { user: AuthUser | null }) {
   return (
-    <Card>
-      <EmptyState
-        icon="lock"
-        headingLevel={2}
-        title="You don’t have access to the provider directory"
-        description={
-          <>
-            {user && (
-              <>
-                Signed in as <strong className="font-medium text-navy-800">{user.username}</strong> ({user.role}).{' '}
-              </>
-            )}
-            Your account does not have permission to view providers. Ask an administrator for access, or sign in with
-            a different account.
-          </>
-        }
-        action={<Button onClick={signOut}>Sign out</Button>}
-      />
-    </Card>
+    <AccessDeniedState
+      title="You don’t have access to the provider directory"
+      user={user}
+      explanation="Your account does not have permission to view providers. Ask an administrator for access, or sign in with a different account."
+    />
   )
 }
 
@@ -169,16 +156,16 @@ function ProviderDirectory({ providers, source, refreshing, lastRefreshedAt, onR
           )}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-slate-100 pt-4">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line-subtle pt-4">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <ResultCount shown={filtered.length} total={providers.length} noun="providers" />
-            <p className="text-sm text-slate-500" aria-live="polite">
+            <p className="text-sm text-ink-muted" aria-live="polite">
               {lastRefreshedAt === null ? '' : `Last refreshed ${formatClock(lastRefreshedAt)}`}
             </p>
           </div>
           <div className="flex items-center gap-3">
             {source === 'api' ? (
-              <Badge tone="brand" dot>
+              <Badge tone="brand" icon>
                 Live API data
               </Badge>
             ) : (
@@ -235,42 +222,42 @@ function ProviderDirectory({ providers, source, refreshing, lastRefreshedAt, onR
 
 function ProviderCard({ provider, onOpen }: { provider: Provider; onOpen: () => void }) {
   const name = providerName(provider)
-  const linkClasses = cx('flex items-center gap-2 rounded text-slate-600 hover:text-brand-700', focusRing)
+  const linkClasses = cx('flex items-center gap-2 rounded text-ink-secondary hover:text-accent-ink', focusRing)
   const place = [provider.department, provider.location].filter((value) => value !== null).join(' · ')
 
   return (
     <article
       aria-label={name}
-      className="flex h-full flex-col rounded-xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-shadow hover:shadow-[0_4px_12px_rgba(16,24,40,0.08)]"
+      className="flex h-full flex-col rounded-panel border border-line bg-surface p-5 shadow-panel transition-shadow hover:shadow-raised"
     >
       <div className="flex items-start gap-3">
         <Avatar initials={initials(provider.firstName, provider.lastName)} size="lg" />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-semibold text-navy-900">{name}</h2>
-          <p className="text-sm text-slate-500">{provider.credentials ?? `Provider ID ${provider.id}`}</p>
+          <h2 className="truncate font-semibold text-ink">{name}</h2>
+          <p className="text-sm text-ink-muted">{provider.credentials ?? `Provider ID ${provider.id}`}</p>
         </div>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
         <Badge tone="brand">{provider.specialty}</Badge>
         {provider.acceptingNewPatients === true && (
-          <Badge tone="success" dot>
+          <Badge tone="success" icon>
             Accepting new patients
           </Badge>
         )}
         {provider.acceptingNewPatients === false && (
-          <Badge tone="neutral" dot>
+          <Badge tone="neutral" icon>
             Panel full
           </Badge>
         )}
       </div>
 
-      <dl className="mt-4 space-y-2 border-t border-slate-100 pt-4 text-sm">
+      <dl className="mt-4 space-y-2 border-t border-line-subtle pt-4 text-sm">
         {place && (
           <div>
             <dt className="sr-only">Department and location</dt>
-            <dd className="flex items-center gap-2 text-slate-600">
-              <Icon name="pin" className="size-4 shrink-0 text-slate-400" />
+            <dd className="flex items-center gap-2 text-ink-secondary">
+              <Icon name="pin" className="size-4 shrink-0 text-ink-muted" />
               <span className="truncate">{place}</span>
             </dd>
           </div>
@@ -280,11 +267,11 @@ function ProviderCard({ provider, onOpen }: { provider: Provider; onOpen: () => 
           <dd>
             {provider.phone ? (
               <a href={`tel:${provider.phone.replace(/[^\d+]/g, '')}`} className={linkClasses}>
-                <Icon name="phone" className="size-4 shrink-0 text-slate-400" />
+                <Icon name="phone" className="size-4 shrink-0 text-ink-muted" />
                 <span className="tabular-nums">{provider.phone}</span>
               </a>
             ) : (
-              <span className="flex items-center gap-2 text-slate-400">
+              <span className="flex items-center gap-2 text-ink-muted">
                 <Icon name="phone" className="size-4 shrink-0" />
                 No phone on file
               </span>
@@ -296,11 +283,11 @@ function ProviderCard({ provider, onOpen }: { provider: Provider; onOpen: () => 
           <dd>
             {provider.email ? (
               <a href={`mailto:${provider.email}`} className={linkClasses}>
-                <Icon name="mail" className="size-4 shrink-0 text-slate-400" />
+                <Icon name="mail" className="size-4 shrink-0 text-ink-muted" />
                 <span className="truncate">{provider.email}</span>
               </a>
             ) : (
-              <span className="flex items-center gap-2 text-slate-400">
+              <span className="flex items-center gap-2 text-ink-muted">
                 <Icon name="mail" className="size-4 shrink-0" />
                 No email on file
               </span>
@@ -314,7 +301,7 @@ function ProviderCard({ provider, onOpen }: { provider: Provider; onOpen: () => 
           type="button"
           onClick={onOpen}
           className={cx(
-            'inline-flex items-center gap-1 rounded text-sm font-medium text-brand-700 hover:text-brand-800',
+            'inline-flex items-center gap-1 rounded text-sm font-medium text-accent-ink hover:text-accent-ink',
             focusRing,
           )}
         >

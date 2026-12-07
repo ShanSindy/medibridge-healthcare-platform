@@ -49,7 +49,7 @@ const COLUMNS: Column<FhirResource>[] = [
   {
     key: 'resource',
     header: 'Resource',
-    cell: (row) => <span className="font-medium text-navy-900">{row.resource}</span>,
+    cell: (row) => <span className="font-medium text-ink">{row.resource}</span>,
   },
   { key: 'interactions', header: 'Interactions', cell: (row) => row.interactions },
   {
@@ -59,7 +59,7 @@ const COLUMNS: Column<FhirResource>[] = [
       <ul className="space-y-1">
         {row.endpoints.map((endpoint) => (
           <li key={endpoint}>
-            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-navy-700">{endpoint}</code>
+            <code className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-xs text-ink-secondary">{endpoint}</code>
           </li>
         ))}
       </ul>
@@ -70,11 +70,11 @@ const COLUMNS: Column<FhirResource>[] = [
     header: 'Status',
     cell: (row) =>
       row.backend === 'available' ? (
-        <Badge tone="brand" dot>
+        <Badge tone="brand" icon>
           Backend ready · UI planned
         </Badge>
       ) : (
-        <Badge tone="neutral" dot>
+        <Badge tone="neutral" icon>
           Future
         </Badge>
       ),
@@ -148,7 +148,7 @@ export function FhirExplorerPage() {
         <Card title="Planned explorer capabilities" className="lg:col-span-2">
           <ul className="space-y-3">
             {PLANNED_FEATURES.map((feature) => (
-              <li key={feature} className="flex gap-3 text-sm text-navy-700">
+              <li key={feature} className="flex gap-3 text-sm text-ink-secondary">
                 <Icon name="check" className="mt-0.5 size-4 shrink-0 text-brand-600" />
                 {feature}
               </li>
