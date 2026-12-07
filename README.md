@@ -47,7 +47,7 @@ only some screens read from the backend:
 |---|---|
 | Sign-in | Connected to the backend (`/auth/login`, `/auth/me`) |
 | Dashboard | Live for admin and clinician: summary counts and daily trends from `/dashboard/summary` and `/dashboard/trends`, plus API health |
-| Patients | Live read-only list |
+| Patients | Live: server-side search and paging, a profile panel, and registration and editing for admin and clinician (read-only for scheduler) |
 | Providers | Live read-only list and detail |
 | Appointments | Synthetic in demo mode; in API mode the page states that the schedule is not connected |
 | FHIR Explorer, HL7 Integration, Audit Logs | Static informational placeholders |

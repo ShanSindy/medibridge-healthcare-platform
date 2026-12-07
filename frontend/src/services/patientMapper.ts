@@ -92,3 +92,11 @@ export function parsePatientList(payload: unknown): Patient[] {
     return mapApiPatient(item)
   })
 }
+
+/** Validates and maps a single patient (`GET /patients/{id}`, `POST`, `PUT`). */
+export function parsePatient(payload: unknown): Patient {
+  if (!isApiPatient(payload)) {
+    throw new ApiError('invalid_response', 'The MediBridge API returned an invalid patient record.')
+  }
+  return mapApiPatient(payload)
+}

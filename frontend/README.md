@@ -174,7 +174,7 @@ no credentials are stored in the code.
 | Area | Demo mode | API mode |
 |---|---|---|
 | Dashboard | Synthetic: summary cards, charts, schedule, activity | **Live API** for admin and clinician: summary counts and daily trends for the sections the role may see, and API health. Other roles see an explanation and API health only |
-| Patients | Synthetic | **Live API**: name, date of birth, gender |
+| Patients | Synthetic, read-only | **Live API**: server-side search and paging, profile, registration and editing (admin, clinician). Name, date of birth, gender and patient ID only |
 | Providers | Synthetic | **Live API**: name, specialty, email, phone, created date |
 | Appointments | Synthetic | Not connected: the page says so and shows no records |
 | FHIR Explorer, HL7 Integration, Audit Logs | Informational placeholders | Informational placeholders |
@@ -194,6 +194,34 @@ API responses are validated before display. A response that is not a list, or
 that contains a malformed record (for example an impossible date of birth such
 as `1990-02-30`), is rejected as a whole and shown as an error rather than
 partially displayed.
+
+## Patients
+
+In API mode the Patients page works on the server and never downloads the
+whole directory:
+
+- **Search:** last name and first name are case-insensitive prefix matches
+  (`family`, `given`); an identifier must match exactly, optionally as
+  `system|value`. Typing searches after a short pause and Enter searches at
+  once. A newer search cancels the older one, so a late response never
+  replaces the current results.
+- **Paging:** 25 patients per page with `limit`/`offset`; the total is the
+  backend's `X-Total-Count`. If the total shrinks below the current page,
+  the last page is shown.
+- **Profile:** opening a patient loads `GET /patients/{id}` in a side panel,
+  so it shows the stored record, or says that it no longer exists.
+- **Registration and editing** (`POST /patients`, `PUT /patients/{id}`) are
+  shown only to roles with `patients:write` (admin, clinician). A scheduler
+  can search and view; a viewer is told the page needs another role and no
+  patient request is made. Fields are checked in the browser first (names of
+  1-100 characters, a real date of birth not in the future, a gender); a failed
+  submit focuses an error summary that links to each field. Saving sends one
+  request at a time, and closing with unsaved changes asks first.
+- The backend does not version patient records, so saving an edit replaces
+  the stored record (the form says so). Deleting patients has no screen.
+
+Demo mode keeps the synthetic, read-only registry with its extra demo
+columns.
 
 ## Providers
 
@@ -315,6 +343,10 @@ computed in jsdom and is excluded there):
 - `services/auth.test.ts` — sign-in, invalid responses, expiry and sign-out
 - `services/patientMapper.test.ts` — validation and snake_case → camelCase mapping
 - `services/patients.test.ts` — demo vs API retrieval, 401/403, retries, invalid data
+- `api/patients.test.ts` — patient read, create and update requests, 404, invalid records
+- `lib/patientForm.test.ts` — registration and edit form rules and messages
+- `pages/PatientsPage.api.test.tsx` — API-mode patient management: server search and
+  paging, stale responses, profile, registration, editing and role-based actions
 - `services/providerMapper.test.ts` — provider validation, optional fields, mapping
 - `services/providers.test.ts` — provider list and detail: demo vs API, 401/403/404, network, invalid data
 - `lib/providerFilters.test.ts` — provider search, specialty and availability filters
@@ -407,10 +439,11 @@ Sign in again.
   their typed clients exist in `src/api/` but no page uses them.
 - The Providers page is read-only. Creating, editing and deleting providers
   is supported by the backend for admins but has no screen in the dashboard.
-- The Patients and Providers pages load the full list and filter it in the
-  browser, which suits small data sets only. The backend supports server-side
-  search and paging (typed in `src/api/directory.ts`); the pages do not use it
-  yet.
+- The Providers page loads the full list and filters it in the browser, which
+  suits small data sets only. The Patients page searches and pages on the
+  server.
+- Patient edits are not versioned by the backend: the last save wins.
+  Deleting patients has no screen.
 - The API returns five patient fields. MRN, contact details, care status,
   primary provider, visit history and registration date are demo-only.
 - There are no refresh tokens. Users sign in again after the token expires or

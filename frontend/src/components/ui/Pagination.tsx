@@ -7,13 +7,15 @@ interface PaginationProps {
   /** Plural noun for the rows, e.g. "patients". */
   noun: string
   onPageChange: (page: number) => void
+  /** Announce the visible range (default). Off when the page already has one status message for it. */
+  announce?: boolean
 }
 
 /**
  * Previous / next paging with the visible range announced politely. Hidden when everything fits on
  * one page. Buttons stay in the tab order when disabled would strand focus, so they use aria-disabled.
  */
-export function Pagination({ slice, noun, onPageChange }: PaginationProps) {
+export function Pagination({ slice, noun, onPageChange, announce = true }: PaginationProps) {
   const { page, pageCount, first, last, total } = slice
   if (pageCount <= 1) return null
 
@@ -25,7 +27,7 @@ export function Pagination({ slice, noun, onPageChange }: PaginationProps) {
       aria-label={`${noun} pages`}
       className="flex flex-wrap items-center justify-between gap-3 border-t border-line-subtle px-5 py-3"
     >
-      <p className="text-sm text-ink-muted tabular-nums" aria-live="polite">
+      <p className="text-sm text-ink-muted tabular-nums" aria-live={announce ? 'polite' : undefined}>
         <span className="font-medium text-ink">
           {first}–{last}
         </span>{' '}

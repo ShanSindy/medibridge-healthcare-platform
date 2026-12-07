@@ -50,6 +50,8 @@ export interface ApiRequestOptions {
   /** Bearer access token. Omitted for public endpoints such as login. */
   token?: string | null
   body?: BodyInit
+  /** A value sent as a JSON body (`Content-Type: application/json`); takes the place of `body`. */
+  json?: unknown
   query?: QueryParams
   /** `fhir` asks for `application/fhir+json`; both are accepted in the response. */
   accept?: 'json' | 'fhir'
@@ -173,7 +175,7 @@ export async function apiFetch(path: string, options: ApiRequestOptions = {}): P
   const {
     method = 'GET',
     token,
-    body,
+    json,
     query,
     accept = 'json',
     signal,
@@ -187,6 +189,11 @@ export async function apiFetch(path: string, options: ApiRequestOptions = {}): P
     Accept: accept === 'fhir' ? 'application/fhir+json, application/json;q=0.9' : 'application/json',
   }
   if (token) headers.Authorization = `Bearer ${token}`
+  let body = options.body
+  if (json !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(json)
+  }
 
   const controller = new AbortController()
   let timedOut = false

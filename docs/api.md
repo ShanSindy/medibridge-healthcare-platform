@@ -464,7 +464,7 @@ calls the backend in both modes. Nothing here describes a production-ready integ
 
 | Feature | Endpoints | Permission | Paging and filters | Ordering | Frontend status |
 |---|---|---|---|---|---|
-| Patient directory | `GET /patients` | `patients:read` (admin, clinician, scheduler) | `family`, `given`, `identifier`, `limit` 1-100, `offset`; `X-Total-Count` when filtered or paged | id | Live with `VITE_DATA_SOURCE=api` (`services/patients.ts`) |
+| Patient directory | `GET /patients` | `patients:read` (admin, clinician, scheduler) | `family`, `given`, `identifier`, `limit` 1-100, `offset`; `X-Total-Count` when filtered or paged | id | Live with `VITE_DATA_SOURCE=api`: the Patients page searches and pages on the server (`api/directory.ts`) |
 | Provider directory | `GET /providers`, `GET /providers/{id}` | `providers:read` (all roles) | `name`, `specialty`, `limit`, `offset`, `X-Total-Count` when filtered or paged | id | Live with `VITE_DATA_SOURCE=api` (`services/providers.ts`) |
 | Appointment schedule | `GET /appointments`, `GET /appointments/{id}` | `appointments:read` | `patient_id`, `provider_id`, `status`, `starts_from`, `starts_before`, `limit`, `offset` | starts_at, id | Typed client `api/appointments.ts`; the page is not connected and shows an unavailable state in API mode |
 | Dashboard overview | `GET /dashboard/summary` | `dashboard:read` plus domain reads | none | not applicable | Live on the Dashboard page with `VITE_DATA_SOURCE=api` (`api/dashboard.ts`), for admin and clinician |
