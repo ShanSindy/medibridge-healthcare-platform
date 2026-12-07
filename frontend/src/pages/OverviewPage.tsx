@@ -39,7 +39,7 @@ export function OverviewPage() {
   return DATA_SOURCE === 'api' ? <ApiOverview /> : <DemoOverview />
 }
 
-const fetchDemoStatus = () => getSystemStatus({ source: 'demo' })
+const fetchDemoStatus = (signal: AbortSignal) => getSystemStatus({ source: 'demo', signal })
 
 function DemoOverview() {
   const overview = useAsync(getDashboardOverview)

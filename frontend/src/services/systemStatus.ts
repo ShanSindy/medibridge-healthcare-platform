@@ -1,6 +1,6 @@
 import { DATA_SOURCE, type DataSource } from '../config/api'
 import { demoRequest } from './demoRequest'
-import { apiRequest } from './http'
+import { apiRequest, isCancellation } from './http'
 
 /**
  * `not_connected` means the dashboard is not configured to ask, and
@@ -27,8 +27,11 @@ const DEMO_NOT_CONNECTED = 'Demo mode does not contact the backend.'
  * failures are returned as `unavailable` checks rather than thrown, so the
  * status panel can always render.
  */
-export function getSystemStatus({ source = DATA_SOURCE }: { source?: DataSource } = {}): Promise<SystemStatus> {
-  return source === 'api' ? getApiStatus() : getDemoStatus()
+export function getSystemStatus({
+  source = DATA_SOURCE,
+  signal,
+}: { source?: DataSource; signal?: AbortSignal } = {}): Promise<SystemStatus> {
+  return source === 'api' ? getApiStatus(signal) : getDemoStatus()
 }
 
 async function getDemoStatus(): Promise<SystemStatus> {
@@ -65,10 +68,10 @@ function reportsHealthy(payload: unknown): boolean {
 }
 
 /** `GET /health` is public and reports only that the API process is up. */
-async function getApiStatus(): Promise<SystemStatus> {
+async function getApiStatus(signal?: AbortSignal): Promise<SystemStatus> {
   let api: SystemCheck
   try {
-    api = reportsHealthy(await apiRequest('/health'))
+    api = reportsHealthy(await apiRequest('/health', { signal }))
       ? { id: 'api', name: 'MediBridge API', state: 'operational', detail: 'GET /health reported healthy.' }
       : {
           id: 'api',
@@ -77,6 +80,8 @@ async function getApiStatus(): Promise<SystemStatus> {
           detail: 'GET /health responded but did not report a healthy status.',
         }
   } catch (error) {
+    // A cancelled probe says nothing about the API's health; let the caller discard it.
+    if (isCancellation(error)) throw error
     api = {
       id: 'api',
       name: 'MediBridge API',

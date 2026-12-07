@@ -1,6 +1,4 @@
-import { demoAppointments } from '../data/demo/appointments'
-import { demoPatients } from '../data/demo/patients'
-import { demoProviders } from '../data/demo/providers'
+import { loadDemoData } from '../data/demo/load'
 import { patientName, providerName } from '../lib/format'
 import type { Appointment, AppointmentDetails, Patient, Provider } from '../types/domain'
 import { demoRequest } from './demoRequest'
@@ -30,12 +28,12 @@ export function toAppointmentDetails(
 }
 
 /**
- * Lists appointments with patient and provider details, ordered by start time.
+ * Lists the synthetic demo appointments with patient and provider details, ordered by start time.
  *
- * Future integration: `GET {API_BASE_URL}/appointments` returns ids only, so
- * names will be resolved from the patients/providers endpoints (or a joined
- * backend view) before reaching the UI.
+ * Demo builds only: rejects in an API-mode build. The typed API client is `listAppointments` in
+ * api/appointments.ts; the schedule pages are not connected to it yet.
  */
-export function listAppointments(): Promise<AppointmentDetails[]> {
+export async function listDemoAppointments(): Promise<AppointmentDetails[]> {
+  const { demoAppointments, demoPatients, demoProviders } = await loadDemoData()
   return demoRequest(() => toAppointmentDetails(demoAppointments, demoPatients, demoProviders))
 }

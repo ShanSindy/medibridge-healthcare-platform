@@ -30,11 +30,16 @@ describe('buildUrl', () => {
 })
 
 describe('extractErrorDetail', () => {
-  it('reads FastAPI string and validation-list details', () => {
+  it('reads recognised FastAPI details and rebuilds validation lists from their structure', () => {
     expect(extractErrorDetail({ detail: 'Patient not found' })).toBe('Patient not found')
-    expect(extractErrorDetail({ detail: [{ msg: 'field required' }, { msg: 'bad date' }] })).toBe(
-      'field required; bad date',
-    )
+    expect(
+      extractErrorDetail({
+        detail: [
+          { loc: ['body', 'date_of_birth'], msg: 'Input should be a valid date', type: 'date_parsing' },
+          { loc: ['query', 'limit'], msg: 'Input should be less than or equal to 100', type: 'less_than_equal' },
+        ],
+      }),
+    ).toBe('Date of birth must be a valid date; limit is too large.')
   })
 
   it('returns null when there is no usable detail', () => {

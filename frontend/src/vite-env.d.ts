@@ -7,6 +7,9 @@ interface ImportMetaEnv {
   readonly VITE_API_BASE_URL?: string
 }
 
+/** `'demo'` or `'api'`, replaced at build time from VITE_DATA_SOURCE (see vite.config.ts). */
+declare const __MEDIBRIDGE_DATA_SOURCE__: 'demo' | 'api'
+
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }

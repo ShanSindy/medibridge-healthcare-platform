@@ -3,6 +3,7 @@ import { Card } from '../components/ui/Card'
 import { Icon, type IconName } from '../components/ui/Icon'
 import { Callout, CodeBlock } from '../components/ui/Misc'
 import { EmptyState } from '../components/ui/States'
+import { HL7_EXAMPLE_MESSAGE } from '../content/examples'
 
 const PIPELINE: Array<{ icon: IconName; title: string; detail: string }> = [
   { icon: 'arrows', title: 'Receive', detail: 'Inbound message posted to POST /hl7/adt.' },
@@ -21,11 +22,6 @@ const MESSAGE_TYPES = [
   { type: 'ADT^A08', name: 'Update patient information', supported: true },
   { type: 'Other ADT / ORM / ORU / SIU', name: 'Rejected as unsupported', supported: false },
 ]
-
-const SAMPLE_MESSAGE = `MSH|^~\\&|DEMO_REG|NORTHSIDE|MEDIBRIDGE|MEDIBRIDGE|20261115083000||ADT^A04|DEMO000123|P|2.5.1
-EVN|A04|20261115083000
-PID|1||DEMO-100221^^^MEDIBRIDGE^MR||Farouk^Leila||19930406|F
-PV1|1|O`
 
 export function Hl7IntegrationPage() {
   return (
@@ -81,7 +77,7 @@ export function Hl7IntegrationPage() {
           description="Synthetic example for illustration — not a real patient."
           className="lg:col-span-3"
         >
-          <CodeBlock label="HL7 v2.5.1 (pipe-delimited)" code={SAMPLE_MESSAGE} />
+          <CodeBlock label="HL7 v2.5.1 (pipe-delimited, educational example)" code={HL7_EXAMPLE_MESSAGE} />
         </Card>
       </div>
 

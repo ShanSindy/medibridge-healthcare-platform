@@ -59,7 +59,8 @@ export function PatientsPage() {
 /* Demo mode                                                           */
 /* ------------------------------------------------------------------ */
 
-const fetchDemoDirectory = () => Promise.all([listPatients({ source: 'demo' }), listProviders({ source: 'demo' })])
+const fetchDemoDirectory = (signal: AbortSignal) =>
+  Promise.all([listPatients({ source: 'demo', signal }), listProviders({ source: 'demo', signal })])
 
 function DemoPatientsView() {
   const { state, reload } = useAsync(fetchDemoDirectory)
@@ -82,7 +83,7 @@ function ApiPatientsView() {
   return <ApiPatientList key={session.id} session={session} />
 }
 
-const fetchApiPatients = () => listPatients({ source: 'api' })
+const fetchApiPatients = (signal: AbortSignal) => listPatients({ source: 'api', signal })
 
 function ApiPatientList({ session }: { session: AuthSession }) {
   const { state, reload } = useAsync(fetchApiPatients)

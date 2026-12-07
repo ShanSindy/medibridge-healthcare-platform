@@ -1,12 +1,4 @@
-import {
-  demoActivity,
-  demoHl7RejectedHoursAgo,
-  demoHl7VolumeByHourOfDay,
-  demoIntegrationMetrics,
-} from '../data/demo/activity'
-import { demoAppointments } from '../data/demo/appointments'
-import { demoPatients } from '../data/demo/patients'
-import { demoProviders } from '../data/demo/providers'
+import { loadDemoData } from '../data/demo/load'
 import { atDayOffset, DEMO_NOW, isSameLocalDay } from '../lib/clock'
 import type { AppointmentStatus, DashboardOverview } from '../types/domain'
 import { toAppointmentDetails } from './appointments'
@@ -14,12 +6,21 @@ import { appointmentsByDay, hl7ByHour, patientDemographics, registrationsByMonth
 import { demoRequest } from './demoRequest'
 
 /**
- * Aggregated data for the dashboard.
+ * Aggregated data for the demo dashboard, derived from the synthetic in-browser records.
  *
- * Demo only: the backend has no summary, trend or activity-feed endpoint,
- * so every figure here is derived from the synthetic in-browser records.
+ * Demo builds only: rejects in an API-mode build. The backend's summary and trend endpoints are
+ * typed in api/dashboard.ts; it has no activity feed.
  */
-export function getDashboardOverview(): Promise<DashboardOverview> {
+export async function getDashboardOverview(): Promise<DashboardOverview> {
+  const {
+    demoActivity,
+    demoAppointments,
+    demoHl7RejectedHoursAgo,
+    demoHl7VolumeByHourOfDay,
+    demoIntegrationMetrics,
+    demoPatients,
+    demoProviders,
+  } = await loadDemoData()
   return demoRequest(() => {
     const weekEnd = atDayOffset(7, 23, 59)
     const byStatus: Record<AppointmentStatus, number> = { scheduled: 0, completed: 0, cancelled: 0 }

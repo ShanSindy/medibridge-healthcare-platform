@@ -40,10 +40,15 @@ The data source is chosen at build/start time with `VITE_DATA_SOURCE`.
 | Mode | Value | Dashboard, Patients and Providers | Everything else |
 |---|---|---|---|
 | Demo (default) | `demo` or unset | Synthetic records | Synthetic records |
-| API | `api` | Live `GET /patients`, `GET /providers` and `GET /health` (sign-in required for records) | Synthetic records |
+| API | `api` | Live `GET /patients`, `GET /providers` and `GET /health` (sign-in required for records) | Not connected yet; no records shown |
 
 Any value other than `api` falls back to demo mode. The top bar always shows
 which mode is active.
+
+The mode is fixed when the app is built. An API-mode build does not contain
+the synthetic datasets at all: they are loaded on demand only in demo builds
+(`src/data/demo/load.ts`), and `build-separation.test.ts` builds both modes
+and checks the output.
 
 ### Demo mode
 
@@ -171,12 +176,13 @@ no credentials are stored in the code.
 | Dashboard | Synthetic: summary cards, charts, schedule, activity | **Live API**: patient total and demographics, API health. Other sections are hidden |
 | Patients | Synthetic | **Live API**: name, date of birth, gender |
 | Providers | Synthetic | **Live API**: name, specialty, email, phone, created date |
-| Appointments | Synthetic | Synthetic |
+| Appointments | Synthetic | Not connected: the page says so and shows no records |
 | FHIR Explorer, HL7 Integration, Audit Logs | Informational placeholders | Informational placeholders |
 | Settings | Saved in the browser only | Saved in the browser only |
 
 A failed API request is always shown as an error with a retry button. Demo
-records are never substituted for live data.
+records are never substituted for live data, and an API-mode build has none
+to substitute.
 
 The backend patient endpoint returns only `id`, `first_name`, `last_name`,
 `date_of_birth` and `gender`. In API mode the dashboard does **not** invent
@@ -246,10 +252,12 @@ In demo mode the Dashboard shows:
 The charts are built from plain HTML and CSS, with no chart library. Every
 figure is computed from the synthetic records in `src/data/demo/`.
 
-In API mode the Dashboard shows only what the backend can actually answer:
-the patient total and demographics from `GET /patients`, and whether the API
-responds to `GET /health`. The backend has no summary, trend or activity
-endpoints, so those sections are hidden rather than filled with demo data.
+In API mode the Dashboard shows only what it currently reads from the
+backend: the patient total and demographics from `GET /patients`, and whether
+the API responds to `GET /health`. The backend's summary and trend endpoints
+are typed in `src/api/dashboard.ts` but not yet connected to this page, and
+there is no activity-feed endpoint, so those sections are hidden rather than
+filled with demo data.
 The health endpoint does not report on the database or the HL7/FHIR
 endpoints, so System status marks them "Not reported" instead of healthy.
 
@@ -299,10 +307,15 @@ that reports `c:\` instead of `C:\`.
 
 ```
 src/
+  api/          typed API layer: response validation, pagination results,
+                dashboard, appointments, patient/provider search, HL7 and
+                audit activity, FHIR search with safe link following
   components/   layout (sidebar, top bar), ui primitives, charts, dashboard
                 cards, auth, domain badges
   config/       data source and API base URL
-  data/demo/    synthetic demo records
+  content/      educational FHIR and HL7 examples (documentation only,
+                never used as data)
+  data/demo/    synthetic demo records (demo builds only, via load.ts)
   auth/         route access policy, route guard, permission mirror
   hooks/        async data loading, hash routing, auth session
   lib/          formatting, dates, class-name helpers
@@ -314,8 +327,24 @@ src/
   types/        domain models
 ```
 
-Pages talk only to `src/services/`. Swapping a page from demo data to the API
-does not change its components.
+Pages talk to `src/services/` and `src/api/`, never to `fetch` directly. Every
+authenticated call goes through `services/authorizedRequest.ts`, so session
+expiry and the discarding of responses from an ended session work the same
+everywhere. Requests accept an `AbortSignal`; `useAsync` cancels the previous
+request when a newer one starts or the page unmounts, ignores stale results,
+and never shows a cancellation as an error. Errors are `ApiError`s with a
+`kind` (`unauthorized`, `forbidden`, `not_found`, `validation`, `conflict`,
+`rate_limited`, `server`, `network`, `timeout`, `cancelled`,
+`invalid_response`, `unavailable`). Failed requests are never retried
+automatically, and nothing is cached between page visits.
+
+Error messages shown to users are written by this client. Backend text is
+shown only when it exactly matches one of the backend's fixed messages (for
+example "Patient not found"), and validation errors are rebuilt from their
+structured type and field name (`services/errorMessages.ts`); anything else
+gets a generic message, so identifiers, submitted values or internal errors
+in a response never reach the screen. Redirects are not followed, so the
+access token is only ever sent to the configured API.
 
 ## Troubleshooting
 
@@ -345,12 +374,14 @@ Sign in again.
 ## Known limitations
 
 - Only the Dashboard, Patients and Providers pages use the API. Appointments,
-  FHIR Explorer, HL7 Integration and Audit Logs do not call the backend yet.
+  FHIR Explorer, HL7 Integration and Audit Logs do not call the backend yet;
+  their typed clients exist in `src/api/` but no page uses them.
 - The Providers page is read-only. Creating, editing and deleting providers
   is supported by the backend for admins but has no screen in the dashboard.
-- `GET /providers` has no pagination or server-side search either.
-- `GET /patients` has no pagination or server-side search. The page loads the
-  full list and filters it in the browser, which suits small data sets only.
+- The Patients and Providers pages load the full list and filter it in the
+  browser, which suits small data sets only. The backend supports server-side
+  search and paging (typed in `src/api/directory.ts`); the pages do not use it
+  yet.
 - The API returns five patient fields. MRN, contact details, care status,
   primary provider, visit history and registration date are demo-only.
 - There are no refresh tokens. Users sign in again after the token expires or

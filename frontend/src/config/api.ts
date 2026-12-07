@@ -1,11 +1,10 @@
 /**
  * API configuration.
  *
- * `VITE_DATA_SOURCE` selects where the Patients page reads from:
+ * `VITE_DATA_SOURCE` selects the data source, fixed at build time (see vite.config.ts):
  *   - `demo` (default): synthetic in-browser data, no network access.
- *   - `api`: the MediBridge FastAPI backend at `VITE_API_BASE_URL`.
- *
- * All other pages use synthetic demo data in both modes.
+ *   - `api`: the MediBridge FastAPI backend at `VITE_API_BASE_URL`. The build contains no
+ *     synthetic datasets; pages not yet connected to the API say so instead of showing data.
  */
 
 export type DataSource = 'demo' | 'api'
@@ -33,6 +32,7 @@ export function resolveApiBaseUrl(raw: string | undefined): string {
   return DEFAULT_API_BASE_URL
 }
 
-export const DATA_SOURCE: DataSource = resolveDataSource(import.meta.env.VITE_DATA_SOURCE)
+/** Fixed at build time from VITE_DATA_SOURCE with the rule above (see vite.config.ts). */
+export const DATA_SOURCE: DataSource = __MEDIBRIDGE_DATA_SOURCE__
 
 export const API_BASE_URL: string = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL)

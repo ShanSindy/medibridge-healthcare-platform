@@ -36,8 +36,8 @@ function ApiProvidersView() {
   return <ProviderDirectoryView key={session.id} source="api" user={session.user} />
 }
 
-const fetchDemoProviders = () => listProviders({ source: 'demo' })
-const fetchApiProviders = () => listProviders({ source: 'api' })
+const fetchDemoProviders = (signal: AbortSignal) => listProviders({ source: 'demo', signal })
+const fetchApiProviders = (signal: AbortSignal) => listProviders({ source: 'api', signal })
 
 function ProviderDirectoryView({ source, user }: { source: DataSource; user: AuthUser | null }) {
   const { state, reload, refresh, refreshing, lastSuccessAt } = useAsync(
