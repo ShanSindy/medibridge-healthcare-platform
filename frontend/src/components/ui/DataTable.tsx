@@ -22,7 +22,8 @@ interface DataTableProps<T> {
 }
 
 /**
- * Semantic, horizontally scrollable table.
+ * Semantic, horizontally scrollable table. Cells are 16 px apart with 20 px at the edges, matching
+ * the card padding.
  * The scroll region is keyboard-focusable so it can be scrolled without a mouse. It is also the
  * containing block (`relative`), so visually hidden header text (absolutely positioned) scrolls
  * with the table instead of widening the page on narrow screens.
@@ -46,7 +47,7 @@ export function DataTable<T>({ caption, columns, rows, getRowKey, emptyState, mi
                 key={column.key}
                 scope="col"
                 className={cx(
-                  'px-5 py-3 text-overline font-semibold whitespace-nowrap text-ink-muted uppercase',
+                  'px-4 py-2.5 text-xs font-semibold whitespace-nowrap text-ink-secondary first:pl-5 last:pr-5',
                   column.className,
                 )}
               >
@@ -59,7 +60,7 @@ export function DataTable<T>({ caption, columns, rows, getRowKey, emptyState, mi
           {rows.map((row) => (
             <tr key={getRowKey(row)} className="transition-colors hover:bg-surface-sunken">
               {columns.map((column) => (
-                <td key={column.key} className={cx('px-5 py-3.5 align-middle text-ink', column.className)}>
+                <td key={column.key} className={cx('px-4 py-3 align-middle text-ink first:pl-5 last:pr-5', column.className)}>
                   {column.cell(row)}
                 </td>
               ))}

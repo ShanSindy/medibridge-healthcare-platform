@@ -55,7 +55,7 @@ describe('Patients — paging', () => {
   it('counts matches, not shown rows, when a filter narrows the list', async () => {
     render(<PatientsPage />)
     await screen.findByRole('table')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by gender' }), 'female')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Gender' }), 'female')
     const count = screen.getByText((_, el) => el?.tagName === 'P' && /^\d+ of \d+ patients match$/.test(el.textContent ?? ''))
     const [matched, total] = (count.textContent ?? '').match(/\d+/g)!.map(Number)
     expect(matched).toBe(bodyRows().length)

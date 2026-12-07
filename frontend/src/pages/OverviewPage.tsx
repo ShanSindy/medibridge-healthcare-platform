@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react'
 import { AppointmentStatusBadge } from '../components/domain/StatusBadges'
 import { ApiOverview } from '../components/dashboard/ApiOverview'
+import { AboutFigures } from '../components/dashboard/AboutFigures'
 import { DashboardToolbar } from '../components/dashboard/DashboardToolbar'
 import { SystemStatusCard } from '../components/dashboard/SystemStatusCard'
 import {
@@ -13,10 +15,11 @@ import { Badge } from '../components/ui/Badge'
 import { Card } from '../components/ui/Card'
 import { Icon, type IconName } from '../components/ui/Icon'
 import { DemoBadge } from '../components/ui/Misc'
-import { StatCard } from '../components/ui/StatCard'
+import { StatCard, StatGrid } from '../components/ui/StatCard'
 import { EmptyState } from '../components/ui/States'
 import { DATA_SOURCE } from '../config/api'
 import { useAsync } from '../hooks/useAsync'
+import { DEMO_NOW } from '../lib/clock'
 import { cx, focusRing } from '../lib/cx'
 import {
   durationMinutes,
@@ -51,6 +54,8 @@ function DemoOverview() {
     status.refresh()
   }
 
+  const systemStatus = <SystemStatusCard state={status.state} checkedAt={status.lastSuccessAt} />
+
   return (
     <div className="space-y-6">
       <DashboardToolbar
@@ -67,24 +72,42 @@ function DemoOverview() {
         loadingLabel="Loading dashboard"
         errorTitle="Unable to load dashboard"
       >
-        {(data) => <OverviewContent data={data} />}
+        {(data) => <OverviewContent data={data} systemStatus={systemStatus} />}
       </AsyncContent>
 
-      <SystemStatusCard state={status.state} checkedAt={status.lastSuccessAt} />
+      {/* Placed beside the activity feed once the dashboard has loaded; on its own until then. */}
+      {overview.state.status !== 'success' && systemStatus}
     </div>
   )
 }
 
-function OverviewContent({ data }: { data: DashboardOverview }) {
-  const { summary, trends, demographics, todaysAppointments, recentActivity } = data
+/** Specialties with their provider counts, as a compact two-column list (the counts are small and similar). */
+function SpecialtyList({ rows }: { rows: DashboardOverview['providersBySpecialty'] }) {
+  return (
+    <ul aria-label="Providers by specialty" className="grid gap-x-6 sm:grid-cols-2">
+      {rows.map((row) => (
+        <li key={row.label} className="flex items-baseline justify-between gap-3 border-b border-line-subtle py-2 text-sm">
+          <span data-label className="min-w-0 text-ink">
+            {row.label}
+          </span>
+          <span data-count className="font-semibold text-ink tabular-nums">
+            {row.count}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function OverviewContent({ data, systemStatus }: { data: DashboardOverview; systemStatus: ReactNode }) {
+  const { summary, trends, demographics, todaysAppointments, recentActivity, providersBySpecialty } = data
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <StatGrid>
         <StatCard
           label="Total patients"
           value={formatNumber(summary.patients.total)}
-          icon="users"
           detail={`${summary.patients.active} active · ${summary.patients.pending} pending intake`}
           href={routeHref('/patients')}
           linkLabel="View patients"
@@ -92,34 +115,63 @@ function OverviewContent({ data }: { data: DashboardOverview }) {
         <StatCard
           label="Providers"
           value={formatNumber(summary.providers.total)}
-          icon="stethoscope"
-          detail={`${summary.providers.acceptingNewPatients} accepting new patients`}
+          detail={`${summary.providers.acceptingNewPatients} accepting new patients · ${providersBySpecialty.length} specialties`}
           href={routeHref('/providers')}
           linkLabel="View directory"
         />
         <StatCard
           label="Upcoming appointments"
           value={formatNumber(summary.appointments.upcomingWeek)}
-          icon="calendar"
-          detail={`Next 7 days · ${summary.appointments.today} on today’s schedule`}
+          detail={`Scheduled in the next 7 days · ${summary.appointments.today} on today’s schedule`}
           href={routeHref('/appointments')}
-          linkLabel="View schedule"
+          linkLabel="Open calendar"
         />
         <StatCard
           label="HL7 messages (24h)"
           value={formatNumber(summary.integration.hl7Messages24h)}
-          icon="activity"
           detail={`${summary.integration.hl7Failures24h} rejected · ${formatNumber(summary.integration.fhirRequests24h)} FHIR requests`}
           href={routeHref('/hl7')}
           linkLabel="Integration details"
         />
+      </StatGrid>
+
+      {/* Primary: today's work, with the care team and population beside it. */}
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Card
+          title="Today’s schedule"
+          description={`${todaysAppointments.length} appointments across all providers`}
+          className="xl:col-span-2"
+          bodyClassName="p-0"
+          actions={<TextLink href={routeHref('/appointments')}>Open calendar</TextLink>}
+        >
+          <TodaySummary appointments={todaysAppointments} />
+          <TodaySchedule appointments={todaysAppointments} />
+        </Card>
+
+        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-1 xl:content-start">
+          <Card
+            title="Providers by specialty"
+            description={`${summary.providers.total} providers in ${providersBySpecialty.length} specialties`}
+            actions={<TextLink href={routeHref('/providers')}>Directory</TextLink>}
+          >
+            <SpecialtyList rows={providersBySpecialty} />
+          </Card>
+          <DemographicsCard demographics={demographics} />
+        </div>
       </div>
 
+      {/* Scheduling: activity over time beside the overall status mix. */}
       <div className="grid gap-6 lg:grid-cols-3">
         <AppointmentActivityCard days={trends.appointmentsByDay} className="lg:col-span-2" />
-        <DemographicsCard demographics={demographics} />
+        <Card
+          title="Appointments by status"
+          description={`All ${summary.appointments.total} appointments in the demo schedule`}
+        >
+          <StatusBreakdown counts={summary.appointments.byStatus} total={summary.appointments.total} />
+        </Card>
       </div>
 
+      {/* Population growth and interoperability throughput. */}
       <div className="grid gap-6 lg:grid-cols-2">
         <RegistrationTrendCard
           months={trends.registrationsByMonth}
@@ -128,39 +180,68 @@ function OverviewContent({ data }: { data: DashboardOverview }) {
         <Hl7ActivityCard hours={trends.hl7ByHour} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card
-          title="Today’s schedule"
-          description={`${todaysAppointments.length} appointments across all providers`}
-          className="lg:col-span-2"
-          bodyClassName="p-0"
-          actions={<TextLink href={routeHref('/appointments')}>All appointments</TextLink>}
-        >
-          <TodaySchedule appointments={todaysAppointments} />
-        </Card>
-
-        <Card title="Recent activity" description="Platform and integration events" bodyClassName="p-0">
+      {/* Events beside the platform's state: what the backend offers and whether its services respond. */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Recent activity" description="Platform and integration events (synthetic)" bodyClassName="p-0">
           <ActivityFeed events={recentActivity} />
         </Card>
+        <div className="grid content-start gap-6">
+          <Card
+            title="Integration readiness"
+            description="Backend capabilities and whether this dashboard uses them"
+            bodyClassName="p-0"
+          >
+            <IntegrationReadiness />
+          </Card>
+          {systemStatus}
+        </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card
-          title="Appointments overview"
-          description={`Status of ${summary.appointments.total} appointments in the demo schedule`}
-        >
-          <StatusBreakdown counts={summary.appointments.byStatus} total={summary.appointments.total} />
-        </Card>
+      <AboutFigures
+        items={[
+          ['Data', 'A synthetic demo dataset generated in the browser; dates are relative to when the page loaded. No real patient information.'],
+          ['Time', 'Days and times are in your local time zone.'],
+          ['Upcoming appointments', 'Scheduled (not cancelled) visits starting from now through the end of the seventh day.'],
+          ['HL7 messages (24h)', 'HL7 v2 messages received in the last 24 hours; rejected messages failed validation and were not applied.'],
+          ['Providers by specialty', 'Each provider counted once, by their primary specialty.'],
+        ]}
+      />
+    </div>
+  )
+}
 
-        <Card
-          title="Integration readiness"
-          description="Backend capabilities and their dashboard integration status"
-          className="lg:col-span-2"
-          bodyClassName="p-0"
-        >
-          <IntegrationReadiness />
-        </Card>
-      </div>
+/** Today's status mix, visit types and the next visit, above the day's list. */
+function TodaySummary({ appointments }: { appointments: AppointmentDetails[] }) {
+  if (appointments.length === 0) return null
+  const count = (status: AppointmentStatus) => appointments.filter((item) => item.status === status).length
+  const telehealth = appointments.filter((item) => item.mode === 'telehealth').length
+  const next = appointments.find((item) => item.status === 'scheduled' && new Date(item.startsAt) >= DEMO_NOW)
+  const cells: Array<[string, string]> = [
+    ['Scheduled', String(count('scheduled'))],
+    ['Completed', String(count('completed'))],
+    ['Cancelled', String(count('cancelled'))],
+    ['Telehealth', String(telehealth)],
+  ]
+  return (
+    <div className="flex flex-col gap-3 border-b border-line-subtle bg-surface-sunken px-5 py-3 sm:flex-row sm:items-center">
+      <dl className="grid flex-1 grid-cols-4 gap-2">
+        {cells.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-xs text-ink-muted">{label}</dt>
+            <dd className="text-lg font-semibold text-ink tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-sm text-ink-secondary sm:max-w-64 sm:border-l sm:border-line sm:pl-4">
+        {next ? (
+          <>
+            <span className="block text-xs text-ink-muted">Next visit</span>
+            <span className="font-medium text-ink">{formatTime(next.startsAt)}</span> · {next.patientName}
+          </>
+        ) : (
+          'No more scheduled visits today.'
+        )}
+      </p>
     </div>
   )
 }
@@ -283,7 +364,7 @@ function StatusBreakdown({ counts, total }: { counts: Record<AppointmentStatus, 
               <span className="font-semibold text-ink">{count}</span> · {percent}%
             </dd>
             <dd aria-hidden="true" className="col-span-2 mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-sunken">
-              <div className="h-full rounded-full bg-brand-500" style={{ width: `${percent}%` }} />
+              <div className="h-full rounded-full bg-accent" style={{ width: `${percent}%` }} />
             </dd>
           </div>
         )

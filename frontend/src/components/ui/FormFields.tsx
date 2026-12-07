@@ -13,28 +13,30 @@ interface SearchFieldProps {
   className?: string
 }
 
-/** Search input with a visually hidden (but accessible) label. */
+/** Search input with a visible label above it, like the other toolbar controls. */
 export function SearchField({ label, value, onChange, placeholder, className }: SearchFieldProps) {
   const id = useId()
   return (
-    <div className={cx('relative', className)}>
-      <label htmlFor={id} className="sr-only">
+    <div className={className}>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-ink">
         {label}
       </label>
-      <Icon
-        name="search"
-        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted"
-      />
-      <input
-        id={id}
-        type="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        autoComplete="off"
-        spellCheck={false}
-        className={cx(controlClasses, 'pr-3 pl-9')}
-      />
+      <div className="relative">
+        <Icon
+          name="search"
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted"
+        />
+        <input
+          id={id}
+          type="search"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={placeholder}
+          autoComplete="off"
+          spellCheck={false}
+          className={cx(controlClasses, 'pr-3 pl-9')}
+        />
+      </div>
     </div>
   )
 }

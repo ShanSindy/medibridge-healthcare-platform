@@ -3,10 +3,15 @@
 /*
  * MediBridge design tokens.
  *
- * Components use the semantic tokens (ink, surface, line, status, accent); the raw navy and
- * brand (teal) ramps remain for the few places that need a specific step. Contrast of every
- * text token was measured against every surface token (see frontend/README.md, "Design system"):
- * text tokens are at least 4.5:1, control borders and the focus ring at least 3:1.
+ * Components use only the semantic tokens (ink, surface, line, status, accent, chart, code, brand
+ * mark, overlay); the raw navy and brand (teal) ramps are palette sources for these tokens and are
+ * not used by components. Every semantic colour has a light value (here) and a dark value (the
+ * :root[data-theme='dark'] block below). Contrast of every text token was measured against every
+ * surface token in both themes (see docs/design-system.md, "Contrast"): text at least 4.5:1,
+ * control borders, the focus ring and chart marks at least 3:1.
+ *
+ * Themes: public/theme-init.js sets data-theme on <html> before the first paint (Light, Dark, or
+ * the operating-system preference for System); src/theme/theme.ts keeps it in sync at runtime.
  *
  * Breakpoints are Tailwind's defaults: sm 40rem (640px), md 48rem (768px), lg 64rem (1024px),
  * xl 80rem (1280px). Navigation: a drawer below md, an icon rail from md, the full sidebar from lg.
@@ -16,14 +21,22 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, Consolas, monospace;
 
-  /* Type scale additions (Tailwind's text-xs … text-3xl remain). Body copy is text-sm (14px). */
-  --text-overline: 0.6875rem;
+  /*
+   * Type scale. text-sm is the body size (15px) and text-xs the smallest size in use (13px), for
+   * secondary metadata only. Both are raised from Tailwind's defaults (14px / 12px) for clinical
+   * reading at a distance; everything is in rem, so browser zoom and font-size settings scale it.
+   */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.375rem;
+  --text-overline: 0.75rem;
   --text-overline--line-height: 1rem;
   --text-overline--letter-spacing: 0.06em;
-  --text-section: 0.9375rem;
-  --text-section--line-height: 1.375rem;
-  --text-page-title: 1.5rem;
-  --text-page-title--line-height: 2rem;
+  --text-section: 1rem;
+  --text-section--line-height: 1.5rem;
+  --text-page-title: 1.625rem;
+  --text-page-title--line-height: 2.125rem;
   --text-page-title--letter-spacing: -0.015em;
 
   /* Raw ramps. */
@@ -95,6 +108,26 @@
   --color-neutral-line: #d3dae3;
   --color-neutral-fg: #3b4a63;
 
+  /* Chart marks (categorical, fixed order) and the reserved critical colour; at least 3:1 on surfaces. */
+  --color-chart-1: #0f9f97;
+  --color-chart-2: #4a6fd0;
+  --color-chart-3: #c9861a;
+  --color-chart-critical: #e0526a;
+
+  /* Code samples: a dark panel in both themes. */
+  --color-code-bg: #0a1222;
+  --color-code-line: #1c2943;
+  --color-code-ink: #e4eaf4;
+  --color-code-muted: #9fb0cf;
+
+  /* Brand mark (SVG fills). */
+  --color-brand-mark: #121c31;
+  --color-brand-mark-cross: #ffffff;
+  --color-brand-mark-arc: #3fb3ad;
+
+  /* Scrim behind dialogs and the navigation drawer. */
+  --color-overlay: rgb(10 18 34 / 0.45);
+
   /* Radii: controls (buttons, inputs, nav items) and panels (cards, dialogs, states). */
   --radius-control: 0.5rem;
   --radius-panel: 0.75rem;
@@ -111,6 +144,77 @@
 
   /* Motion: short, functional transitions only; disabled under prefers-reduced-motion. */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/*
+ * Dark theme: the same semantic tokens with dark values. Neutral blue-grey surfaces (not black),
+ * desaturated accent and status colours, lighter chart marks. In @layer base, which follows
+ * Tailwind's theme layer, so these declarations win over the light values.
+ */
+@layer base {
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+
+    --color-canvas: #0f141c;
+    --color-surface: #161d28;
+    --color-surface-sunken: #121821;
+    --color-surface-hover: #1f2835;
+
+    --color-ink: #e7ecf3;
+    --color-ink-secondary: #c3ccd8;
+    --color-ink-muted: #9ba7b7;
+    --color-ink-disabled: #5f6b7c;
+    --color-ink-inverse: #0f141c;
+
+    --color-line-subtle: #1f2733;
+    --color-line: #2a3441;
+    --color-line-strong: #3a4656;
+    --color-line-control: #75839a;
+
+    --color-accent: #3fb3ad;
+    --color-accent-hover: #5cc4be;
+    --color-accent-subtle: #11302f;
+    --color-accent-line: #1f5a57;
+    --color-accent-ink: #6fd3cb;
+    --color-focus: #5cc4be;
+
+    --color-success-bg: #0f2a1e;
+    --color-success-line: #235a3f;
+    --color-success-fg: #6fd3a0;
+    --color-warning-bg: #2d2210;
+    --color-warning-line: #6b4f1a;
+    --color-warning-fg: #f0c069;
+    --color-danger-bg: #331519;
+    --color-danger-line: #7a2e39;
+    --color-danger-fg: #f58f9b;
+    --color-danger-hover: #f7a9b2;
+    --color-info-bg: #10233a;
+    --color-info-line: #275380;
+    --color-info-fg: #93c3f2;
+    --color-neutral-bg: #1c2430;
+    --color-neutral-line: #364253;
+    --color-neutral-fg: #c3ccd8;
+
+    --color-chart-1: #2bb3aa;
+    --color-chart-2: #a2baf8;
+    --color-chart-3: #dba046;
+    --color-chart-critical: #f0707f;
+
+    --color-code-bg: #0b1017;
+    --color-code-line: #232c38;
+    --color-code-ink: #dfe6ef;
+    --color-code-muted: #93a1b3;
+
+    --color-brand-mark: #26344d;
+    --color-brand-mark-cross: #ffffff;
+    --color-brand-mark-arc: #5cc4be;
+
+    --color-overlay: rgb(0 0 0 / 0.6);
+
+    --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-raised: 0 4px 12px rgb(0 0 0 / 0.4);
+    --shadow-overlay: 0 16px 40px rgb(0 0 0 / 0.55);
+  }
 }
 
 @layer base {

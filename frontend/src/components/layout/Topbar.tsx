@@ -31,7 +31,7 @@ export function Topbar({ section, pageLabel, onOpenMenu, menuOpen, menuButtonRef
           className="-ml-2 lg:hidden"
         />
 
-        <BrandMark className="size-7 md:hidden" />
+        <BrandMark className="hidden size-7 sm:block md:hidden" />
 
         <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
           <ol className="flex items-center gap-1.5 text-sm">
@@ -45,7 +45,7 @@ export function Topbar({ section, pageLabel, onOpenMenu, menuOpen, menuButtonRef
           </ol>
         </nav>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           {DATA_SOURCE === 'api' ? <ApiModeStatus /> : <DemoModeStatus />}
         </div>
       </div>
@@ -92,7 +92,8 @@ function ApiModeStatus() {
             </Button>
           </>
         ) : (
-          <p className="text-sm text-ink-muted">Not signed in</p>
+          // Below sm the page's own sign-in form says this; the header keeps room for the page name.
+          <p className="hidden text-sm text-ink-muted sm:block">Not signed in</p>
         )}
       </div>
     </>

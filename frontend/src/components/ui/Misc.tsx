@@ -70,11 +70,11 @@ interface CodeBlockProps {
 /** Scrollable, keyboard-focusable code sample. */
 export function CodeBlock({ label, code }: CodeBlockProps) {
   return (
-    <figure className="overflow-hidden rounded-control border border-navy-800 bg-navy-950">
-      <figcaption className="border-b border-navy-800 px-4 py-2 text-xs font-medium text-navy-300">{label}</figcaption>
+    <figure className="min-w-0 overflow-hidden rounded-control border border-code-line bg-code-bg">
+      <figcaption className="border-b border-code-line px-4 py-2 text-xs font-medium text-code-muted">{label}</figcaption>
       <pre
         tabIndex={0}
-        className="overflow-x-auto p-4 font-mono text-[12.5px] leading-relaxed text-navy-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-400"
+        className="overflow-x-auto p-4 font-mono text-[0.8125rem] leading-relaxed text-code-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       >
         <code>{code}</code>
       </pre>

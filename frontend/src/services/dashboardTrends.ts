@@ -115,3 +115,12 @@ export function patientDemographics(
 
   return { gender, ageGroups }
 }
+
+/** Providers per specialty, largest group first and then alphabetically. */
+export function providersBySpecialty(providers: Array<{ specialty: string }>): CountSlice[] {
+  const counts = new Map<string, number>()
+  for (const { specialty } of providers) counts.set(specialty, (counts.get(specialty) ?? 0) + 1)
+  return [...counts]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+}

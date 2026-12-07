@@ -23,7 +23,14 @@ export interface AppRoute {
   section: NavSection
   /** Who may open the page; navigation and the route guard both read it (see auth/access.ts). */
   access: RouteAccess
+  /**
+   * The main column's maximum width on large screens: `wide` for dense tables, card grids, the
+   * calendar and the dashboard; `narrow` for forms; `standard` (the default) for reading pages.
+   */
+  layout?: PageLayout
 }
+
+export type PageLayout = 'narrow' | 'standard' | 'wide'
 
 export const NAV_SECTIONS: NavSection[] = ['Workspace', 'Clinical', 'Integrations', 'Administration']
 
@@ -37,6 +44,7 @@ export const ROUTES: AppRoute[] = [
     icon: 'dashboard',
     section: 'Workspace',
     access: { kind: 'authenticated' },
+    layout: 'wide',
   },
   {
     id: 'patients',
@@ -47,16 +55,18 @@ export const ROUTES: AppRoute[] = [
     icon: 'users',
     section: 'Clinical',
     access: { kind: 'permission', permission: 'patients:read' },
+    layout: 'wide',
   },
   {
     id: 'providers',
     path: '/providers',
     label: 'Providers',
-    title: 'Provider directory',
+    title: 'Providers',
     description: 'Clinicians, specialties and contact information across care sites.',
     icon: 'stethoscope',
     section: 'Clinical',
     access: { kind: 'permission', permission: 'providers:read' },
+    layout: 'wide',
   },
   {
     id: 'appointments',
@@ -67,6 +77,7 @@ export const ROUTES: AppRoute[] = [
     icon: 'calendar',
     section: 'Clinical',
     access: { kind: 'permission', permission: 'appointments:read' },
+    layout: 'wide',
   },
   {
     id: 'fhir',
@@ -97,6 +108,7 @@ export const ROUTES: AppRoute[] = [
     icon: 'shield',
     section: 'Administration',
     access: { kind: 'permission', permission: 'audit:read' },
+    layout: 'wide',
   },
   {
     id: 'settings',
@@ -107,6 +119,7 @@ export const ROUTES: AppRoute[] = [
     icon: 'sliders',
     section: 'Administration',
     access: { kind: 'public' },
+    layout: 'narrow',
   },
 ]
 

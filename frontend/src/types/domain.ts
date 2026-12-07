@@ -177,5 +177,7 @@ export interface DashboardOverview {
   trends: DashboardTrends
   demographics: PatientDemographics
   todaysAppointments: AppointmentDetails[]
+  /** Demo providers per specialty (derived from the provider records). */
+  providersBySpecialty: CountSlice[]
   recentActivity: ActivityEvent[]
 }

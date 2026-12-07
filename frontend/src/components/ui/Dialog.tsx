@@ -108,7 +108,7 @@ export function Dialog({
       }}
       onClick={onBackdropClick}
       className={cx(
-        'w-full bg-surface p-0 text-ink shadow-overlay backdrop:bg-navy-950/45',
+        'w-full bg-surface p-0 text-ink shadow-overlay backdrop:bg-overlay',
         variant === 'drawer'
           ? 'm-0 ml-auto h-dvh max-h-none max-w-full open:flex open:flex-col sm:max-w-md'
           : cx('m-auto rounded-panel max-sm:max-w-[calc(100vw-2rem)]', size === 'sm' ? 'max-w-md' : 'max-w-lg'),

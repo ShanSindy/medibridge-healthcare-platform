@@ -129,7 +129,7 @@ export function FhirExplorerPage() {
           <ul className="space-y-3">
             {PLANNED_FEATURES.map((feature) => (
               <li key={feature} className="flex gap-3 text-sm text-ink-secondary">
-                <Icon name="check" className="mt-0.5 size-4 shrink-0 text-brand-600" />
+                <Icon name="check" className="mt-0.5 size-4 shrink-0 text-accent" />
                 {feature}
               </li>
             ))}

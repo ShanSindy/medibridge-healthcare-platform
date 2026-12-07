@@ -22,9 +22,9 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
             disabled={option.disabled}
             onClick={() => onChange(option.value)}
             className={cx(
-              'rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+              'min-h-8 rounded-md px-3 py-1 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
               focusRing,
-              selected ? 'bg-surface text-ink shadow-sm' : 'text-ink-secondary hover:text-ink',
+              selected ? 'bg-surface text-ink shadow-panel ring-1 ring-line' : 'text-ink-secondary hover:text-ink',
             )}
           >
             {option.label}

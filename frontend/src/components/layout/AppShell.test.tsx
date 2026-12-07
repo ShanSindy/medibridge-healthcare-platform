@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import { AppShell } from './AppShell'
 import { PageActions } from './PageHeader'
+import { ROUTES } from '../../routes'
 
 vi.mock(import('../../config/api'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -87,6 +88,48 @@ describe('AppShell — page header', () => {
   })
 })
 
+describe('AppShell — page width', () => {
+  it('uses the standard width unless the page asks for the wide layout', () => {
+    const { unmount } = render(
+      <AppShell currentPath="/" section="Workspace" pageLabel="Dashboard" title="Dashboard">
+        <p>Body</p>
+      </AppShell>,
+    )
+    expect(screen.getByRole('main').dataset.layout).toBe('standard')
+    unmount()
+    render(
+      <AppShell currentPath="/patients" section="Clinical" pageLabel="Patients" title="Patients" layout="wide">
+        <p>Body</p>
+      </AppShell>,
+    )
+    expect(screen.getByRole('main').dataset.layout).toBe('wide')
+  })
+
+  it('gives each page a width suited to its content', () => {
+    const byLayout = (layout: string) => ROUTES.filter((route) => (route.layout ?? 'standard') === layout).map((route) => route.id)
+    // Dense tables, card grids, the calendar and the dashboard use the wide column.
+    expect(byLayout('wide')).toEqual(['overview', 'patients', 'providers', 'appointments', 'audit'])
+    // Reading pages with code samples keep the standard width.
+    expect(byLayout('standard')).toEqual(['fhir', 'hl7'])
+    // A form keeps a comfortable line length.
+    expect(byLayout('narrow')).toEqual(['settings'])
+  })
+
+  it('starts every page at the same left edge, whatever its width', () => {
+    for (const layout of ['narrow', 'standard', 'wide'] as const) {
+      const { unmount } = render(
+        <AppShell currentPath="/" section="Workspace" pageLabel="Page" title="Page" layout={layout}>
+          <p>Body</p>
+        </AppShell>,
+      )
+      const main = screen.getByRole('main')
+      expect(main.dataset.layout).toBe(layout)
+      expect(main.className).not.toMatch(/mx-auto/)
+      unmount()
+    }
+  })
+})
+
 describe('AppShell — navigation drawer', () => {
   it('opens as a modal dialog with focus on its close button and the page scroll locked', async () => {
     const { menuButton, drawer } = await openDrawer()
@@ -101,7 +144,6 @@ describe('AppShell — navigation drawer', () => {
     const close = within(drawer).getByRole('button', { name: 'Close navigation menu' })
     const links = within(drawer).getAllByRole('link')
     const last = links[links.length - 1]
-
     last.focus()
     await userEvent.tab()
     expect(document.activeElement).toBe(close)
@@ -133,5 +175,28 @@ describe('AppShell — navigation drawer', () => {
     await openDrawer()
     act(() => mediaListener?.({ matches: true } as MediaQueryListEvent))
     expect(screen.queryByRole('dialog', { name: 'Navigation menu' })).toBeNull()
+  })
+})
+
+describe('AppShell — theme selection lives in Settings only', () => {
+  it('has no theme control in the header', () => {
+    renderShell()
+    const banner = screen.getByRole('banner')
+    expect(within(banner).queryByRole('button', { name: /theme/i })).toBeNull()
+    expect(within(banner).queryByRole('radiogroup')).toBeNull()
+    expect(banner.textContent).not.toMatch(/theme/i)
+  })
+
+  it('has no theme control in the navigation drawer, which still links to Settings', async () => {
+    const { drawer } = await openDrawer()
+    expect(within(drawer).queryByRole('radiogroup')).toBeNull()
+    expect(within(drawer).queryAllByRole('radio')).toEqual([])
+    expect(within(drawer).getByRole('link', { name: /Settings/ })).toBeTruthy()
+  })
+
+  it('has no automatically detectable violations with the drawer open', async () => {
+    await openDrawer()
+    const results = await axe(document.body, { rules: { 'color-contrast': { enabled: false } } })
+    expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([])
   })
 })

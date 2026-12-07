@@ -8,8 +8,11 @@
       name="description"
       content="MediBridge Healthcare Platform — healthcare administration and interoperability dashboard (demo build with synthetic data)."
     />
-    <meta name="theme-color" content="#121c31" />
+    <!-- Updated to the active theme's surface colour by src/theme/theme.ts. -->
+    <meta name="theme-color" content="#ffffff" />
     <title>MediBridge Healthcare Platform</title>
+    <!-- Sets data-theme before the first paint (no flash of the wrong theme); a same-origin file, so the CSP needs no 'unsafe-inline'. -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

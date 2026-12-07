@@ -350,8 +350,27 @@ computed in jsdom and is excluded there):
 - `services/providerMapper.test.ts` — provider validation, optional fields, mapping
 - `services/providers.test.ts` — provider list and detail: demo vs API, 401/403/404, network, invalid data
 - `lib/providerFilters.test.ts` — provider search, specialty and availability filters
-- `services/dashboardTrends.test.ts` — chart aggregations (months, days, hours, demographics)
+- `services/dashboardTrends.test.ts` — chart aggregations (months, days, hours, demographics,
+  providers by specialty)
 - `services/systemStatus.test.ts` — health reporting, including unreachable and unhealthy APIs
+- `theme/theme.test.ts` — theme storage (missing, corrupt, unavailable), resolution, and
+  agreement of `public/theme-init.js` with the runtime module
+- `theme/useThemePreference.test.tsx` — applying, saving, following the OS under System,
+  other tabs, storage failure
+- `lib/calendar.test.ts` — calendar date arithmetic (weeks, month grids, month clamping,
+  view ranges and titles) and compact month-cell times
+- `pages/AppointmentsPage.calendar.test.tsx` — the read-only appointment calendar: month,
+  week and day views, keyboard movement between days, filters, details and the upcoming
+  summary
+- `pages/OverviewPage.demo.test.tsx` — the demo dashboard's providers-by-specialty list and
+  the system status placed beside the activity feed
+- `pages/SettingsPage.test.tsx` — Settings → Appearance, the only theme control (labelled
+  choices, selected state, arrow keys), and restoring default preferences
+- `components/layout/AppShell.test.tsx` — page widths per route, the navigation drawer's focus
+  handling, and no theme control in the header or drawer
+- `pages/AuditLogsPage.test.tsx` — the audit table's columns, outcome presentation and focusable
+  scroll region, with no fabricated events
+- `pages/Hl7IntegrationPage.test.tsx` — the HL7 sample's segment breakdown
 
 The backend has its own test suite, which creates and drops a disposable
 PostgreSQL database for every run. See
@@ -369,16 +388,19 @@ src/
   api/          typed API layer: response validation, pagination results,
                 dashboard, appointments, patient/provider search, HL7 and
                 audit activity, FHIR search with safe link following
-  components/   layout (sidebar, top bar), ui primitives, charts, dashboard
-                cards, auth, domain badges
+  components/   layout (sidebar, top bar, theme choice), ui primitives,
+                charts, dashboard cards, appointment calendar, auth,
+                domain badges
   config/       data source and API base URL
   content/      educational FHIR and HL7 examples (documentation only,
                 never used as data)
   data/demo/    synthetic demo records (demo builds only, via load.ts)
   auth/         route access policy, route guard, permission mirror
   hooks/        async data loading, hash routing, auth session
-  lib/          formatting, dates, class-name helpers
+  lib/          formatting, dates, calendar arithmetic, class-name helpers
   pages/        one component per route
+  theme/        Light / Dark / System preference (storage, OS preference, shared
+                state); public/theme-init.js applies it before the first paint
   services/     data access: demo data, HTTP client, auth session,
                 authorized requests, patient mapping, dashboard aggregations,
                 system status

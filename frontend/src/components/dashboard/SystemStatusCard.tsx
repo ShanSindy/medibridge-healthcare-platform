@@ -22,7 +22,8 @@ export function SystemStatusCard({ state, checkedAt }: SystemStatusCardProps) {
     <Card
       title="System status"
       description={checkedAt === null ? 'Not checked yet' : `Last checked ${formatClock(checkedAt)}`}
-      bodyClassName="p-0"
+      // A container: the checks sit side by side when the card spans the page, stacked in a column.
+      bodyClassName="p-0 @container"
     >
       {state.status === 'loading' && (
         <p role="status" className="px-5 py-6 text-sm text-ink-muted">
@@ -37,7 +38,7 @@ export function SystemStatusCard({ state, checkedAt }: SystemStatusCardProps) {
       )}
 
       {state.status === 'success' && (
-        <ul className="divide-y divide-line-subtle">
+        <ul className="divide-y divide-line-subtle @5xl:grid @5xl:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] @5xl:divide-x @5xl:divide-y-0">
           {state.data.checks.map((check) => {
             const badge = STATE_BADGES[check.state]
             return (

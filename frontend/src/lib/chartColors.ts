@@ -1,12 +1,12 @@
 /**
- * Categorical chart colors, assigned in this fixed order and never cycled.
- * Checked for lightness, chroma, color-vision-deficiency separation and 3:1
- * contrast against the white card surface.
+ * Categorical chart colors, assigned in this fixed order and never cycled. Each is a theme token
+ * (src/index.css) with a light and a dark value, both at least 3:1 against the card surface.
+ * Used as inline style values, which follow the active theme without re-rendering.
  */
 export const CHART_COLORS = {
-  teal: '#0f9f97',
-  blue: '#4a6fd0',
-  amber: '#c9861a',
+  teal: 'var(--color-chart-1)',
+  blue: 'var(--color-chart-2)',
+  amber: 'var(--color-chart-3)',
   /** Reserved for failed / rejected counts; always paired with a text label. */
-  critical: '#e0526a',
+  critical: 'var(--color-chart-critical)',
 } as const

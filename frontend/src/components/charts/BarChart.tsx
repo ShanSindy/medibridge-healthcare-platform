@@ -60,8 +60,8 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
       {series.length > 1 && (
         <ul className="mb-4 flex flex-wrap gap-x-4 gap-y-1">
           {series.map((item) => (
-            <li key={item.key} className="flex items-center gap-1.5 text-xs text-ink-secondary">
-              <span aria-hidden="true" className="size-2.5 rounded-sm" style={{ backgroundColor: item.color }} />
+            <li key={item.key} className="flex items-center gap-2 text-sm text-ink-secondary">
+              <span aria-hidden="true" className="size-3 rounded-sm" style={{ backgroundColor: item.color }} />
               {item.label}
             </li>
           ))}
@@ -69,7 +69,7 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
       )}
 
       <div role="img" aria-label={label} className="flex gap-2">
-        <div aria-hidden="true" className="relative h-44 w-6 shrink-0 text-[11px] text-ink-muted tabular-nums">
+        <div aria-hidden="true" className="relative h-52 w-8 shrink-0 text-xs text-ink-muted tabular-nums">
           {ticks.map((tick) => (
             <span
               key={tick}
@@ -82,7 +82,7 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="relative h-44" onPointerLeave={() => setActiveIndex(null)}>
+          <div className="relative h-52" onPointerLeave={() => setActiveIndex(null)}>
             {ticks.map((tick) => (
               <span
                 key={tick}
@@ -126,7 +126,7 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
               <div
                 aria-hidden="true"
                 className={cx(
-                  'pointer-events-none absolute top-0 z-10 w-max max-w-56 rounded-control border border-line bg-surface px-3 py-2 text-xs shadow-lg',
+                  'pointer-events-none absolute top-0 z-10 w-max max-w-64 rounded-control border border-line bg-surface px-3 py-2 text-sm shadow-raised',
                   activeIndex < data.length / 2 ? 'translate-x-2' : '-translate-x-full',
                 )}
                 style={{
@@ -147,45 +147,55 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
             )}
           </div>
 
-          <div aria-hidden="true" className={cx('mt-2 flex text-[11px] text-ink-muted', gap)}>
-            {data.map((datum, index) => (
-              <span
-                key={datum.id}
-                className={cx(
-                  'flex min-w-0 flex-1 justify-center whitespace-nowrap',
-                  datum.highlighted && 'font-semibold text-ink',
-                )}
-              >
-                {(index - labelAnchor) % labelEvery === 0 ? datum.axisLabel : ''}
-              </span>
-            ))}
+          <div aria-hidden="true" className={cx('mt-2 flex text-xs text-ink-muted', gap)}>
+            {data.map((datum, index) => {
+              const step = index - labelAnchor
+              const labelled = step % labelEvery === 0
+              return (
+                <span
+                  key={datum.id}
+                  data-axis-label={labelled ? '' : undefined}
+                  className={cx(
+                    'flex min-w-0 flex-1 justify-center whitespace-nowrap',
+                    datum.highlighted && 'font-semibold text-ink',
+                    // Narrow screens show every second label so they never run together.
+                    labelled && step % (labelEvery * 2) !== 0 && 'max-sm:invisible',
+                  )}
+                >
+                  {labelled ? datum.axisLabel : ''}
+                </span>
+              )
+            })}
           </div>
         </div>
       </div>
 
-      <table className="sr-only">
-        <caption>{label}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{categoryLabel}</th>
-            {series.map((item) => (
-              <th key={item.key} scope="col">
-                {item.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.map((datum) => (
-            <tr key={datum.id}>
-              <th scope="row">{datum.title}</th>
+      {/* The wrapper is hidden, not the table: a table ignores the 1px width of .sr-only and would widen the page. */}
+      <div className="sr-only">
+        <table>
+          <caption>{label}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{categoryLabel}</th>
               {series.map((item) => (
-                <td key={item.key}>{datum.values[item.key] ?? 0}</td>
+                <th key={item.key} scope="col">
+                  {item.label}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {data.map((datum) => (
+              <tr key={datum.id}>
+                <th scope="row">{datum.title}</th>
+                {series.map((item) => (
+                  <td key={item.key}>{datum.values[item.key] ?? 0}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   )
 }

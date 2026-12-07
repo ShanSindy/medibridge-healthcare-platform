@@ -42,14 +42,21 @@ export function SidebarNav({ currentPath, onNavigate, variant = 'full' }: Sideba
         </a>
       </div>
 
-      {/* The rail does not scroll: a scroll container would clip its tooltips. */}
-      <nav aria-label="Primary" className={cx('flex-1 pt-2 pb-4', rail ? 'px-2 lg:overflow-y-auto lg:px-3' : 'overflow-y-auto px-3')}>
+      {/*
+        The rail does not scroll: a scroll container would clip its tooltips. The drawer's copy has its
+        own name, because at tablet widths the rail and the open drawer are both on the page.
+      */}
+      <nav
+        aria-label={rail ? 'Primary' : 'Menu'}
+        className={cx('flex-1 pt-3 pb-4', rail ? 'px-2 lg:overflow-y-auto lg:px-3' : 'overflow-y-auto px-3')}
+      >
         {sections.map((section, index) => (
-          <div key={section} className={rail ? 'mb-2 lg:mb-5' : 'mb-5'}>
+          <div key={section} className={rail ? 'mt-2 first:mt-0 lg:mt-6' : 'mt-6 first:mt-0'}>
+            {/* Sentence case at 13 px reads more easily than small capitals; muted so the links lead. */}
             <h2
               className={cx(
-                rail ? 'sr-only lg:not-sr-only lg:block lg:px-3 lg:pb-1.5' : 'px-3 pb-1.5',
-                'text-overline font-semibold text-ink-muted uppercase',
+                rail ? 'sr-only lg:not-sr-only lg:block lg:px-3 lg:pb-2' : 'px-3 pb-2',
+                'text-xs font-semibold text-ink-muted',
               )}
             >
               {section}
@@ -67,20 +74,20 @@ export function SidebarNav({ currentPath, onNavigate, variant = 'full' }: Sideba
                         onClick={onNavigate}
                         aria-current={active ? 'page' : undefined}
                         className={cx(
-                          'group relative flex items-center rounded-control text-sm font-medium transition-colors duration-150 ease-standard',
+                          'group relative flex items-center rounded-control text-sm transition-colors duration-150 ease-standard',
                           rail
-                            ? 'mx-auto size-11 justify-center lg:mx-0 lg:size-auto lg:justify-start lg:gap-3 lg:px-3 lg:py-2'
-                            : 'gap-3 px-3 py-2',
+                            ? 'mx-auto size-11 justify-center lg:mx-0 lg:h-10 lg:w-auto lg:justify-start lg:gap-3 lg:px-3'
+                            : 'h-10 gap-3 px-3',
                           focusRing,
                           active
-                            ? 'bg-accent-subtle text-accent-ink'
-                            : 'text-ink-secondary hover:bg-surface-hover hover:text-ink',
+                            ? 'bg-accent-subtle font-semibold text-accent-ink'
+                            : 'font-medium text-ink-secondary hover:bg-surface-hover hover:text-ink',
                         )}
                       >
                         {active && (
                           <span
                             aria-hidden="true"
-                            className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-accent"
+                            className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-accent"
                           />
                         )}
                         <Icon
