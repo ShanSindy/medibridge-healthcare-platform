@@ -52,6 +52,8 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
   const active = activeIndex === null ? undefined : data[activeIndex]
   // Anchor the label rhythm on the highlighted bar so its label never collides with a neighbor.
   const labelAnchor = Math.max(0, data.findIndex((datum) => datum.highlighted))
+  // Long series (up to 90 days) keep a usable bar width on narrow screens.
+  const gap = data.length > 31 ? 'gap-px' : 'gap-1'
 
   return (
     <figure className="m-0">
@@ -90,7 +92,7 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
               />
             ))}
 
-            <div className="absolute inset-0 flex items-end gap-1">
+            <div className={cx('absolute inset-0 flex items-end', gap)}>
               {data.map((datum, index) => {
                 const visible = series.filter((item) => (datum.values[item.key] ?? 0) > 0)
                 return (
@@ -145,7 +147,7 @@ export function BarChart({ data, series, label, categoryLabel, labelEvery = 1 }:
             )}
           </div>
 
-          <div aria-hidden="true" className="mt-2 flex gap-1 text-[11px] text-ink-muted">
+          <div aria-hidden="true" className={cx('mt-2 flex text-[11px] text-ink-muted', gap)}>
             {data.map((datum, index) => (
               <span
                 key={datum.id}

@@ -46,10 +46,10 @@ only some screens read from the backend:
 | Screen | Status |
 |---|---|
 | Sign-in | Connected to the backend (`/auth/login`, `/auth/me`) |
-| Dashboard | Partially live: patient total, demographics and API health; other panels are hidden |
+| Dashboard | Live for admin and clinician: summary counts and daily trends from `/dashboard/summary` and `/dashboard/trends`, plus API health |
 | Patients | Live read-only list |
 | Providers | Live read-only list and detail |
-| Appointments | Synthetic data in both modes |
+| Appointments | Synthetic in demo mode; in API mode the page states that the schedule is not connected |
 | FHIR Explorer, HL7 Integration, Audit Logs | Static informational placeholders |
 | Settings | Simulated latency and failures for demo mode, stored in the browser |
 

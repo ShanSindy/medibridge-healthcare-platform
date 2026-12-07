@@ -14,13 +14,15 @@ interface DashboardToolbarProps {
   onRefresh: () => void
   /** Data-source badge shown beside the refresh button. */
   badge: ReactNode
+  /** Replaces the local calendar date, e.g. with the server's reporting date. */
+  dateLabel?: string
 }
 
-export function DashboardToolbar({ lastRefreshedAt, refreshing, disabled, onRefresh, badge }: DashboardToolbarProps) {
+export function DashboardToolbar({ lastRefreshedAt, refreshing, disabled, onRefresh, badge, dateLabel }: DashboardToolbarProps) {
   return (
     <PageActions>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <p className="font-medium text-ink-secondary">{formatLongDate(DEMO_NOW)}</p>
+        <p className="font-medium text-ink-secondary">{dateLabel ?? formatLongDate(DEMO_NOW)}</p>
         <p className="text-ink-muted" aria-live="polite">
           {lastRefreshedAt === null ? 'No successful refresh yet' : `Last refreshed ${formatClock(lastRefreshedAt)}`}
         </p>

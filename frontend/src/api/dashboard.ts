@@ -3,6 +3,12 @@
  *
  * The backend omits each section the caller's role may not see, so an absent section means "not
  * permitted", never zero. Counts are aggregates; no patient identifiers are returned.
+ *
+ * Time semantics (dashboard_service.py): one `as_of` instant per response, in UTC. "Today" is the UTC
+ * calendar date of `as_of`; the upcoming count covers scheduled appointments starting in the 168 hours
+ * after `as_of`. Trend windows are inclusive UTC dates, default the last 30 days up to today, at most
+ * 90 days, never in the future. Appointment series count appointments by start date and their
+ * current status, not status changes over time.
  */
 import { authorizedRequest } from '../services/authorizedRequest'
 import type { ApiCallOptions } from './request'
@@ -42,6 +48,41 @@ export interface DashboardTrends {
 export interface TrendWindow {
   from: string
   to: string
+}
+
+export const DEFAULT_TREND_DAYS = 30
+export const MAX_TREND_DAYS = 90
+const DAY_MS = 86_400_000
+
+const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / DAY_MS
+
+/** The UTC calendar date of an instant, as YYYY-MM-DD. */
+export function utcDate(instant: Date | string): string {
+  return new Date(instant).toISOString().slice(0, 10)
+}
+
+export function addDays(day: string, days: number): string {
+  return new Date((dayNumber(day) + days) * DAY_MS).toISOString().slice(0, 10)
+}
+
+/** The window of `days` days ending on `to`. */
+export function trendWindowEnding(to: string, days: number): TrendWindow {
+  return { from: addDays(to, 1 - days), to }
+}
+
+/**
+ * Why a window would be refused, checked before any request with the backend's rules, or null if
+ * it is acceptable. `today` is the UTC date the window may not go beyond.
+ */
+export function trendWindowProblem(window: { from: string; to: string }, today: string): string | null {
+  const { from, to } = window
+  if (!from || !to) return 'Enter both a start and an end date.'
+  const valid = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(dayNumber(day)) && addDays(day, 0) === day
+  if (!valid(from) || !valid(to)) return 'Enter dates as YYYY-MM-DD.'
+  if (from > to) return 'The start date must not be after the end date.'
+  if (to > today) return `The end date must not be after today (${today}, UTC).`
+  if (dayNumber(to) - dayNumber(from) + 1 > MAX_TREND_DAYS) return `Choose a range of at most ${MAX_TREND_DAYS} days.`
+  return null
 }
 
 function counts<const K extends string>(value: unknown, path: string, keys: readonly K[]): Record<K, number> {
@@ -97,10 +138,11 @@ export function parseDashboardSummary(payload: unknown): DashboardSummary {
   }
 }
 
-/** A daily series must have exactly one entry per day of the window (the backend zero-fills). */
+/** A daily series has exactly one entry per day of the window, in order (the backend zero-fills). */
 function series<T extends { date: string }>(
   source: Record<string, unknown>,
   key: string,
+  from: string,
   days: number,
   entry: (item: Record<string, unknown>, path: string) => Omit<T, 'date'>,
 ): T[] | undefined {
@@ -110,6 +152,9 @@ function series<T extends { date: string }>(
       return { date: isoDate(fields.date, `${itemPath}.date`), ...entry(fields, itemPath) } as T
     })
     if (items.length !== days) fail(`${path}.series`)
+    items.forEach((item, index) => {
+      if (item.date !== addDays(from, index)) fail(`${path}.series[${index}].date`)
+    })
     return items
   })
 }
@@ -118,17 +163,18 @@ export function parseDashboardTrends(payload: unknown): DashboardTrends {
   const body = record(payload, 'trends')
   const window = record(body.window, 'window')
   const days = integer(window.days, 'window.days', { min: 1 })
+  if (days > MAX_TREND_DAYS) fail('window.days')
+  const from = isoDate(window.from, 'window.from')
+  const to = isoDate(window.to, 'window.to')
+  if (addDays(from, days - 1) !== to) fail('window.days')
+  // Every date on the dashboard is labelled UTC, so another reporting timezone is not accepted.
+  if (string(window.timezone, 'window.timezone') !== 'UTC') fail('window.timezone')
   return {
     asOf: isoDateTime(body.as_of, 'as_of'),
-    window: {
-      from: isoDate(window.from, 'window.from'),
-      to: isoDate(window.to, 'window.to'),
-      days,
-      timezone: string(window.timezone, 'window.timezone'),
-    },
-    appointments: series(body, 'appointments', days, (item, path) => counts(item, path, STATUS_KEYS)),
-    providers: series(body, 'providers', days, (item, path) => ({ created: integer(item.created, `${path}.created`) })),
-    hl7: series(body, 'hl7', days, (item, path) => ({ processed: integer(item.processed, `${path}.processed`) })),
+    window: { from, to, days, timezone: 'UTC' },
+    appointments: series(body, 'appointments', from, days, (item, path) => counts(item, path, STATUS_KEYS)),
+    providers: series(body, 'providers', from, days, (item, path) => ({ created: integer(item.created, `${path}.created`) })),
+    hl7: series(body, 'hl7', from, days, (item, path) => ({ processed: integer(item.processed, `${path}.processed`) })),
   }
 }
 
@@ -139,5 +185,8 @@ export async function getDashboardSummary(options: ApiCallOptions = {}): Promise
 /** Without a window the backend uses its default (the last days up to today, UTC). */
 export async function getDashboardTrends(window?: TrendWindow, options: ApiCallOptions = {}): Promise<DashboardTrends> {
   const query = window ? { from: window.from, to: window.to } : undefined
-  return parseDashboardTrends(await authorizedRequest('/dashboard/trends', { ...options, query }))
+  const trends = parseDashboardTrends(await authorizedRequest('/dashboard/trends', { ...options, query }))
+  // A requested window must come back as asked, not merely as some internally consistent window.
+  if (window && (trends.window.from !== window.from || trends.window.to !== window.to)) fail('window')
+  return trends
 }
