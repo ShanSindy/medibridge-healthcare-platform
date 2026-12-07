@@ -39,6 +39,13 @@ interface DialogProps {
   role?: 'dialog' | 'alertdialog'
   describedBy?: string
   size?: 'sm' | 'md'
+  /** `drawer`: a full-height panel on the right (full width on small screens) for a record profile. */
+  variant?: 'modal' | 'drawer'
+  /**
+   * Called when Escape asks to close. Return false to keep the dialog open (e.g. to confirm
+   * discarding unsaved changes first).
+   */
+  onEscape?: () => boolean
 }
 
 /**
@@ -61,6 +68,8 @@ export function Dialog({
   role = 'dialog',
   describedBy,
   size = 'md',
+  variant = 'modal',
+  onEscape,
 }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -94,10 +103,15 @@ export function Dialog({
       aria-labelledby={titleId}
       aria-describedby={describedBy}
       onClose={onClose}
+      onCancel={(event) => {
+        if (onEscape && !onEscape()) event.preventDefault()
+      }}
       onClick={onBackdropClick}
       className={cx(
-        'm-auto w-full rounded-panel bg-surface p-0 text-ink shadow-overlay backdrop:bg-navy-950/45 max-sm:max-w-[calc(100vw-2rem)]',
-        size === 'sm' ? 'max-w-md' : 'max-w-lg',
+        'w-full bg-surface p-0 text-ink shadow-overlay backdrop:bg-navy-950/45',
+        variant === 'drawer'
+          ? 'm-0 ml-auto h-dvh max-h-none max-w-full open:flex open:flex-col sm:max-w-md'
+          : cx('m-auto rounded-panel max-sm:max-w-[calc(100vw-2rem)]', size === 'sm' ? 'max-w-md' : 'max-w-lg'),
       )}
     >
       <DialogCloseContext.Provider value={close}>
@@ -111,7 +125,7 @@ export function Dialog({
           </div>
           {closeLabel && <IconButton icon="close" label={closeLabel} onClick={close} className="-my-1.5 -mr-2" />}
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className={cx('px-5 py-4', variant === 'drawer' && 'min-h-0 flex-1 overflow-y-auto')}>{children}</div>
         {footer && (
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line-subtle px-5 py-3">
             {footer}

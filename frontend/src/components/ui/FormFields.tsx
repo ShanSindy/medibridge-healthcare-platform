@@ -54,6 +54,10 @@ interface SelectFieldProps<V extends string> {
   className?: string
   hint?: string
   error?: string
+  /** The control's id, e.g. so an error summary can link to it. Generated when omitted. */
+  id?: string
+  required?: boolean
+  disabled?: boolean
 }
 
 export function SelectField<V extends string>({
@@ -65,18 +69,30 @@ export function SelectField<V extends string>({
   className,
   hint,
   error,
+  id: givenId,
+  required,
+  disabled,
 }: SelectFieldProps<V>) {
-  const id = useId()
+  const generatedId = useId()
+  const id = givenId ?? generatedId
   const hintId = `${id}-hint`
   const describedBy = [hint && hintId, error && `${id}-error`].filter(Boolean).join(' ') || undefined
   return (
     <div className={className}>
       <label htmlFor={id} className={hideLabel ? 'sr-only' : 'mb-1.5 block text-sm font-medium text-ink'}>
         {label}
+        {required && (
+          <span className="text-danger-fg" aria-hidden="true">
+            {' '}
+            *
+          </span>
+        )}
       </label>
       <select
         id={id}
         value={value}
+        required={required}
+        disabled={disabled}
         aria-describedby={describedBy}
         aria-invalid={error ? true : undefined}
         onChange={(event) => onChange(event.target.value as V)}
@@ -112,6 +128,8 @@ interface TextFieldProps {
   /** Bounds for a date field, as YYYY-MM-DD. */
   min?: string
   max?: string
+  /** The input's id, e.g. so an error summary can link to it. Generated when omitted. */
+  id?: string
 }
 
 export function TextField({
@@ -127,8 +145,10 @@ export function TextField({
   disabled,
   min,
   max,
+  id: givenId,
 }: TextFieldProps) {
-  const id = useId()
+  const generatedId = useId()
+  const id = givenId ?? generatedId
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
   return (
     <div>

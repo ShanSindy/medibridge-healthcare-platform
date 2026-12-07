@@ -1,15 +1,16 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { PatientStatusBadge } from '../components/domain/StatusBadges'
 import { AsyncContent } from '../components/ui/AsyncContent'
 import { AccessDeniedState } from '../components/auth/AccessDeniedState'
+import { PatientDirectory } from '../components/patients/PatientDirectory'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { DataTable, type Column } from '../components/ui/DataTable'
 import { SearchField, SelectField, type SelectOption } from '../components/ui/FormFields'
-import { Avatar, Callout, DemoBadge, ResultCount } from '../components/ui/Misc'
+import { Avatar, DemoBadge, ResultCount } from '../components/ui/Misc'
 import { Pagination } from '../components/ui/Pagination'
-import { EmptyState, ErrorState, LoadingState } from '../components/ui/States'
+import { EmptyState } from '../components/ui/States'
 import { DATA_SOURCE } from '../config/api'
 import { useAsync } from '../hooks/useAsync'
 import { useAuthSession } from '../hooks/useAuthSession'
@@ -24,8 +25,8 @@ import {
   patientName,
   providerName,
 } from '../lib/format'
-import type { AuthSession, AuthUser } from '../services/auth'
-import { isApiError } from '../services/http'
+import { hasPermission } from '../auth/permissions'
+import type { AuthUser } from '../services/auth'
 import { listPatients } from '../services/patients'
 import { listProviders } from '../services/providers'
 import type { Gender, Patient, PatientStatus, Provider, RecordSource } from '../types/domain'
@@ -79,33 +80,17 @@ function ApiPatientsView() {
   const { session } = useAuthSession()
   // The route guard shows sign-in while signed out; this only guards a render race.
   if (!session) return null
-  // Keyed by session so a new sign-in always refetches.
-  return <ApiPatientList key={session.id} session={session} />
+  // Keyed by session, so a new sign-in (even with an identical token) starts afresh.
+  return <ApiPatients key={session.id} user={session.user} />
 }
 
-const fetchApiPatients = (signal: AbortSignal) => listPatients({ source: 'api', signal })
-
-function ApiPatientList({ session }: { session: AuthSession }) {
-  const { state, reload } = useAsync(fetchApiPatients)
-
-  if (state.status === 'loading') return <LoadingState label="Loading patients from the MediBridge API" />
-
-  if (state.status === 'error') {
-    const { error } = state
-    if (isApiError(error, 'forbidden')) return <ForbiddenState user={session.user} />
-    // A 401 ends the session; the route guard then replaces this page with the sign-in form.
-    return <ErrorState title="Unable to load patients" message={error.message} onRetry={reload} />
-  }
-
-  return (
-    <div className="space-y-4">
-      <Callout title="Live data from the MediBridge API">
-        The patient endpoint currently provides name, date of birth and gender. Contact details, care status, primary
-        provider, visit history and registration source are not returned by the backend, so they are not shown.
-      </Callout>
-      <PatientRegistry patients={state.data} providers={[]} source="api" />
-    </div>
-  )
+function ApiPatients({ user }: { user: AuthUser | null }) {
+  // Set when the server refuses the role (e.g. it changed after sign-in).
+  const [refused, setRefused] = useState(false)
+  const onForbidden = useCallback(() => setRefused(true), [])
+  // No request is made without patients:read; the backend still enforces it.
+  if (refused || !hasPermission(user?.role, 'patients:read')) return <ForbiddenState user={user} />
+  return <PatientDirectory canWrite={hasPermission(user?.role, 'patients:write')} onForbidden={onForbidden} />
 }
 
 function ForbiddenState({ user }: { user: AuthUser | null }) {

@@ -23,7 +23,9 @@ interface DataTableProps<T> {
 
 /**
  * Semantic, horizontally scrollable table.
- * The scroll region is keyboard-focusable so it can be scrolled without a mouse.
+ * The scroll region is keyboard-focusable so it can be scrolled without a mouse. It is also the
+ * containing block (`relative`), so visually hidden header text (absolutely positioned) scrolls
+ * with the table instead of widening the page on narrow screens.
  */
 export function DataTable<T>({ caption, columns, rows, getRowKey, emptyState, minWidth = '760px' }: DataTableProps<T>) {
   if (rows.length === 0) return <>{emptyState}</>
@@ -33,7 +35,7 @@ export function DataTable<T>({ caption, columns, rows, getRowKey, emptyState, mi
       role="region"
       aria-label={caption}
       tabIndex={0}
-      className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+      className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
     >
       <table className="w-full border-collapse text-left text-sm tabular-nums" style={{ minWidth }}>
         <caption className="sr-only">{caption}</caption>
