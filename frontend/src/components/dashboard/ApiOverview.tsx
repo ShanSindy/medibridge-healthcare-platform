@@ -25,9 +25,9 @@ interface ApiPatientMetrics {
 }
 
 /** Resolves to null when nobody is signed in, so no request is made. */
-async function fetchPatientMetrics(): Promise<ApiPatientMetrics | null> {
+async function fetchPatientMetrics(signal: AbortSignal): Promise<ApiPatientMetrics | null> {
   if (!getAccessToken()) return null
-  const patients = await listPatients({ source: 'api' })
+  const patients = await listPatients({ source: 'api', signal })
   return { total: patients.length, demographics: patientDemographics(patients, new Date()) }
 }
 
@@ -35,7 +35,7 @@ async function fetchPatientMetrics(): Promise<ApiPatientMetrics | null> {
 const withoutPatientAccess = (): Promise<ApiPatientMetrics | null> =>
   Promise.reject(new ApiError('forbidden', 'Patient totals require the admin, clinician or scheduler role.', 403))
 
-const fetchApiStatus = () => getSystemStatus({ source: 'api' })
+const fetchApiStatus = (signal: AbortSignal) => getSystemStatus({ source: 'api', signal })
 
 /**
  * Dashboard for API mode. It shows only what the backend actually returns:
@@ -78,9 +78,9 @@ function ApiOverviewContent({ canReadPatients }: { canReadPatients: boolean }) {
       <PatientMetrics state={metrics.state} onRetry={metrics.reload} />
 
       <Callout title="Some dashboard sections are not available in API mode">
-        The backend has no summary, trend or activity-feed endpoints, and this dashboard does not yet load providers,
-        appointments or HL7 message history from the API. Those sections are left out here rather than filled with
-        demo data.
+        The backend provides dashboard summary and trend endpoints, but this dashboard is not connected to them yet,
+        and it does not load providers, appointments or HL7 message history from the API. The backend has no
+        activity-feed endpoint. Those sections are left out here rather than filled with demo data.
       </Callout>
 
       <SystemStatusCard state={status.state} checkedAt={status.lastSuccessAt} />

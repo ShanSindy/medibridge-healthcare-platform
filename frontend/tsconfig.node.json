@@ -19,5 +19,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "preview-csp.ts", "preview-csp.test.ts"]
+  "include": ["vite.config.ts", "preview-csp.ts", "preview-csp.test.ts", "build-separation.test.ts"]
 }

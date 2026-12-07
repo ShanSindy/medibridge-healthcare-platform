@@ -1,5 +1,5 @@
 import { DATA_SOURCE, type DataSource } from '../config/api'
-import { demoPatients } from '../data/demo/patients'
+import { loadDemoData } from '../data/demo/load'
 import type { Patient } from '../types/domain'
 import { getAccessToken } from './auth'
 import { authorizedRequest } from './authorizedRequest'
@@ -13,6 +13,8 @@ export interface ListPatientsOptions {
   getToken?: () => string | null
   /** Replaces the default handling of a rejected token (ending the requesting session). */
   onUnauthorized?: () => void
+  /** Cancels the request (API mode); a cancelled request rejects with a `cancelled` ApiError. */
+  signal?: AbortSignal
 }
 
 function sortByName(patients: Patient[]): Patient[] {
@@ -25,7 +27,7 @@ function sortByName(patients: Patient[]): Patient[] {
 /**
  * Lists patients, sorted by last then first name.
  *
- * - Demo mode: synthetic records, no network access.
+ * - Demo mode: synthetic records, no network access. An API-mode build has none (see data/demo/load.ts).
  * - API mode: `GET /patients` with the signed-in user's Bearer token.
  *   Requires the backend `patients:read` permission (admin, clinician or scheduler).
  */
@@ -33,14 +35,17 @@ export async function listPatients({
   source = DATA_SOURCE,
   getToken = getAccessToken,
   onUnauthorized,
+  signal,
 }: ListPatientsOptions = {}): Promise<Patient[]> {
   if (source === 'demo') {
+    const { demoPatients } = await loadDemoData()
     return demoRequest(() => sortByName(demoPatients))
   }
 
   const payload = await authorizedRequest('/patients', {
     getToken,
     onUnauthorized,
+    signal,
     signInMessage: 'Sign in to view patients from the MediBridge API.',
   })
   return sortByName(parsePatientList(payload))

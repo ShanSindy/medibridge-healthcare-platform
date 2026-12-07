@@ -27,7 +27,10 @@ interface ProviderDetailDialogProps {
  * `GET /providers/{id}` so the details are current, not a copy of the list.
  */
 export function ProviderDetailDialog({ provider, source, onClose, onRefreshDirectory }: ProviderDetailDialogProps) {
-  const fetchProvider = useCallback(() => getProvider(provider.id, { source }), [provider.id, source])
+  const fetchProvider = useCallback(
+    (signal: AbortSignal) => getProvider(provider.id, { source, signal }),
+    [provider.id, source],
+  )
   const { state, reload } = useAsync(fetchProvider)
 
   // Prefer the freshly loaded record; fall back to the directory entry for the header.

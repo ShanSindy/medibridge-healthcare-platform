@@ -6,14 +6,15 @@ import { Card } from '../components/ui/Card'
 import { DataTable, type Column } from '../components/ui/DataTable'
 import { SearchField, SelectField, type SelectOption } from '../components/ui/FormFields'
 import { Icon } from '../components/ui/Icon'
-import { DemoBadge, ResultCount } from '../components/ui/Misc'
+import { Callout, DemoBadge, ResultCount } from '../components/ui/Misc'
 import { Pagination } from '../components/ui/Pagination'
 import { EmptyState } from '../components/ui/States'
+import { DATA_SOURCE } from '../config/api'
 import { useAsync } from '../hooks/useAsync'
 import { DEMO_NOW, isSameLocalDay } from '../lib/clock'
 import { formatTimeRange, formatWeekdayDate, matchesSearch } from '../lib/format'
 import { paginate } from '../lib/pagination'
-import { listAppointments } from '../services/appointments'
+import { listDemoAppointments } from '../services/appointments'
 import type { AppointmentDetails, AppointmentStatus } from '../types/domain'
 
 /** Rows per page in the table (client-side; the API does not page yet). */
@@ -108,7 +109,33 @@ const COLUMNS: Column<AppointmentDetails>[] = [
 ]
 
 export function AppointmentsPage() {
-  const { state, reload } = useAsync(listAppointments)
+  return DATA_SOURCE === 'api' ? <ApiAppointmentsUnavailable /> : <DemoAppointments />
+}
+
+/**
+ * The schedule is not connected to the API yet. An API-mode build has no synthetic appointments,
+ * so this says so rather than showing an empty or invented schedule.
+ */
+function ApiAppointmentsUnavailable() {
+  return (
+    <div className="space-y-6">
+      <Callout title="Planned feature — schedule not connected" tone="info">
+        The MediBridge backend stores appointments, but this page does not read them from the API yet. No
+        appointment data is shown here.
+      </Callout>
+      <Card title="Schedule">
+        <EmptyState
+          icon="calendar"
+          title="Appointment schedule not available"
+          description="Appointments will be listed here once the schedule is connected to the MediBridge API."
+        />
+      </Card>
+    </div>
+  )
+}
+
+function DemoAppointments() {
+  const { state, reload } = useAsync(listDemoAppointments)
   return (
     <AsyncContent
       state={state}

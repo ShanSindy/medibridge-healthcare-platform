@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { API_BASE_URL } from '../config/api'
+import { loadDemoData } from '../data/demo/load'
 import { getAuthState, signIn, signOut } from './auth'
 import { ApiError } from './http'
 import { getProvider, listProviders } from './providers'
@@ -31,6 +32,12 @@ afterEach(() => {
 })
 
 describe('providers — demo mode', () => {
+  // The datasets are loaded on demand; load them once up front so fake timers only see demo latency.
+  beforeAll(async () => {
+    await loadDemoData()
+  })
+
+
   it('lists synthetic records without any network access', async () => {
     vi.useFakeTimers()
     const fetchMock = vi.fn()

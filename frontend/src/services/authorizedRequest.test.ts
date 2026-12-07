@@ -233,6 +233,58 @@ describe('authorizedRequest', () => {
   })
 })
 
+describe('authorizedRequest — errors, cancellation and replaced sessions', () => {
+  it.each([
+    ['a server error', () => json({ detail: 'internal' }, 500)],
+    ['a 403', () => json({ detail: 'Forbidden' }, 403)],
+    ['a malformed body', () => new Response('<html>', { status: 200, headers: { 'Content-Type': 'text/html' } })],
+  ])('reports %s for a replaced session (identical token) as the session ending', async (_name, reply) => {
+    const late = deferred<Response>()
+    stubFetch(() => late.promise)
+    await signIn('same', 'synthetic-password')
+    const pending = authorizedRequest('/patients').catch((caught) => caught)
+
+    signOut()
+    const newer = await signIn('same', 'synthetic-password')
+    late.resolve(reply())
+    const error = await pending
+
+    expect(isApiError(error, 'unauthorized')).toBe(true)
+    expect((error as Error).message).toMatch(/session ended/)
+    expect(getAuthState().session).toBe(newer)
+  })
+
+  it('reports a cancelled request as cancelled and leaves the session alone', async () => {
+    stubFetch(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        }),
+    )
+    const session = await signIn('first', 'synthetic-password')
+    const controller = new AbortController()
+    const pending = authorizedRequest('/patients', { signal: controller.signal }).catch((caught) => caught)
+
+    controller.abort()
+    const error = await pending
+
+    expect(isApiError(error, 'cancelled')).toBe(true)
+    expect(getAuthState()).toEqual({ session, endedReason: null })
+  })
+
+  it('makes no request when the signal is already aborted', async () => {
+    const fetchMock = stubFetch(() => Promise.resolve(json([])))
+    await signIn('first', 'synthetic-password')
+    const controller = new AbortController()
+    controller.abort()
+
+    const error = await authorizedRequest('/patients', { signal: controller.signal }).catch((caught) => caught)
+
+    expect(isApiError(error, 'cancelled')).toBe(true)
+    expect(protectedCalls(fetchMock)).toHaveLength(0)
+  })
+})
+
 describe('session lifecycle', () => {
   it('a failed sign-in leaves an existing session untouched', async () => {
     stubFetch(() => Promise.resolve(json([])))

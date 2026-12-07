@@ -4,6 +4,7 @@ import { DataTable, type Column } from '../components/ui/DataTable'
 import { Icon } from '../components/ui/Icon'
 import { Callout, CodeBlock } from '../components/ui/Misc'
 import { EmptyState } from '../components/ui/States'
+import { FHIR_EXAMPLE_REQUEST, FHIR_EXAMPLE_RESPONSE } from '../content/examples'
 
 interface FhirResource {
   resource: string
@@ -81,27 +82,6 @@ const COLUMNS: Column<FhirResource>[] = [
   },
 ]
 
-const SAMPLE_REQUEST = `GET /fhir/Patient?family=Thompson
-Accept: application/fhir+json
-Authorization: Bearer <token>`
-
-const SAMPLE_RESPONSE = `{
-  "resourceType": "Bundle",
-  "type": "searchset",
-  "total": 1,
-  "entry": [
-    {
-      "resource": {
-        "resourceType": "Patient",
-        "id": "1",
-        "name": [{ "family": "Thompson", "given": ["Avery"] }],
-        "gender": "female",
-        "birthDate": "1984-03-12"
-      }
-    }
-  ]
-}`
-
 const PLANNED_FEATURES = [
   'Resource picker with guided search parameters (name, birthdate, specialty).',
   'Formatted JSON viewer with copy-to-clipboard and Bundle pagination.',
@@ -140,8 +120,8 @@ export function FhirExplorerPage() {
           className="lg:col-span-3"
         >
           <div className="space-y-4">
-            <CodeBlock label="Request" code={SAMPLE_REQUEST} />
-            <CodeBlock label="Response (synthetic example)" code={SAMPLE_RESPONSE} />
+            <CodeBlock label="Request" code={FHIR_EXAMPLE_REQUEST} />
+            <CodeBlock label="Response (educational example)" code={FHIR_EXAMPLE_RESPONSE} />
           </div>
         </Card>
 

@@ -120,8 +120,8 @@ function EnvironmentNote() {
     <div className="m-3 rounded-control border border-accent-line bg-accent-subtle p-3 text-xs">
       <p className="font-semibold text-accent-ink">API mode</p>
       <p className="mt-0.5 text-ink-secondary">
-        The Dashboard, Patients and Providers pages show live data from the MediBridge API. All other pages use
-        synthetic demo data.
+        The Dashboard, Patients and Providers pages show live data from the MediBridge API. The other pages are not
+        connected to the API yet.
       </p>
     </div>
   ) : (
