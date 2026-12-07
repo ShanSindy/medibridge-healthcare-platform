@@ -6,7 +6,7 @@
  * error. Only these are shown:
  * - an exact match against the fixed messages the backend's handlers raise (404, 409, 422);
  * - a validation list (`detail: [{loc, msg, type}]`), rebuilt from its structured `type` and a
- *   field name, using messages written here. The backend's own `msg` is never displayed.
+ *   recognised field label, using messages written here. The backend's own `msg` is never displayed.
  * Anything else yields null, and the caller shows its generic message for the status.
  */
 
@@ -58,11 +58,61 @@ const VALIDATION_MESSAGES: Readonly<Record<string, string>> = {
 }
 
 /**
- * A field name the request itself declares (e.g. `limit`, `date_of_birth`). Lower-case letters and
- * underscores only, so an identifier, number, email or free text the backend might place in `loc`
- * can never be shown; the backend already replaces untrusted locations with "?".
+ * Labels for the field names the backend's request contracts declare (request bodies, query and
+ * path parameters), written here. A `loc` name is shown only through this map, so a value the
+ * server places in `loc` - even one shaped like a field name - is never displayed; any other name
+ * reads "A value ...". Labels are lower case because they can appear mid-sentence.
  */
-const FIELD_NAME = /^[a-z][a-z_]{0,39}$/
+const FIELD_LABELS: ReadonlyMap<string, string> = new Map([
+  // Request bodies: patients, providers, appointments, sign-in.
+  ['first_name', 'first name'],
+  ['last_name', 'last name'],
+  ['date_of_birth', 'date of birth'],
+  ['gender', 'gender'],
+  ['specialty', 'specialty'],
+  ['email', 'email'],
+  ['phone', 'phone'],
+  ['patient_id', 'patient'],
+  ['provider_id', 'provider'],
+  ['starts_at', 'start time'],
+  ['ends_at', 'end time'],
+  ['reason', 'reason'],
+  ['status', 'status'],
+  ['username', 'username'],
+  ['password', 'password'],
+  // Query parameters.
+  ['limit', 'limit'],
+  ['offset', 'offset'],
+  ['_count', 'page size'],
+  ['_offset', 'page offset'],
+  ['count', 'count'],
+  ['from', 'from date'],
+  ['to', 'to date'],
+  ['family', 'family name'],
+  ['given', 'given name'],
+  ['identifier', 'identifier'],
+  ['name', 'name'],
+  ['include_details', 'include details'],
+  ['sort', 'sort'],
+  ['starts_from', 'range start'],
+  ['starts_before', 'range end'],
+  ['created_from', 'created from'],
+  ['created_to', 'created to'],
+  ['received_from', 'received from'],
+  ['received_to', 'received to'],
+  ['message_type', 'message type'],
+  ['sending_application', 'sending application'],
+  ['sending_facility', 'sending facility'],
+  ['action', 'action'],
+  ['outcome', 'outcome'],
+  ['resource_type', 'resource type'],
+  ['resource_id', 'resource ID'],
+  ['user_id', 'user'],
+  // Path parameters.
+  ['appointment_id', 'appointment ID'],
+  ['practitioner_id', 'practitioner ID'],
+  ['role_id', 'role ID'],
+])
 const LOCATIONS = new Set(['body', 'query', 'path'])
 const MAX_VALIDATION_ITEMS = 5
 
@@ -74,8 +124,8 @@ function validationItem(item: unknown): string | null {
   if (!isRecord(item) || typeof item.type !== 'string') return null
   const problem = VALIDATION_MESSAGES[item.type] ?? VALIDATION_MESSAGES.value_error
   const loc = Array.isArray(item.loc) ? item.loc : []
-  const field = LOCATIONS.has(loc[0] as string) && typeof loc[1] === 'string' && FIELD_NAME.test(loc[1]) ? loc[1] : null
-  return field ? `${field.replace(/_/g, ' ')} ${problem}` : `A value ${problem}`
+  const label = LOCATIONS.has(loc[0] as string) && typeof loc[1] === 'string' ? FIELD_LABELS.get(loc[1]) : undefined
+  return label ? `${label} ${problem}` : `A value ${problem}`
 }
 
 /** The user-facing explanation for a 404, 409 or 422 body, or null when none is recognised. */

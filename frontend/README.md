@@ -341,7 +341,9 @@ automatically, and nothing is cached between page visits.
 Error messages shown to users are written by this client. Backend text is
 shown only when it exactly matches one of the backend's fixed messages (for
 example "Patient not found"), and validation errors are rebuilt from their
-structured type and field name (`services/errorMessages.ts`); anything else
+structured type and a label this client owns for each request field it
+recognises (`services/errorMessages.ts`); an unknown field reads "A value",
+and anything else
 gets a generic message, so identifiers, submitted values or internal errors
 in a response never reach the screen. Redirects are not followed, so the
 access token is only ever sent to the configured API.

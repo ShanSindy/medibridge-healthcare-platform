@@ -143,6 +143,23 @@ describe('error taxonomy', () => {
       }
     })
 
+    it('shows only recognised contract field labels, never a field-shaped value from loc', () => {
+      // Lower-case snake_case values that look like field names but are not contract fields.
+      for (const name of ['jane_synthetic', 'thompson', 'hiv_positive', 'oncology_referral', 'secret_token', 'is_admin']) {
+        for (const location of ['body', 'query', 'path']) {
+          expect(extractErrorDetail({ detail: [{ loc: [location, name], msg: name, type: 'value_error' }] })).toBe(
+            'A value is not valid.',
+          )
+        }
+      }
+      expect(extractErrorDetail({ detail: [{ loc: ['query', '_count'], msg: '', type: 'less_than_equal' }] })).toBe(
+        'Page size is too large.',
+      )
+      expect(extractErrorDetail({ detail: [{ loc: ['path', 'appointment_id'], msg: '', type: 'int_parsing' }] })).toBe(
+        'Appointment ID must be a whole number.',
+      )
+    })
+
     it('rejects validation lists with unexpected entries, and caps how many are listed', () => {
       expect(extractErrorDetail({ detail: [{ msg: 'Patient Jane Synthetic is invalid' }] })).toBeNull()
       expect(extractErrorDetail({ detail: ['raw text'] })).toBeNull()
