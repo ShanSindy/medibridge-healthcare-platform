@@ -4,7 +4,17 @@ import { getAuthState, signIn, signOut } from '../services/auth'
 import { isApiError } from '../services/http'
 import { listAuditEvents, listHl7Messages } from './activity'
 import { listAppointments } from './appointments'
-import { getDashboardTrends, parseDashboardSummary, parseDashboardTrends } from './dashboard'
+import {
+  addDays,
+  DEFAULT_TREND_DAYS,
+  getDashboardTrends,
+  MAX_TREND_DAYS,
+  parseDashboardSummary,
+  parseDashboardTrends,
+  trendWindowEnding,
+  trendWindowProblem,
+  utcDate,
+} from './dashboard'
 import { searchPatients, searchProviders } from './directory'
 import {
   followFhirLink,
@@ -186,6 +196,64 @@ describe('dashboard decoders', () => {
     const { calls } = await signedInWith(() => json(trends(2)))
     await getDashboardTrends({ from: '2026-12-05', to: '2026-12-06' })
     expect(calls()[0].search).toBe('?from=2026-12-05&to=2026-12-06')
+  })
+
+  it('omits the window to get the backend default', async () => {
+    const { calls } = await signedInWith(() => json(trends(2)))
+    await getDashboardTrends()
+    expect(calls()[0].search).toBe('')
+  })
+
+  it('requires a UTC window whose day count, bounds and series dates agree', async () => {
+    const shifted = trends(2)
+    shifted.providers.series[1].date = '2026-12-07'
+    expect(await invalidPath(() => parseDashboardTrends(shifted))).toBe('providers.series[1].date')
+    const reversed = trends(2)
+    reversed.providers.series.reverse()
+    expect(await invalidPath(() => parseDashboardTrends(reversed))).toBe('providers.series[0].date')
+    expect(await invalidPath(() => parseDashboardTrends({ ...trends(2), window: { ...trends(2).window, days: 3 } }))).toBe(
+      'window.days',
+    )
+    expect(
+      await invalidPath(() => parseDashboardTrends({ ...trends(2), window: { ...trends(2).window, timezone: 'America/New_York' } })),
+    ).toBe('window.timezone')
+    const long = { as_of: '2026-12-06T09:30:00.000000Z', window: { from: '2026-09-07', to: '2026-12-06', days: 91, timezone: 'UTC' } }
+    expect(await invalidPath(() => parseDashboardTrends(long))).toBe('window.days')
+  })
+
+  it('accepts a section-less trends response for a role that sees no series', () => {
+    const bare = parseDashboardTrends({ as_of: '2026-12-06T09:30:00.000000Z', window: trends(2).window })
+    expect(bare.appointments).toBeUndefined()
+    expect(bare.hl7).toBeUndefined()
+    expect(bare.providers).toBeUndefined()
+  })
+})
+
+describe('trend window rules (checked before any request)', () => {
+  const today = '2026-12-06'
+
+  it('works in UTC calendar dates', () => {
+    expect(utcDate('2026-12-06T23:30:00-05:00')).toBe('2026-12-07')
+    expect(utcDate('2026-12-07T00:30:00+02:00')).toBe('2026-12-06')
+    expect(addDays('2026-03-01', -1)).toBe('2026-02-28')
+    expect(addDays('2028-02-28', 1)).toBe('2028-02-29')
+    expect(trendWindowEnding(today, DEFAULT_TREND_DAYS)).toEqual({ from: '2026-11-07', to: today })
+    expect(trendWindowEnding(today, MAX_TREND_DAYS)).toEqual({ from: '2026-09-08', to: today })
+  })
+
+  it.each([
+    [{ from: '2026-11-07', to: today }, null],
+    [{ from: today, to: today }, null],
+    [{ from: '2026-09-08', to: today }, null],
+    [{ from: '', to: today }, 'Enter both a start and an end date.'],
+    [{ from: '2026-11-07', to: '' }, 'Enter both a start and an end date.'],
+    [{ from: '2026-02-30', to: today }, 'Enter dates as YYYY-MM-DD.'],
+    [{ from: '12/01/2026', to: today }, 'Enter dates as YYYY-MM-DD.'],
+    [{ from: today, to: '2026-12-01' }, 'The start date must not be after the end date.'],
+    [{ from: today, to: '2026-12-07' }, 'The end date must not be after today (2026-12-06, UTC).'],
+    [{ from: '2026-09-07', to: today }, 'Choose a range of at most 90 days.'],
+  ])('%j -> %s', (window, problem) => {
+    expect(trendWindowProblem(window, today)).toBe(problem)
   })
 })
 

@@ -27,6 +27,11 @@ const KNOWN_MESSAGES: ReadonlySet<string> = new Set([
   "'to' must be a date as YYYY-MM-DD",
   "'from' must be a valid calendar date",
   "'to' must be a valid calendar date",
+  // Dashboard trends window (dashboard_service.resolve_window); fixed text, no submitted values.
+  "'from' and 'to' must be given together",
+  "'from' must not be after 'to'",
+  "'to' must not be in the future",
+  'The window must not exceed 90 days',
 ])
 
 /** Messages for the backend's sanitized validation `type` codes (see safe_validation_detail). */

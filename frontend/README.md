@@ -40,7 +40,7 @@ The data source is chosen at build/start time with `VITE_DATA_SOURCE`.
 | Mode | Value | Dashboard, Patients and Providers | Everything else |
 |---|---|---|---|
 | Demo (default) | `demo` or unset | Synthetic records | Synthetic records |
-| API | `api` | Live `GET /patients`, `GET /providers` and `GET /health` (sign-in required for records) | Not connected yet; no records shown |
+| API | `api` | Live `GET /dashboard/summary` and `GET /dashboard/trends` (admin, clinician), `GET /patients`, `GET /providers` and `GET /health` (sign-in required for records) | Not connected yet; no records shown |
 
 Any value other than `api` falls back to demo mode. The top bar always shows
 which mode is active.
@@ -69,8 +69,8 @@ browser only.
 
 3. Restart `npm run dev`. Environment variables and `vite.config.ts` are only
    read when the server starts.
-4. Open **Patients** and sign in with a MediBridge account. The Dashboard
-   then shows live patient totals as well.
+4. Open **Patients** and sign in with a MediBridge account. For an admin or
+   clinician the Dashboard then shows the live summary and trends as well.
 
 #### Running the backend
 
@@ -173,7 +173,7 @@ no credentials are stored in the code.
 
 | Area | Demo mode | API mode |
 |---|---|---|
-| Dashboard | Synthetic: summary cards, charts, schedule, activity | **Live API**: patient total and demographics, API health. Other sections are hidden |
+| Dashboard | Synthetic: summary cards, charts, schedule, activity | **Live API** for admin and clinician: summary counts and daily trends for the sections the role may see, and API health. Other roles see an explanation and API health only |
 | Patients | Synthetic | **Live API**: name, date of birth, gender |
 | Providers | Synthetic | **Live API**: name, specialty, email, phone, created date |
 | Appointments | Synthetic | Not connected: the page says so and shows no records |
@@ -252,12 +252,39 @@ In demo mode the Dashboard shows:
 The charts are built from plain HTML and CSS, with no chart library. Every
 figure is computed from the synthetic records in `src/data/demo/`.
 
-In API mode the Dashboard shows only what it currently reads from the
-backend: the patient total and demographics from `GET /patients`, and whether
-the API responds to `GET /health`. The backend's summary and trend endpoints
-are typed in `src/api/dashboard.ts` but not yet connected to this page, and
-there is no activity-feed endpoint, so those sections are hidden rather than
-filled with demo data.
+In API mode the Dashboard reads only the backend's aggregate endpoints,
+`GET /dashboard/summary` and `GET /dashboard/trends`, plus `GET /health` for
+System status. It never loads patient or provider lists to compute figures.
+
+- **Who sees it:** the analytics need `dashboard:read` (admin, clinician).
+  For a scheduler or viewer they are not mounted and nothing is requested
+  from the dashboard endpoints; the page explains why and still shows System
+  status.
+- **Sections:** the backend leaves out each section the role may not see (a
+  clinician receives no HL7 figures). A left-out section is listed as not
+  included; it is never shown as zero. Zero is shown only when the backend
+  returned zero. The interface also drops any section the role lacks the
+  permission for, even if a response contains it; the backend remains the
+  security boundary.
+- **Summary:** patient total with gender and age-group breakdowns, provider
+  total, appointments starting today, scheduled appointments starting within
+  the next 168 hours, appointments by current status, and processed HL7
+  messages today, in total and by message type.
+- **Trends:** daily counts of appointments by start date (shown with their
+  current status: this is not a history of status changes), processed HL7
+  messages by receipt date, and provider records created. The range is 7, 30
+  (the backend default) or 90 days, or a custom range of at most 90 days
+  ending no later than today; it is checked before any request. Ranges other
+  than the default are computed from the server's date (from the summary, or
+  from the default trends response if the summary failed) and are unavailable
+  until it is known. A response for a different window than the one requested
+  is rejected. Changing the range requests trends only, and an earlier range's
+  response can never replace the current one.
+- **Time:** every date is a UTC calendar date, labelled so, and the page shows
+  the server's `as_of` time.
+- **Failures:** the summary and trends load and fail independently, each with
+  its own retry. There is no activity-feed endpoint, so that section is not
+  shown in API mode.
 The health endpoint does not report on the database or the HL7/FHIR
 endpoints, so System status marks them "Not reported" instead of healthy.
 

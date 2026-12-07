@@ -106,9 +106,12 @@ interface TextFieldProps {
   required?: boolean
   error?: string
   maxLength?: number
-  type?: 'text' | 'password'
+  type?: 'text' | 'password' | 'date'
   autoComplete?: string
   disabled?: boolean
+  /** Bounds for a date field, as YYYY-MM-DD. */
+  min?: string
+  max?: string
 }
 
 export function TextField({
@@ -122,6 +125,8 @@ export function TextField({
   type = 'text',
   autoComplete,
   disabled,
+  min,
+  max,
 }: TextFieldProps) {
   const id = useId()
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
@@ -144,6 +149,8 @@ export function TextField({
         maxLength={maxLength}
         autoComplete={autoComplete}
         disabled={disabled}
+        min={min}
+        max={max}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         onChange={(event) => onChange(event.target.value)}

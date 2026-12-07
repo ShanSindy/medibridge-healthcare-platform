@@ -3,7 +3,7 @@ import { cx, focusRing } from '../../lib/cx'
 interface SegmentedControlProps<T extends string> {
   /** Accessible name for the group, e.g. "Breakdown". */
   label: string
-  options: Array<{ value: T; label: string }>
+  options: Array<{ value: T; label: string; disabled?: boolean }>
   value: T
   onChange: (value: T) => void
 }
@@ -19,9 +19,10 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
             key={option.value}
             type="button"
             aria-pressed={selected}
+            disabled={option.disabled}
             onClick={() => onChange(option.value)}
             className={cx(
-              'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+              'rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
               focusRing,
               selected ? 'bg-surface text-ink shadow-sm' : 'text-ink-secondary hover:text-ink',
             )}

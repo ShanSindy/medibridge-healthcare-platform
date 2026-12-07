@@ -122,6 +122,32 @@ export function matchesSearch(query: string, ...fields: Array<string | null | un
 const clockFormatter = new Intl.DateTimeFormat(LOCALE, { hour: 'numeric', minute: '2-digit', second: '2-digit' })
 const monthFormatter = new Intl.DateTimeFormat(LOCALE, { month: 'short' })
 const monthYearFormatter = new Intl.DateTimeFormat(LOCALE, { month: 'long', year: 'numeric' })
+const utcDateFormatter = new Intl.DateTimeFormat(LOCALE, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+const utcDayFormatter = new Intl.DateTimeFormat(LOCALE, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const utcDateTimeFormatter = new Intl.DateTimeFormat(LOCALE, {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'UTC',
+})
+
+/** A `YYYY-MM-DD` UTC calendar date, e.g. "Dec 7, 2026". */
+export function formatUtcDate(day: string): string {
+  return utcDateFormatter.format(new Date(`${day}T00:00:00Z`))
+}
+
+/** A `YYYY-MM-DD` UTC calendar date without the year, e.g. "Dec 7". */
+export function formatUtcDay(day: string): string {
+  return utcDayFormatter.format(new Date(`${day}T00:00:00Z`))
+}
+
+/** An instant shown in UTC, e.g. "Dec 7, 2026, 4:30 AM UTC". */
+export function formatUtcDateTime(iso: string): string {
+  return `${utcDateTimeFormatter.format(new Date(iso))} UTC`
+}
+
 const hourFormatter = new Intl.DateTimeFormat(LOCALE, { hour: 'numeric' })
 const dayFormatter = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric' })
 
