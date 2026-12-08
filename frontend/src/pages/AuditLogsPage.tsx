@@ -1,3 +1,10 @@
+import { useCallback, useState } from 'react'
+import { hasPermission } from '../auth/permissions'
+import { AuditLiveView } from '../components/audit/AuditLiveView'
+import { AccessDeniedState } from '../components/auth/AccessDeniedState'
+import { DATA_SOURCE } from '../config/api'
+import { useAuthSession } from '../hooks/useAuthSession'
+import type { AuthUser } from '../services/auth'
 import { Badge } from '../components/ui/Badge'
 import { Card } from '../components/ui/Card'
 import { Icon } from '../components/ui/Icon'
@@ -34,6 +41,35 @@ const PLANNED = [
  * table's structure, the recorded fields and how outcomes will appear, and no events at all.
  */
 export function AuditLogsPage() {
+  return DATA_SOURCE === 'api' ? <ApiAuditView /> : <PlannedAuditPage />
+}
+
+function ApiAuditView() {
+  const { session } = useAuthSession()
+  // The route guard shows sign-in while signed out; this only guards a render race.
+  if (!session) return null
+  // Keyed by session, so a new sign-in (even with an identical token) starts afresh.
+  return <ApiAudit key={session.id} user={session.user} />
+}
+
+function ApiAudit({ user }: { user: AuthUser | null }) {
+  // Set when the server refuses the role (e.g. it changed after sign-in).
+  const [refused, setRefused] = useState(false)
+  const onForbidden = useCallback(() => setRefused(true), [])
+  // No request is made without audit:read; the backend still enforces it.
+  if (refused || !hasPermission(user?.role, 'audit:read')) {
+    return (
+      <AccessDeniedState
+        title="You don’t have access to audit logs"
+        user={user}
+        explanation="Audit logs are available to administrators only. Ask an administrator for access, or sign in with a different account."
+      />
+    )
+  }
+  return <AuditLiveView onForbidden={onForbidden} />
+}
+
+function PlannedAuditPage() {
   return (
     <div className="space-y-6">
       <Callout title="Planned feature — audit events are not loaded" tone="info">
