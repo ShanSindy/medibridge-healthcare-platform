@@ -1,9 +1,15 @@
+import { hasPermission } from '../auth/permissions'
+import { AccessDeniedState } from '../components/auth/AccessDeniedState'
+import { Hl7Activity } from '../components/interop/Hl7Activity'
 import { Badge } from '../components/ui/Badge'
 import { Card } from '../components/ui/Card'
 import { Icon, type IconName } from '../components/ui/Icon'
 import { Callout, CodeBlock } from '../components/ui/Misc'
 import { EmptyState } from '../components/ui/States'
+import { DATA_SOURCE } from '../config/api'
 import { HL7_EXAMPLE_MESSAGE } from '../content/examples'
+import { useAuthSession } from '../hooks/useAuthSession'
+import type { AuthUser } from '../services/auth'
 
 const PIPELINE: Array<{ icon: IconName; title: string; detail: string }> = [
   { icon: 'arrows', title: 'Receive', detail: 'Inbound message posted to POST /hl7/adt.' },
@@ -56,15 +62,10 @@ function SegmentBreakdown({ message }: { message: string }) {
   )
 }
 
-export function Hl7IntegrationPage() {
+/** The static pipeline, message types and sample: documentation, never a result from the server. */
+function Hl7Examples() {
   return (
-    <div className="space-y-6">
-      <Callout title="Planned feature — message monitoring not connected" tone="info">
-        HL7 v2 ADT processing is implemented in the MediBridge backend. This page will show message throughput,
-        failures and acknowledgements once the dashboard is connected to the API. Nothing is sent or received from
-        this page today.
-      </Callout>
-
+    <>
       <Card title="Processing pipeline" description="How the backend handles an inbound ADT message">
         <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {PIPELINE.map((step, index) => (
@@ -114,6 +115,24 @@ export function Hl7IntegrationPage() {
           <SegmentBreakdown message={HL7_EXAMPLE_MESSAGE} />
         </Card>
       </div>
+    </>
+  )
+}
+
+export function Hl7IntegrationPage() {
+  return DATA_SOURCE === 'api' ? <ApiHl7View /> : <DemoHl7View />
+}
+
+function DemoHl7View() {
+  return (
+    <div className="space-y-6">
+      <Callout title="Planned feature — message monitoring not connected" tone="info">
+        HL7 v2 ADT processing is implemented in the MediBridge backend. This page will show message throughput,
+        failures and acknowledgements once the dashboard is connected to the API. Nothing is sent or received from
+        this page today.
+      </Callout>
+
+      <Hl7Examples />
 
       <Card title="Message log" description="Recent inbound messages and acknowledgements">
         <EmptyState
@@ -122,6 +141,44 @@ export function Hl7IntegrationPage() {
           description="Processed messages, failures and ACK codes will be listed here once the dashboard reads from the backend’s HL7 message tracking."
         />
       </Card>
+    </div>
+  )
+}
+
+function ApiHl7View() {
+  const { session } = useAuthSession()
+  // The route guard shows sign-in while signed out; this only guards a render race.
+  if (!session) return null
+  // Keyed by session, so a new sign-in (even with an identical token) starts afresh.
+  return <ApiHl7 key={session.id} user={session.user} />
+}
+
+function ApiHl7({ user }: { user: AuthUser | null }) {
+  // No request is made without integration:read (administrators); the backend still enforces it.
+  if (!hasPermission(user?.role, 'integration:read')) {
+    return (
+      <AccessDeniedState
+        title="You don’t have access to HL7 Integration"
+        user={user}
+        explanation="Only administrators can view HL7 message activity. Ask an administrator for access, or sign in with a different account."
+      />
+    )
+  }
+  return (
+    <div className="space-y-8">
+      <Hl7Activity user={user} />
+      <section aria-labelledby="hl7-examples-heading" className="space-y-6">
+        <div>
+          <h2 id="hl7-examples-heading" className="text-section font-semibold text-ink">
+            Educational example (not live data)
+          </h2>
+          <p className="mt-0.5 text-sm text-ink-muted">
+            How the backend processes an inbound ADT message. Nothing in this section is returned by the server, and
+            nothing can be submitted from this page.
+          </p>
+        </div>
+        <Hl7Examples />
+      </section>
     </div>
   )
 }

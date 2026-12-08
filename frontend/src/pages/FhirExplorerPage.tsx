@@ -1,10 +1,16 @@
+import { hasPermission } from '../auth/permissions'
+import { AccessDeniedState } from '../components/auth/AccessDeniedState'
+import { FhirLiveExplorer } from '../components/interop/FhirLiveExplorer'
 import { Badge } from '../components/ui/Badge'
 import { Card } from '../components/ui/Card'
 import { DataTable, type Column } from '../components/ui/DataTable'
 import { Icon } from '../components/ui/Icon'
 import { Callout, CodeBlock } from '../components/ui/Misc'
 import { EmptyState } from '../components/ui/States'
+import { DATA_SOURCE } from '../config/api'
 import { FHIR_EXAMPLE_REQUEST, FHIR_EXAMPLE_RESPONSE } from '../content/examples'
+import { useAuthSession } from '../hooks/useAuthSession'
+import type { AuthUser } from '../services/auth'
 
 interface FhirResource {
   resource: string
@@ -46,7 +52,8 @@ const RESOURCES: FhirResource[] = [
   },
 ]
 
-const COLUMNS: Column<FhirResource>[] = [
+function columns(live: boolean): Column<FhirResource>[] {
+  return [
   {
     key: 'resource',
     header: 'Resource',
@@ -71,9 +78,15 @@ const COLUMNS: Column<FhirResource>[] = [
     header: 'Status',
     cell: (row) =>
       row.backend === 'available' ? (
-        <Badge tone="brand" icon>
-          Backend ready · UI planned
-        </Badge>
+        live ? (
+          <Badge tone="success" icon>
+            Available in the live explorer
+          </Badge>
+        ) : (
+          <Badge tone="brand" icon>
+            Backend ready · UI planned
+          </Badge>
+        )
       ) : (
         <Badge tone="neutral" icon>
           Future
@@ -81,6 +94,7 @@ const COLUMNS: Column<FhirResource>[] = [
       ),
   },
 ]
+}
 
 const PLANNED_FEATURES = [
   'Resource picker with guided search parameters (name, birthdate, specialty).',
@@ -89,14 +103,18 @@ const PLANNED_FEATURES = [
   'Requests authenticated with the signed-in user’s backend token.',
 ]
 
-export function FhirExplorerPage() {
+/** The static reference material: labelled as examples so it is never mistaken for a live result. */
+function ExamplesSection({ live }: { live: boolean }) {
   return (
-    <div className="space-y-6">
-      <Callout title="Planned feature — not connected" tone="info">
-        The MediBridge backend already serves several HL7® FHIR® R4 endpoints. This explorer will let administrators
-        query them from the dashboard once authentication and API integration are added. No requests are sent from
-        this page today.
-      </Callout>
+    <section aria-labelledby="fhir-examples-heading" className="space-y-6">
+      <div>
+        <h2 id="fhir-examples-heading" className="text-section font-semibold text-ink">
+          Examples and reference (not live results)
+        </h2>
+        <p className="mt-0.5 text-sm text-ink-muted">
+          Static documentation about the FHIR endpoints. Nothing in this section is returned by the server.
+        </p>
+      </div>
 
       <Card
         title="FHIR R4 resources"
@@ -105,7 +123,7 @@ export function FhirExplorerPage() {
       >
         <DataTable
           caption="FHIR R4 resources supported by the backend"
-          columns={COLUMNS}
+          columns={columns(live)}
           rows={RESOURCES}
           getRowKey={(row) => row.resource}
           minWidth="760px"
@@ -117,7 +135,7 @@ export function FhirExplorerPage() {
         <Card
           title="Example query"
           description="Illustrative only, using synthetic data. Not a live response."
-          className="lg:col-span-3"
+          className={live ? 'lg:col-span-5' : 'lg:col-span-3'}
         >
           <div className="space-y-4">
             <CodeBlock label="Request" code={FHIR_EXAMPLE_REQUEST} />
@@ -125,17 +143,63 @@ export function FhirExplorerPage() {
           </div>
         </Card>
 
-        <Card title="Planned explorer capabilities" className="lg:col-span-2">
-          <ul className="space-y-3">
-            {PLANNED_FEATURES.map((feature) => (
-              <li key={feature} className="flex gap-3 text-sm text-ink-secondary">
-                <Icon name="check" className="mt-0.5 size-4 shrink-0 text-accent" />
-                {feature}
-              </li>
-            ))}
-          </ul>
-        </Card>
+        {!live && (
+          <Card title="Planned explorer capabilities" className="lg:col-span-2">
+            <ul className="space-y-3">
+              {PLANNED_FEATURES.map((feature) => (
+                <li key={feature} className="flex gap-3 text-sm text-ink-secondary">
+                  <Icon name="check" className="mt-0.5 size-4 shrink-0 text-accent" />
+                  {feature}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
       </div>
+    </section>
+  )
+}
+
+export function FhirExplorerPage() {
+  return DATA_SOURCE === 'api' ? <ApiFhirView /> : <DemoFhirView />
+}
+
+function DemoFhirView() {
+  return (
+    <div className="space-y-6">
+      <Callout title="Planned feature — not connected" tone="info">
+        The MediBridge backend already serves several HL7® FHIR® R4 endpoints. This explorer will let administrators
+        query them from the dashboard once authentication and API integration are added. No requests are sent from
+        this page today.
+      </Callout>
+      <ExamplesSection live={false} />
+    </div>
+  )
+}
+
+function ApiFhirView() {
+  const { session } = useAuthSession()
+  // The route guard shows sign-in while signed out; this only guards a render race.
+  if (!session) return null
+  // Keyed by session, so a new sign-in (even with an identical token) starts afresh.
+  return <ApiFhir key={session.id} user={session.user} />
+}
+
+function ApiFhir({ user }: { user: AuthUser | null }) {
+  // No request is made without providers:read; the backend still enforces it.
+  if (!hasPermission(user?.role, 'providers:read')) {
+    return (
+      <AccessDeniedState
+        title="You don’t have access to the FHIR Explorer"
+        user={user}
+        explanation="Your account does not have permission to read FHIR resources. Ask an administrator for access, or sign in with a different account."
+      />
+    )
+  }
+  return (
+    <div className="space-y-8">
+      <FhirLiveExplorer user={user} />
+      <ExamplesSection live />
     </div>
   )
 }

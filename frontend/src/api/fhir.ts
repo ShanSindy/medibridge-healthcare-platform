@@ -13,6 +13,7 @@
  */
 import { API_BASE_URL } from '../config/api'
 import { authorizedFetch, authorizedRequest } from '../services/authorizedRequest'
+import { apiRequest } from '../services/http'
 import type { ApiCallOptions } from './request'
 import { array, fail, integer, record, string } from './validate'
 
@@ -163,4 +164,61 @@ export async function readFhir(type: FhirSearchType, id: string, options: ApiCal
   const result = resource(payload, 'resource', type)
   if (result.id !== id) fail('resource.id')
   return result
+}
+
+export interface FhirCapabilitySummary {
+  title: string | null
+  fhirVersion: string | null
+  /** Software name and version as the server states them. */
+  software: string | null
+  formats: string[]
+  resources: Array<{
+    type: string
+    interactions: string[]
+    searchParams: Array<{ name: string; type: string | null }>
+  }>
+}
+
+const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value : null)
+const items = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+const members = (value: unknown): Record<string, unknown> | null =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+
+/**
+ * `GET /fhir/metadata`: the server's own CapabilityStatement, public (no credentials are sent).
+ * Only what it states is summarised: values of the wrong type are dropped, and nothing is added.
+ * It describes what the server reports; it is not evidence of conformance.
+ */
+export async function readCapabilityStatement(
+  options: { signal?: AbortSignal; baseUrl?: string } = {},
+): Promise<FhirCapabilitySummary> {
+  const payload = record(await apiRequest('/fhir/metadata', { ...options, accept: 'fhir' }), 'capabilityStatement')
+  if (payload.resourceType !== 'CapabilityStatement') fail('resourceType')
+  const software = members(payload.software)
+  const softwareName = text(software?.name)
+  const softwareVersion = text(software?.version)
+  const resources = items(payload.rest).flatMap((rest) =>
+    items(members(rest)?.resource).flatMap((entry) => {
+      const resource = members(entry)
+      const type = text(resource?.type)
+      if (!resource || !type) return []
+      return [
+        {
+          type,
+          interactions: items(resource.interaction).flatMap((interaction) => text(members(interaction)?.code) ?? []),
+          searchParams: items(resource.searchParam).flatMap((param) => {
+            const name = text(members(param)?.name)
+            return name ? [{ name, type: text(members(param)?.type) }] : []
+          }),
+        },
+      ]
+    }),
+  )
+  return {
+    title: text(payload.title),
+    fhirVersion: text(payload.fhirVersion),
+    software: softwareName ? [softwareName, softwareVersion].filter(Boolean).join(' ') : null,
+    formats: items(payload.format).flatMap((format) => text(format) ?? []),
+    resources,
+  }
 }
