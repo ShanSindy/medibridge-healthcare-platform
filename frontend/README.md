@@ -177,7 +177,8 @@ no credentials are stored in the code.
 | Patients | Synthetic, read-only | **Live API**: server-side search and paging, profile, registration and editing (admin, clinician). Name, date of birth, gender and patient ID only |
 | Providers | Synthetic | **Live API**: name, specialty, email, phone, created date |
 | Appointments | Synthetic | Not connected: the page says so and shows no records |
-| FHIR Explorer, HL7 Integration, Audit Logs | Informational placeholders | Informational placeholders |
+| FHIR Explorer, HL7 Integration | Informational placeholders | Informational placeholders |
+| Audit Logs | Informational "planned feature" page | **Live API** for administrators: audit events with server-side filters and previous/next paging |
 | Settings | Saved in the browser only | Saved in the browser only |
 
 A failed API request is always shown as an error with a retry button. Demo
@@ -276,6 +277,29 @@ The backend also has `POST /providers`, `PUT /providers/{id}` and
 `DELETE /providers/{id}` (admin only). The dashboard does not call them: the
 Providers page is read-only.
 
+## Audit logs
+
+In demo mode the page stays an informational "planned feature" view and shows no
+events. In API mode, administrators (`audit:read`) see the events from
+`GET /audit-logs`; every other role (and an unrecognised one) gets the
+access-denied state and no request is sent.
+
+- Filters are the ones the backend supports: action, resource type and resource
+  ID (exact match, up to 100 characters), outcome, user ID (1 to 2147483647), and
+  a From / To date and time. They apply on Search or Enter, never while typing; an
+  invalid entry is explained inline and nothing is sent. A new filter set starts
+  at the first page.
+- The backend sends **no total**, so paging is Previous / Next in pages of 50 with
+  the visible range ("Showing 51-100"), never a total or page count. Next is only a
+  hint: if the following page is empty the current page stays and the page says "No
+  further events".
+- Events are shown newest first, as the server orders them. Times are converted
+  from the offset in the value to your time zone, which is named once. Users are
+  shown as "User #id" (no lookup) or "No user recorded" when there is none.
+  Actions are shown as written, with a friendlier label only for a few known ones.
+- The endpoint does not return `details`, and the page never shows it. There is no
+  export. The page states that it does not verify integrity or retention.
+
 ## Dashboard
 
 In demo mode the Dashboard shows:
@@ -368,6 +392,9 @@ computed in jsdom and is excluded there):
   paging, superseded and out-of-order responses, refresh, errors, sessions, roles and
   the read-only detail dialog
 - `pages/ProvidersPage.test.tsx` — demo-mode provider directory: synthetic records, no requests
+- `pages/AuditLogsPage.api.test.tsx` — API-mode audit page: roles and zero requests, filters,
+  paging without a total, stale responses, sessions, display and errors
+- `lib/auditDisplay.test.ts` — audit filter validation, time and label helpers
 - `services/dashboardTrends.test.ts` — chart aggregations (months, days, hours, demographics,
   providers by specialty)
 - `services/systemStatus.test.ts` — health reporting, including unreachable and unhealthy APIs
