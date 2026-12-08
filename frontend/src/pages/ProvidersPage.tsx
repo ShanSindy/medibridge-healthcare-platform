@@ -1,18 +1,20 @@
-import { useDeferredValue, useMemo, useState } from 'react'
-import { ProviderDetailDialog } from '../components/providers/ProviderDetailDialog'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
+import { hasPermission } from '../auth/permissions'
 import { AccessDeniedState } from '../components/auth/AccessDeniedState'
-import { Badge } from '../components/ui/Badge'
+import { ProviderCard } from '../components/providers/ProviderCard'
+import { ProviderDetailDialog } from '../components/providers/ProviderDetailDialog'
+import { ProviderDirectory as ApiProviderDirectory } from '../components/providers/ProviderDirectory'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { CheckboxField, SearchField, SelectField, type SelectOption } from '../components/ui/FormFields'
 import { Icon } from '../components/ui/Icon'
-import { Avatar, Callout, DemoBadge, ResultCount } from '../components/ui/Misc'
+import { DemoBadge, ResultCount } from '../components/ui/Misc'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/States'
-import { DATA_SOURCE, type DataSource } from '../config/api'
+import { DATA_SOURCE } from '../config/api'
 import { useAsync } from '../hooks/useAsync'
 import { useAuthSession } from '../hooks/useAuthSession'
-import { cx, focusRing } from '../lib/cx'
-import { formatClock, initials, providerName } from '../lib/format'
+import { cx } from '../lib/cx'
+import { formatClock } from '../lib/format'
 import {
   filterProviders,
   hasAcceptingStatus,
@@ -20,61 +22,32 @@ import {
   providerSpecialties,
 } from '../lib/providerFilters'
 import type { AuthUser } from '../services/auth'
-import { isApiError } from '../services/http'
 import { listProviders } from '../services/providers'
 import type { Provider } from '../types/domain'
 
 export function ProvidersPage() {
-  return DATA_SOURCE === 'api' ? <ApiProvidersView /> : <ProviderDirectoryView source="demo" user={null} />
+  return DATA_SOURCE === 'api' ? <ApiProvidersView /> : <DemoProvidersView />
 }
+
+/* ------------------------------------------------------------------ */
+/* API mode                                                            */
+/* ------------------------------------------------------------------ */
 
 function ApiProvidersView() {
   const { session } = useAuthSession()
   // The route guard shows sign-in while signed out; this only guards a render race.
   if (!session) return null
-  // Keyed by session so a new sign-in always refetches.
-  return <ProviderDirectoryView key={session.id} source="api" user={session.user} />
+  // Keyed by session, so a new sign-in (even with an identical token) starts afresh.
+  return <ApiProviders key={session.id} user={session.user} />
 }
 
-const fetchDemoProviders = (signal: AbortSignal) => listProviders({ source: 'demo', signal })
-const fetchApiProviders = (signal: AbortSignal) => listProviders({ source: 'api', signal })
-
-function ProviderDirectoryView({ source, user }: { source: DataSource; user: AuthUser | null }) {
-  const { state, reload, refresh, refreshing, lastSuccessAt } = useAsync(
-    source === 'api' ? fetchApiProviders : fetchDemoProviders,
-  )
-
-  if (state.status === 'loading') {
-    return (
-      <LoadingState
-        label={source === 'api' ? 'Loading providers from the MediBridge API' : 'Loading providers'}
-      />
-    )
-  }
-
-  if (state.status === 'error') {
-    if (isApiError(state.error, 'forbidden')) return <ForbiddenState user={user} />
-    // A 401 ends the session; the route guard then replaces this page with the sign-in form.
-    return <ErrorState title="Unable to load providers" message={state.error.message} onRetry={reload} />
-  }
-
-  return (
-    <div className="space-y-5">
-      {source === 'api' && (
-        <Callout title="Live data from the MediBridge API">
-          The provider endpoint returns name, specialty, email and phone. Credentials, department, location and
-          new-patient availability are not stored by the backend, so they are not shown.
-        </Callout>
-      )}
-      <ProviderDirectory
-        providers={state.data}
-        source={source}
-        refreshing={refreshing}
-        lastRefreshedAt={lastSuccessAt}
-        onRefresh={refresh}
-      />
-    </div>
-  )
+function ApiProviders({ user }: { user: AuthUser | null }) {
+  // Set when the server refuses the role (e.g. it changed after sign-in).
+  const [refused, setRefused] = useState(false)
+  const onForbidden = useCallback(() => setRefused(true), [])
+  // No request is made without providers:read; the backend still enforces it.
+  if (refused || !hasPermission(user?.role, 'providers:read')) return <ForbiddenState user={user} />
+  return <ApiProviderDirectory onForbidden={onForbidden} />
 }
 
 function ForbiddenState({ user }: { user: AuthUser | null }) {
@@ -87,15 +60,36 @@ function ForbiddenState({ user }: { user: AuthUser | null }) {
   )
 }
 
-interface ProviderDirectoryProps {
+/* ------------------------------------------------------------------ */
+/* Demo mode (synthetic records, filtered in the browser)              */
+/* ------------------------------------------------------------------ */
+
+const fetchDemoProviders = (signal: AbortSignal) => listProviders({ source: 'demo', signal })
+
+function DemoProvidersView() {
+  const { state, reload, refresh, refreshing, lastSuccessAt } = useAsync(fetchDemoProviders)
+  if (state.status === 'loading') return <LoadingState label="Loading providers" />
+  if (state.status === 'error') {
+    return <ErrorState title="Unable to load providers" message={state.error.message} onRetry={reload} />
+  }
+  return (
+    <DemoProviderDirectory
+      providers={state.data}
+      refreshing={refreshing}
+      lastRefreshedAt={lastSuccessAt}
+      onRefresh={refresh}
+    />
+  )
+}
+
+interface DemoProviderDirectoryProps {
   providers: Provider[]
-  source: DataSource
   refreshing: boolean
   lastRefreshedAt: number | null
   onRefresh: () => void
 }
 
-function ProviderDirectory({ providers, source, refreshing, lastRefreshedAt, onRefresh }: ProviderDirectoryProps) {
+function DemoProviderDirectory({ providers, refreshing, lastRefreshedAt, onRefresh }: DemoProviderDirectoryProps) {
   const [query, setQuery] = useState('')
   const [selectedSpecialty, setSelectedSpecialty] = useState('all')
   const [acceptingOnly, setAcceptingOnly] = useState(false)
@@ -134,11 +128,7 @@ function ProviderDirectory({ providers, source, refreshing, lastRefreshedAt, onR
       <div className="flex flex-col gap-3 rounded-panel border border-line bg-surface px-5 py-4 shadow-panel lg:flex-row lg:flex-wrap lg:items-end">
         <SearchField
           label="Search providers"
-          placeholder={
-            source === 'api'
-              ? 'Search by name, specialty, email, phone or ID'
-              : 'Search by name, specialty, department or location'
-          }
+          placeholder="Search by name, specialty, department or location"
           value={query}
           onChange={setQuery}
           className="lg:max-w-md lg:flex-1"
@@ -160,13 +150,7 @@ function ProviderDirectory({ providers, source, refreshing, lastRefreshedAt, onR
           <p className="text-sm text-ink-muted" aria-live="polite">
             {lastRefreshedAt === null ? '' : `Last refreshed ${formatClock(lastRefreshedAt)}`}
           </p>
-          {source === 'api' ? (
-            <Badge tone="brand" icon>
-              Live API data
-            </Badge>
-          ) : (
-            <DemoBadge />
-          )}
+          <DemoBadge />
           <Button onClick={onRefresh} disabled={refreshing}>
             <Icon name="refresh" className={cx('size-4', refreshing && 'animate-spin')} />
             {refreshing ? 'Refreshing…' : 'Refresh'}
@@ -182,9 +166,7 @@ function ProviderDirectory({ providers, source, refreshing, lastRefreshedAt, onR
             description={
               hasFilters
                 ? 'Try a different search or specialty.'
-                : source === 'api'
-                  ? 'The MediBridge API returned no provider records.'
-                  : 'Providers will appear here once added.'
+                : 'Providers will appear here once added.'
             }
             action={hasFilters ? <Button onClick={clearFilters}>Clear filters</Button> : undefined}
           />
@@ -192,7 +174,7 @@ function ProviderDirectory({ providers, source, refreshing, lastRefreshedAt, onR
       ) : (
         <ul
           className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 min-[112rem]:grid-cols-4"
-          aria-label={source === 'api' ? 'Providers' : 'Providers (synthetic demo data)'}
+          aria-label="Providers (synthetic demo data)"
         >
           {filtered.map((provider) => (
             <li key={provider.id}>
@@ -206,105 +188,11 @@ function ProviderDirectory({ providers, source, refreshing, lastRefreshedAt, onR
         <ProviderDetailDialog
           key={openProvider.id}
           provider={openProvider}
-          source={source}
+          source="demo"
           onClose={() => setOpenProvider(null)}
           onRefreshDirectory={onRefresh}
         />
       )}
     </div>
-  )
-}
-
-function ProviderCard({ provider, onOpen }: { provider: Provider; onOpen: () => void }) {
-  const name = providerName(provider)
-  const linkClasses = cx('flex items-center gap-2 rounded text-ink-secondary hover:text-accent-ink', focusRing)
-  const place = [provider.department, provider.location].filter((value) => value !== null).join(' · ')
-
-  return (
-    <article
-      aria-label={name}
-      className="flex h-full flex-col rounded-panel border border-line bg-surface p-5 shadow-panel transition-shadow hover:shadow-raised"
-    >
-      <div className="flex items-start gap-3">
-        <Avatar initials={initials(provider.firstName, provider.lastName)} size="lg" />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate font-semibold text-ink">{name}</h2>
-          <p className="text-sm text-ink-muted">{provider.credentials ?? `Provider ID ${provider.id}`}</p>
-        </div>
-      </div>
-
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Badge tone="brand">{provider.specialty}</Badge>
-        {provider.acceptingNewPatients === true && (
-          <Badge tone="success" icon>
-            Accepting new patients
-          </Badge>
-        )}
-        {provider.acceptingNewPatients === false && (
-          <Badge tone="neutral" icon>
-            Panel full
-          </Badge>
-        )}
-      </div>
-
-      <dl className="mt-4 space-y-2 border-t border-line-subtle pt-4 text-sm">
-        {place && (
-          <div>
-            <dt className="sr-only">Department and location</dt>
-            <dd className="flex items-center gap-2 text-ink-secondary">
-              <Icon name="pin" className="size-4 shrink-0 text-ink-muted" />
-              <span className="truncate">{place}</span>
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt className="sr-only">Phone</dt>
-          <dd>
-            {provider.phone ? (
-              <a href={`tel:${provider.phone.replace(/[^\d+]/g, '')}`} className={linkClasses}>
-                <Icon name="phone" className="size-4 shrink-0 text-ink-muted" />
-                <span className="tabular-nums">{provider.phone}</span>
-              </a>
-            ) : (
-              <span className="flex items-center gap-2 text-ink-muted">
-                <Icon name="phone" className="size-4 shrink-0" />
-                No phone on file
-              </span>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt className="sr-only">Email</dt>
-          <dd>
-            {provider.email ? (
-              <a href={`mailto:${provider.email}`} className={linkClasses}>
-                <Icon name="mail" className="size-4 shrink-0 text-ink-muted" />
-                <span className="truncate">{provider.email}</span>
-              </a>
-            ) : (
-              <span className="flex items-center gap-2 text-ink-muted">
-                <Icon name="mail" className="size-4 shrink-0" />
-                No email on file
-              </span>
-            )}
-          </dd>
-        </div>
-      </dl>
-
-      <div className="mt-auto pt-4">
-        <button
-          type="button"
-          onClick={onOpen}
-          className={cx(
-            'inline-flex items-center gap-1 rounded text-sm font-medium text-accent-ink hover:text-accent-ink',
-            focusRing,
-          )}
-        >
-          View details
-          <span className="sr-only"> for {name}</span>
-          <Icon name="chevronRight" className="size-4" />
-        </button>
-      </div>
-    </article>
   )
 }

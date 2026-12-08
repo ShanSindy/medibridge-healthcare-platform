@@ -228,6 +228,20 @@ describe('API patients — directory', () => {
     expect(lists().slice(-2)).toEqual(['?limit=25&offset=50', '?limit=25&offset=25'])
   })
 
+  it('rejects a page without a total instead of inventing one', async () => {
+    override = (_method, url) => (/\/patients$/.test(url.pathname) ? json(rows.slice(0, 25)) : undefined)
+    role = 'clinician'
+    await signIn('synthetic', 'synthetic-password')
+    render(
+      <PageHeader title="Patients">
+        <PatientsPage />
+      </PageHeader>,
+    )
+    expect(await screen.findByText('Unable to load patients')).toBeTruthy()
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/of 25 patients/)
+  })
+
   it('shows a safe error with retry, and no synthetic fallback', async () => {
     let fail = true
     override = (_method, url) => (fail && /\/patients$/.test(url.pathname) ? json({ detail: 'db exploded for Ada' }, 500) : undefined)

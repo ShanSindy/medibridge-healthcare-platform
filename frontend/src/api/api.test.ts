@@ -317,6 +317,14 @@ describe('directory search', () => {
     expect(result).toMatchObject({ kind: 'page', total: 26, mayHaveMore: false })
   })
 
+  it('rejects a page without X-Total-Count instead of inventing a total', async () => {
+    const provider = { id: 1, first_name: 'Synthetic', last_name: 'Person', specialty: 'Cardiology', created_at: '2026-01-01T00:00:00Z' }
+    await signedInWith(() => json([patient]))
+    expect(await invalidPath(searchPatients({ page: { limit: 25, offset: 0 } }))).toBe('X-Total-Count')
+    await signedInWith(() => json([provider]))
+    expect(await invalidPath(searchProviders({ page: { limit: 24, offset: 0 } }))).toBe('X-Total-Count')
+  })
+
   it('treats a filter without a page as every match', async () => {
     await signedInWith(() => json([patient], { 'X-Total-Count': '1' }))
     expect(await searchPatients({ given: 'syn' })).toMatchObject({ kind: 'complete' })

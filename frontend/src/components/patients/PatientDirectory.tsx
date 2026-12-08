@@ -10,10 +10,11 @@
  *   backend still enforces every permission.
  * - Only the fields the backend stores are shown: name, date of birth, gender and the patient ID.
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { searchPatients } from '../../api/directory'
 import type { ListResult } from '../../api/pagination'
-import { useAsync } from '../../hooks/useAsync'
+import type { useAsync } from '../../hooks/useAsync'
+import { useServerDirectory, type DirectoryPage, type DirectorySearch } from '../../hooks/useServerDirectory'
 import { ageInYears, formatDateOnly, formatGender, initials } from '../../lib/format'
 import { isApiError } from '../../services/http'
 import type { Patient } from '../../types/domain'
@@ -31,7 +32,6 @@ import { PatientFormDialog, type PatientFormMode } from './PatientFormDialog'
 import { PatientProfileDrawer } from './PatientProfileDrawer'
 
 export const PAGE_SIZE = 25
-const SEARCH_DELAY_MS = 300
 
 interface Filters {
   family: string
@@ -41,15 +41,10 @@ interface Filters {
 
 const NO_FILTERS: Filters = { family: '', given: '', identifier: '' }
 
-const hasAny = (filters: Filters) => Object.values(filters).some((value) => value.trim() !== '')
-const sameFilters = (a: Filters, b: Filters) =>
-  a.family.trim() === b.family.trim() && a.given.trim() === b.given.trim() && a.identifier.trim() === b.identifier.trim()
+const searchPage: DirectorySearch<Filters, Patient> = (filters, page, signal) =>
+  searchPatients({ ...filters, page }, { signal })
 
-interface Loaded {
-  /** The search and page this result belongs to, to tell a current result from a superseded one. */
-  key: string
-  result: ListResult<Patient>
-}
+type Loaded = DirectoryPage<Patient>
 
 interface Props {
   /** The role holds `patients:write`. */
@@ -59,58 +54,19 @@ interface Props {
 }
 
 export function PatientDirectory({ canWrite, onForbidden }: Props) {
-  const [draft, setDraft] = useState<Filters>(NO_FILTERS)
-  const [applied, setApplied] = useState<Filters>(NO_FILTERS)
-  const [page, setPage] = useState(1)
+  const directory = useServerDirectory(NO_FILTERS, PAGE_SIZE, searchPage)
+  const { draft, setField, list, result, updating, forbidden } = directory
   const [profile, setProfile] = useState<{ id: number; name: string; version: number } | null>(null)
   const [form, setForm] = useState<PatientFormMode | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  // Debounce typing; an unchanged search (e.g. only spaces added) sends nothing new.
-  useEffect(() => {
-    if (sameFilters(draft, applied)) return
-    const timer = setTimeout(() => {
-      setApplied(draft)
-      setPage(1)
-    }, SEARCH_DELAY_MS)
-    return () => clearTimeout(timer)
-  }, [draft, applied])
-
-  const key = JSON.stringify([applied.family.trim(), applied.given.trim(), applied.identifier.trim(), page])
-  const fetchPage = useCallback(
-    async (signal: AbortSignal): Promise<Loaded> => {
-      const search = (offset: number) => searchPatients({ ...applied, page: { limit: PAGE_SIZE, offset } }, { signal })
-      let result = await search((page - 1) * PAGE_SIZE)
-      // A page past the end (the total shrank, e.g. records removed elsewhere): show the last page.
-      if (result.kind === 'page' && result.items.length === 0 && result.offset > 0 && result.total) {
-        result = await search((Math.ceil(result.total / PAGE_SIZE) - 1) * PAGE_SIZE)
-      }
-      return { key, result }
-    },
-    // `key` captures applied and page.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
-  )
-  const list = useAsync(fetchPage)
-  const loaded = list.state.status === 'success' ? list.state.data : null
-  const result = loaded?.result.kind === 'page' ? loaded.result : null
-  const updating = (loaded !== null && loaded.key !== key) || list.refreshing
-
-  const forbidden = list.state.status === 'error' && isApiError(list.state.error, 'forbidden')
   useEffect(() => {
     if (forbidden) onForbidden()
   }, [forbidden, onForbidden])
 
   function searchNow(event: FormEvent) {
     event.preventDefault()
-    setApplied(draft)
-    setPage(1)
-  }
-
-  function clearSearch() {
-    setDraft(NO_FILTERS)
-    setApplied(NO_FILTERS)
-    setPage(1)
+    directory.searchNow()
   }
 
   function saved(patient: Patient, mode: PatientFormMode) {
@@ -169,14 +125,14 @@ export function PatientDirectory({ canWrite, onForbidden }: Props) {
             value={draft.family}
             maxLength={100}
             autoComplete="off"
-            onChange={(family) => setDraft((current) => ({ ...current, family }))}
+            onChange={(value) => setField('family', value)}
           />
           <TextField
             label="First name"
             value={draft.given}
             maxLength={100}
             autoComplete="off"
-            onChange={(given) => setDraft((current) => ({ ...current, given }))}
+            onChange={(value) => setField('given', value)}
           />
           <TextField
             label="Identifier"
@@ -184,14 +140,14 @@ export function PatientDirectory({ canWrite, onForbidden }: Props) {
             value={draft.identifier}
             maxLength={356}
             autoComplete="off"
-            onChange={(identifier) => setDraft((current) => ({ ...current, identifier }))}
+            onChange={(value) => setField('identifier', value)}
           />
           <div className="flex gap-2 sm:col-span-2 lg:col-span-1 lg:mb-[1.375rem]">
             <Button type="submit" variant="primary">
               <Icon name="search" className="size-4" />
               Search
             </Button>
-            <Button onClick={clearSearch} disabled={!hasAny(draft) && !hasAny(applied)}>
+            <Button onClick={directory.clear} disabled={!directory.canClear}>
               Clear search
             </Button>
           </div>
@@ -201,12 +157,12 @@ export function PatientDirectory({ canWrite, onForbidden }: Props) {
           state={list.state}
           result={result}
           updating={updating}
-          searched={hasAny(applied)}
+          searched={directory.searched}
           canWrite={canWrite}
           onRetry={list.reload}
           onOpen={(patient) => setProfile({ id: patient.id, name: `${patient.firstName} ${patient.lastName}`, version: 0 })}
           onEdit={(patient) => setForm({ kind: 'edit', id: patient.id })}
-          onPageChange={setPage}
+          onPageChange={directory.setPage}
         />
       </Card>
 
