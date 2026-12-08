@@ -177,7 +177,8 @@ no credentials are stored in the code.
 | Patients | Synthetic, read-only | **Live API**: server-side search and paging, profile, registration and editing (admin, clinician). Name, date of birth, gender and patient ID only |
 | Providers | Synthetic | **Live API**: name, specialty, email, phone, created date |
 | Appointments | Synthetic | Not connected: the page says so and shows no records |
-| FHIR Explorer, HL7 Integration | Informational placeholders | Informational placeholders |
+| FHIR Explorer | Informational placeholder with static examples | **Live API**: read-only search and read of Patient, Practitioner and PractitionerRole, and the server's capability statement |
+| HL7 Integration | Informational placeholder with a static sample | **Live API** (administrators): message-processing metadata, newest first. Static pipeline and sample message stay, labelled as examples |
 | Audit Logs | Informational "planned feature" page | **Live API** for administrators: audit events with server-side filters and previous/next paging |
 | Settings | Saved in the browser only | Saved in the browser only |
 
@@ -276,6 +277,48 @@ the whole directory:
 The backend also has `POST /providers`, `PUT /providers/{id}` and
 `DELETE /providers/{id}` (admin only). The dashboard does not call them: the
 Providers page is read-only.
+
+## FHIR Explorer / HL7 Integration
+
+**FHIR Explorer (API mode).** Read-only: it sends `GET` searches and reads and never creates or
+changes a resource.
+
+- Resource types: Patient (needs `patients:read`), Practitioner and PractitionerRole
+  (`providers:read`). A role is offered only the types it may read, so a viewer sees the two
+  practitioner types and no Patient request is ever sent for it.
+- Search parameters are exactly the ones the backend supports: Patient `family`, `given`,
+  `identifier`; Practitioner `family`, `given`; PractitionerRole `specialty`. The page size is
+  fixed at 10 (`_count`). Searches run on Search or Enter; the Bundle's `total` is shown as
+  "N matches".
+- Next and Previous follow the Bundle's own links, and only after `api/fhir.ts` has checked that a
+  link is the same search on the configured API. A Bundle with any other link is rejected as an
+  invalid response and nothing is requested, so the bearer token is never sent elsewhere.
+- Each result shows the fields it has (name, gender, birth date, identifier; practitioner
+  contact points; role specialty and active flag) and omits the rest. "View resource" reads the
+  resource and shows its fields and, in a collapsed block, the JSON as received.
+- "Server capabilities" fetches `GET /fhir/metadata` (public) only when opened and lists the
+  version, resource types, interactions and search parameters the server states. It is a
+  summary of the server's report, not a conformance claim.
+- Errors (OperationOutcome included) are shown with fixed messages, never the server's text. A
+  404 on read says the resource no longer exists; a 403 shows the access-denied state for that type.
+- The resource table, the example request and response are static documentation under
+  "Examples and reference (not live results)". There is no Appointment resource.
+
+**HL7 Integration (API mode, administrators).** Lists `GET /hl7/messages`: when a message was
+received (local time, with the zone named once), its type, the status string as the backend sent
+it, sending application and facility, and ID. The endpoint returns no message content or patient
+data, so none is shown, and the page cannot submit a message (`POST /hl7/adt` is not used).
+
+- The endpoint sends no total, so the page states the visible range only ("Showing 26–50"). Next is
+  a hint: when the following page is empty the page says "No further messages" and stays put.
+- Filters are applied on the server: message type (`ADT^A04`, `ADT^A08`), sending application and
+  facility (exact text), and a received-from / received-to range entered in local time and sent
+  as an ISO instant. An end that is not after the start is refused before any request. Applying
+  a filter returns to the first page.
+- Message types are labelled ("ADT^A04 · Register patient"); any other type or status is shown
+  exactly as received. Other roles see the access-denied state and no request is sent.
+- The processing pipeline, supported-types list and sample message are static, labelled
+  "Educational example (not live data)".
 
 ## Audit logs
 
@@ -416,6 +459,10 @@ computed in jsdom and is excluded there):
 - `pages/AuditLogsPage.test.tsx` — the audit table's columns, outcome presentation and focusable
   scroll region, with no fabricated events
 - `pages/Hl7IntegrationPage.test.tsx` — the HL7 sample's segment breakdown
+- `pages/FhirExplorerPage.api.test.tsx`, `pages/Hl7IntegrationPage.api.test.tsx`, `lib/fhirDisplay.test.ts`,
+  `api/fhir.capability.test.ts` — the live FHIR Explorer and HL7 activity against synthetic servers:
+  supported searches only, validated paging links, read-only views, filters, no-total paging,
+  permissions, sessions, stale responses and failures
 
 The backend has its own test suite, which creates and drops a disposable
 PostgreSQL database for every run. See
