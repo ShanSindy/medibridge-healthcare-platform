@@ -239,12 +239,12 @@ backend does not store are not shown.*
 
 | | Demo mode | API mode |
 |---|---|---|
-| Directory | Synthetic records | `GET /providers` |
+| Directory | Synthetic records, filtered in the browser | `GET /providers`, one server page of 24 at a time |
 | Detail view | Synthetic record | `GET /providers/{id}`, re-read when opened |
-| Search | Name, specialty, department, location | Name, specialty, email, phone, provider ID |
-| Specialty filter | Yes | Yes, built from the specialties returned |
+| Search | Name, specialty, department, location | Name: beginning of the first or last name (`name`) |
+| Specialty filter | List of specialties | Beginning of the specialty (`specialty`), typed |
 | Accepting-new-patients filter | Yes | Hidden: the backend does not store it |
-| Refresh | Reloads the demo data | Reloads from the API |
+| Refresh | Reloads the demo data | Reloads the current page from the API |
 
 Every signed-in role (`admin`, `clinician`, `scheduler`, `viewer`) has the
 backend `providers:read` permission. The backend provider model has only
@@ -253,10 +253,24 @@ backend `providers:read` permission. The backend provider model has only
 when missing. Credentials, department, location and new-patient availability
 exist only in demo data and are never shown for API records.
 
-`GET /providers` has no pagination, search or filter parameters, so the page
-loads the full list and filters it in the browser. If a provider is deleted
-after the list loaded, opening it shows a "no longer exists" message with a
-button to refresh the directory.
+In API mode the page searches and pages on the server and never downloads
+the whole directory:
+
+- **Search:** `name` and `specialty` are case-insensitive prefix matches, the
+  only provider search the backend supports. Typing searches after a short
+  pause and Enter searches at once; a new search starts from the first page.
+  A newer search or page cancels the older request, so a late response never
+  replaces the current results.
+- **Paging:** 24 providers per page (it fills the 2-, 3- and 4-column grids)
+  with `limit`/`offset`; the total is the backend's `X-Total-Count`. If the
+  total shrinks below the current page, the last page is shown.
+- **Errors:** a failed or malformed response, including a page without a
+  valid `X-Total-Count`, shows an error with a retry button and never falls
+  back to demo data or a guessed total. A refused role (403) shows the
+  access-denied state; a rejected token (401) ends the session. A role the
+  dashboard does not recognise is refused before any provider request.
+- If a provider is deleted after the list loaded, opening it shows a "no
+  longer exists" message with a button to refresh the directory.
 
 The backend also has `POST /providers`, `PUT /providers/{id}` and
 `DELETE /providers/{id}` (admin only). The dashboard does not call them: the
@@ -349,7 +363,11 @@ computed in jsdom and is excluded there):
   paging, stale responses, profile, registration, editing and role-based actions
 - `services/providerMapper.test.ts` — provider validation, optional fields, mapping
 - `services/providers.test.ts` — provider list and detail: demo vs API, 401/403/404, network, invalid data
-- `lib/providerFilters.test.ts` — provider search, specialty and availability filters
+- `lib/providerFilters.test.ts` — demo provider search, specialty and availability filters
+- `pages/ProvidersPage.api.test.tsx` — API-mode provider directory: server search and
+  paging, superseded and out-of-order responses, refresh, errors, sessions, roles and
+  the read-only detail dialog
+- `pages/ProvidersPage.test.tsx` — demo-mode provider directory: synthetic records, no requests
 - `services/dashboardTrends.test.ts` — chart aggregations (months, days, hours, demographics,
   providers by specialty)
 - `services/systemStatus.test.ts` — health reporting, including unreachable and unhealthy APIs
@@ -461,9 +479,12 @@ Sign in again.
   their typed clients exist in `src/api/` but no page uses them.
 - The Providers page is read-only. Creating, editing and deleting providers
   is supported by the backend for admins but has no screen in the dashboard.
-- The Providers page loads the full list and filters it in the browser, which
-  suits small data sets only. The Patients page searches and pages on the
-  server.
+- Provider and patient name searches match the beginning of a name only;
+  the backend has no full-text search, so a full name such as "Elena Vasquez"
+  matches nothing. Provider specialties are typed, not chosen from a list,
+  because the backend has no endpoint that lists them. API-mode providers are
+  listed in the backend's order (provider ID), not alphabetically: sorting one
+  server page in the browser would misorder the directory across pages.
 - Patient edits are not versioned by the backend: the last save wins.
   Deleting patients has no screen.
 - The API returns five patient fields. MRN, contact details, care status,

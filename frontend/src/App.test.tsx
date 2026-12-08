@@ -19,9 +19,12 @@ vi.mock(import('./config/api'), async (importOriginal) => ({
 
 const PATIENT = { id: 31, first_name: 'Quill', last_name: 'Syntheticson', date_of_birth: '1980-02-03', gender: 'female' }
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
 }
+
+/** A `GET /patients` page as the backend sends it: paged requests always carry `X-Total-Count`. */
+const patientPage = () => json([PATIENT], 200, { 'X-Total-Count': '1' })
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -95,7 +98,7 @@ describe('signed out', () => {
   })
 
   it('opens the requested page after signing in, on the same route', async () => {
-    const fetchMock = stubApi('clinician', (path) => Promise.resolve(json(path === '/patients' ? [PATIENT] : [])))
+    const fetchMock = stubApi('clinician', (path) => Promise.resolve((path === '/patients' ? patientPage() : json([]))))
     openAt('/patients')
 
     await signInThroughForm()
@@ -180,7 +183,7 @@ describe('role-aware navigation', () => {
 
 describe('session end clears patient data', () => {
   async function showPatients(handler?: Handler) {
-    const fetchMock = stubApi('clinician', handler ?? ((path) => Promise.resolve(json(path === '/patients' ? [PATIENT] : []))))
+    const fetchMock = stubApi('clinician', handler ?? ((path) => Promise.resolve((path === '/patients' ? patientPage() : json([])))))
     openAt('/patients')
     const user = await signInThroughForm()
     await screen.findAllByText(/Syntheticson/)
@@ -198,7 +201,7 @@ describe('session end clears patient data', () => {
   it('when the server rejects the token (401), and says the session ended', async () => {
     let rejected = false
     const { user } = await showPatients((path) =>
-      Promise.resolve(path === '/patients' && rejected ? json({ detail: 'expired' }, 401) : json(path === '/patients' ? [PATIENT] : [])),
+      Promise.resolve(path === '/patients' && rejected ? json({ detail: 'expired' }, 401) : (path === '/patients' ? patientPage() : json([]))),
     )
     rejected = true
     // Leave and return to the page so it requests patients again with the rejected token.
@@ -219,7 +222,7 @@ describe('session end clears patient data', () => {
     const user = await signInThroughForm()
     await user.click(screen.getAllByRole('button', { name: 'Sign out' })[0])
 
-    await act(async () => late.resolve(json([PATIENT])))
+    await act(async () => late.resolve(patientPage()))
 
     expect(await screen.findByRole('heading', { name: 'Sign in to view Patients' })).toBeTruthy()
     expect(screen.queryByText(/Syntheticson/)).toBeNull()
