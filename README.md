@@ -123,6 +123,11 @@ You need Python 3.14, PostgreSQL, Node.js 26 and Git. In short:
 4. Run `python migrate.py`, create a first user, and start `uvicorn main:app`.
 5. In `frontend/`, run `npm ci` and `npm run dev`.
 
+A zero-cost Docker Compose setup for running the whole stack locally is written but has
+**not yet been built or run** (no container tooling on the development machine);
+see [docs/deployment/local-deployment.md](docs/deployment/local-deployment.md) and
+[docs/deployment/windows-docker-setup.md](docs/deployment/windows-docker-setup.md).
+
 The full procedure for Windows PowerShell and POSIX shells, including creating the
 first user with `provision_user.py` and troubleshooting, is in
 [docs/getting-started.md](docs/getting-started.md). It was followed end to end on Windows;
@@ -204,8 +209,11 @@ Passing tests and clean dependency audits do not mean the application is secure.
 
 JWT authentication, Argon2id password hashing, role-based permissions, parameterised SQL
 and database constraints are in place. Known gaps are documented openly, among them:
-reads, sign-ins and failed attempts are not audited, there is no login rate
-limiting, and branch protection is not configured. See [docs/security.md](docs/security.md).
+reads, sign-ins and failed attempts are not audited, login is rate limited per client
+address but there is no account lockout, and branch protection is not configured. See
+[docs/security.md](docs/security.md), the [security self-assessment](docs/portfolio/security-assessment.md)
+and the claim-by-claim [production-readiness assessment](docs/portfolio/production-readiness.md)
+(verdict: a portfolio demonstration, not production-ready).
 
 ## Development methodology
 
@@ -246,9 +254,11 @@ fictional dataset using `seed_synthetic_dataset.py` ([docs/synthetic-data.md](do
 | 4. Healthcare interoperability | HL7 version validation; consistent FHIR content types and errors; absolute Bundle entry URLs (Bundle link URLs stay relative) |
 | 5. Security and audit foundations | Broader audit coverage; login rate limiting and other authentication hardening |
 | 6. Frontend and clinical dashboard | Connect appointments and the integration and audit screens |
-| 7. Cloud infrastructure and deployment | Containerization and hosting (planned) |
-| 8. Observability and site reliability | Database readiness checks; metrics and monitoring (planned) |
-| 9. Final hardening and portfolio presentation | Remaining hardening and project presentation |
+| 7. Local deployment | Zero-cost Docker Compose stack, least-privilege roles, secrets, backup and restore: written, container run pending. No cloud deployment (strict zero-cost budget; the AWS design is a hypothetical reference) |
+| 8. Observability and reliability | Readiness, load and fault-injection runs done locally; probe-based observability and runbooks written, not run; application metrics need an approved dependency |
+| 9. Portfolio presentation | Architecture diagrams, security self-assessment, readiness assessment and demo script written; accessibility checks with real assistive technology not done |
+
+The detailed, current roadmap is [docs/roadmap.md](docs/roadmap.md).
 
 ## License
 
