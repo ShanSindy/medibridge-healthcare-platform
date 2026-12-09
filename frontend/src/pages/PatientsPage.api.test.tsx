@@ -7,6 +7,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { axe } from 'vitest-axe'
 import { PageHeader } from '../components/layout/PageHeader'
 import { signIn, signOut } from '../services/auth'
 import { installDialogStub, pressEscapeIn } from '../test/dialogStub'
@@ -531,5 +532,35 @@ describe('API patients — editing', () => {
     act(() => signOut())
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(writes()).toEqual([])
+  })
+})
+
+/* ------------------------------------------------------------------ */
+/* Accessibility                                                       */
+/* ------------------------------------------------------------------ */
+
+const axeRules = { rules: { region: { enabled: false }, 'color-contrast': { enabled: false } } }
+
+describe('API patients — accessibility', () => {
+  it('has no axe violations in the directory', async () => {
+    await renderAs('clinician')
+    expect((await axe(document.body, axeRules)).violations.map((v) => v.id)).toEqual([])
+  })
+
+  it('has no axe violations in the profile drawer', async () => {
+    await renderAs('clinician')
+    await userEvent.click(screen.getByRole('button', { name: 'Synthetic, Given01' }))
+    const drawer = await screen.findByRole('dialog', { name: 'Given01 Synthetic' })
+    await within(drawer).findByText('Patient ID')
+    expect((await axe(document.body, axeRules)).violations.map((v) => v.id)).toEqual([])
+  })
+
+  it('has no axe violations in the registration form, including its error summary', async () => {
+    await renderAs('clinician')
+    const form = await openRegistration()
+    expect((await axe(document.body, axeRules)).violations.map((v) => v.id)).toEqual([])
+    await userEvent.click(within(form).getByRole('button', { name: 'Register patient' }))
+    within(form).getByRole('alert')
+    expect((await axe(document.body, axeRules)).violations.map((v) => v.id)).toEqual([])
   })
 })
