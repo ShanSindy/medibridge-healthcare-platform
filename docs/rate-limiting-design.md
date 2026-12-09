@@ -37,7 +37,10 @@ refused login reads no body and checks no credentials. See `docs/security.md` fo
 3. **Configure `TRUSTED_PROXY_IPS` exactly.** Use the proxy's fixed private addresses. Managed load
    balancers have changing addresses; list the subnet's addresses only when the service can reach the
    container solely through that load balancer (security group), because a trusted peer can set any
-   client address. CIDR ranges are deliberately not supported today.
+   client address. CIDR ranges are supported (for example the Compose subnet `172.28.0.0/24`), but
+   `/0` and ranges wider than IPv4 `/8` or IPv6 `/32` are refused and a range with host bits set is
+   rejected as a probable typo. Prefer the narrowest range that covers the proxy; every address in a
+   listed range can set any client address.
 4. **Do not add a shared store (Redis) yet.** It needs a new runtime dependency and an external
    service, which are not authorised, and a single instance does not need one. Revisit when horizontal
    scaling is required; the limiter's `FixedWindowLimiter` is the single place to replace.
@@ -46,7 +49,6 @@ refused login reads no body and checks no credentials. See `docs/security.md` fo
 
 ## Open items that need a maintainer decision
 
-- Whether to accept CIDR notation in `TRUSTED_PROXY_IPS` for managed load balancers.
 - Whether the first deployment is allowed to be single-instance (the recommendation above assumes yes).
 - Whether account lockout or a per-account login delay is wanted, with the denial-of-service trade-off it
   introduces for a targeted account.

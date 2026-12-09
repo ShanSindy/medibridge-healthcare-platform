@@ -157,9 +157,9 @@ def test_invalid_limits_are_refused_with_a_fixed_message(name, value):
     assert value not in message
 
 
-def test_trusted_proxies_accept_exact_ip_addresses_only():
+def test_trusted_proxies_accept_ip_addresses_and_ranges_only():
     assert parse_trusted_proxies("10.0.0.1, ::1") == frozenset({"10.0.0.1", "::1"})
-    for bad in ["10.0.0.0/8", "proxy.internal", "*", "10.0.0.1:8080"]:
+    for bad in ["proxy.internal", "*", "10.0.0.1:8080", "10.0.0.0/0"]:
         with pytest.raises(ConfigurationError) as raised:
             parse_trusted_proxies(bad)
         assert bad not in str(raised.value)

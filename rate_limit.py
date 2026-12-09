@@ -15,7 +15,8 @@ keys are tracked. Expired windows are discarded first; when the table is still f
 least recently active key is dropped. This is an engineering control against bursts from a
 single client, not a distributed or multi-process guarantee.
 
-Client address: the direct peer address is used unless it is listed in `TRUSTED_PROXY_IPS`. Only
+Client address: the direct peer address is used unless it is listed in `TRUSTED_PROXY_IPS` (exact
+addresses or CIDR ranges; /0 and ranges wider than IPv4 /8 or IPv6 /32 are refused). Only
 then is `X-Forwarded-For` read, and it is walked from the right, skipping trusted proxies, to the
 first untrusted address. A malformed forwarded value falls back to the direct peer. By default no
 forwarded header is trusted.
@@ -25,11 +26,13 @@ The layer is pure ASGI. It never buffers a body and it passes non-HTTP scopes th
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import math
 import time
 from collections import OrderedDict
 from collections.abc import Callable
+from functools import lru_cache
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -111,25 +114,66 @@ def _parse_positive_int(raw: str | None, default: int, name: str) -> int:
     return int(text)
 
 
+MAX_IPV4_RANGE_WIDTH = 8  # shortest accepted IPv4 prefix: /8
+MAX_IPV6_RANGE_WIDTH = 32  # shortest accepted IPv6 prefix: /32
+_BAD_TRUSTED = (
+    "TRUSTED_PROXY_IPS must contain only IP addresses or CIDR ranges (IPv4 /8 to /32, "
+    "IPv6 /32 to /128, no host bits set) separated by commas"
+)
+
+
+def _normalize(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str:
+    """Canonical text; an IPv4-mapped IPv6 address is treated as the IPv4 address it carries."""
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    return str(address)
+
+
 def parse_trusted_proxies(raw: str | None) -> frozenset[str]:
+    """Exact addresses and CIDR ranges. Over-broad ranges (/0, wider than /8 or /32) are refused."""
     if raw is None or not raw.strip():
         return frozenset()
-    addresses: set[str] = set()
+    entries: set[str] = set()
     for item in raw.split(","):
         text = item.strip()
         try:
-            addresses.add(str(ipaddress.ip_address(text)))
+            if "/" in text:
+                network = ipaddress.ip_network(text, strict=True)
+                widest = MAX_IPV4_RANGE_WIDTH if network.version == 4 else MAX_IPV6_RANGE_WIDTH
+                if network.prefixlen < widest:
+                    raise ValueError
+                entries.add(str(network))
+            else:
+                entries.add(_normalize(ipaddress.ip_address(text)))
         except ValueError:
-            raise ConfigurationError(
-                "TRUSTED_PROXY_IPS must contain only exact IP addresses separated by commas"
-            ) from None
-    return frozenset(addresses)
+            raise ConfigurationError(_BAD_TRUSTED) from None
+    return frozenset(entries)
+
+
+@lru_cache(maxsize=256)
+def _networks(trusted: frozenset[str]) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    return tuple(ipaddress.ip_network(entry) for entry in trusted if "/" in entry)
+
+
+def _is_trusted(address: str, trusted: frozenset[str]) -> bool:
+    if address in trusted:
+        return True
+    ranges = _networks(trusted)
+    if not ranges:
+        return False
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return any(parsed.version == net.version and parsed in net for net in ranges)
 
 
 def client_address(scope: Scope, trusted: frozenset[str]) -> str:
     client = scope.get("client")
     peer = str(client[0]) if client else "unknown"
-    if peer not in trusted:
+    with contextlib.suppress(ValueError):
+        peer = _normalize(ipaddress.ip_address(peer))
+    if not _is_trusted(peer, trusted):
         return peer
     forwarded = [
         value.decode("latin-1")
@@ -141,10 +185,10 @@ def client_address(scope: Scope, trusted: frozenset[str]) -> str:
     chain = [part.strip() for part in ",".join(forwarded).split(",")]
     for candidate in reversed(chain):
         try:
-            address = str(ipaddress.ip_address(candidate))
+            address = _normalize(ipaddress.ip_address(candidate))
         except ValueError:
             return peer
-        if address not in trusted:
+        if not _is_trusted(address, trusted):
             return address
     return peer
 
