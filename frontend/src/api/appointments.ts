@@ -24,6 +24,8 @@ export interface ApiAppointment {
   reason: string | null
   status: AppointmentStatusValue
   createdAt: string
+  /** Changes with every write; sent back with a reschedule or cancellation so a stale one is refused (409). */
+  version: number
   /** Present only when requested with `includeDetails`. */
   details?: { patientName: string | null; providerName: string | null; providerSpecialty: string | null }
 }
@@ -51,6 +53,7 @@ export function parseAppointment(value: unknown, path: string, withDetails: bool
     reason: optionalString(item.reason, `${path}.reason`),
     status: oneOf(item.status, `${path}.status`, APPOINTMENT_STATUSES),
     createdAt: isoDateTime(item.created_at, `${path}.created_at`),
+    version: integer(item.version, `${path}.version`, { min: 1 }),
   }
   if (withDetails) {
     appointment.details = {
@@ -169,6 +172,8 @@ export async function createAppointment(input: NewAppointment, options: ApiCallO
 }
 
 export interface AppointmentChange {
+  /** The version the user was looking at; the backend refuses the write if the appointment moved on (409). */
+  version: number
   startsAt: string
   endsAt: string
   /** `PUT` replaces all four fields, so the current status and reason are sent back unchanged. */
@@ -176,7 +181,12 @@ export interface AppointmentChange {
   reason: string | null
 }
 
-/** `PUT /appointments/{id}`: moves a scheduled appointment; its status and reason are resent as they were. */
+/**
+ * `PUT /appointments/{id}`: moves a scheduled appointment; its status and reason are resent as they were.
+ * The write is conditional on `change.version` (decided by the server, atomically). A 409 carries
+ * `conflictCode`: `appointment_version_conflict` (changed since loaded) or `appointment_state_conflict`
+ * (no longer scheduled). It is never resent automatically.
+ */
 export async function rescheduleAppointment(
   id: number,
   change: AppointmentChange,
@@ -188,14 +198,32 @@ export async function rescheduleAppointment(
   const { data, status } = await authorizedFetch(`/appointments/${id}`, {
     ...options,
     method: 'PUT',
-    json: { starts_at: change.startsAt, ends_at: change.endsAt, status: change.status, reason: change.reason },
+    json: {
+      version: change.version,
+      starts_at: change.startsAt,
+      ends_at: change.endsAt,
+      status: change.status,
+      reason: change.reason,
+    },
   })
   return writtenRecord(data, status, { status: 200, appointmentStatus: 'scheduled', id })
 }
 
-/** `PATCH /appointments/{id}/cancel`: no body; an already cancelled appointment comes back unchanged. */
-export async function cancelAppointment(id: number, options: ApiCallOptions = {}): Promise<ApiAppointment> {
+/**
+ * `PATCH /appointments/{id}/cancel`, conditional on `version` (the one the user was looking at). An already
+ * cancelled appointment comes back unchanged whatever the version; a completed one is a 409.
+ */
+export async function cancelAppointment(
+  id: number,
+  version: number,
+  options: ApiCallOptions = {},
+): Promise<ApiAppointment> {
   checkId(id)
-  const { data, status } = await authorizedFetch(`/appointments/${id}/cancel`, { ...options, method: 'PATCH' })
+  if (!Number.isSafeInteger(version) || version < 1) throw new RangeError('An appointment version must be a positive integer')
+  const { data, status } = await authorizedFetch(`/appointments/${id}/cancel`, {
+    ...options,
+    method: 'PATCH',
+    json: { version },
+  })
   return writtenRecord(data, status, { status: 200, appointmentStatus: 'cancelled', id })
 }

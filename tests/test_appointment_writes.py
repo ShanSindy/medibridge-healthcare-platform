@@ -36,7 +36,17 @@ from models import AppointmentCreate, AppointmentUpdate
 from routers.appointments import create_appointment_endpoint, update_appointment_endpoint
 from tests.pg_helpers import verified_connection, verified_engine, wait_until
 
-KEYS = ["id", "patient_id", "provider_id", "starts_at", "ends_at", "status", "reason", "created_at"]
+KEYS = [
+    "id",
+    "patient_id",
+    "provider_id",
+    "starts_at",
+    "ends_at",
+    "status",
+    "reason",
+    "created_at",
+    "version",
+]
 REST_KEYS = [
     "patient_id",
     "provider_id",
@@ -46,6 +56,7 @@ REST_KEYS = [
     "id",
     "status",
     "created_at",
+    "version",
 ]
 OVERLAP = {"detail": "This provider already has a scheduled appointment during the requested time."}
 NOT_FOUND = {"detail": "Appointment not found"}
@@ -142,9 +153,13 @@ def booking(people, starts=NINE, minutes=30, provider="r1", patient="p1", **fiel
     )
 
 
-def change(starts=NINE, minutes=30, status="scheduled", **fields):
+def change(starts=NINE, minutes=30, status="scheduled", version=1, **fields):
     return AppointmentUpdate(
-        starts_at=starts, ends_at=starts + timedelta(minutes=minutes), status=status, **fields
+        version=version,
+        starts_at=starts,
+        ends_at=starts + timedelta(minutes=minutes),
+        status=status,
+        **fields,
     )
 
 
@@ -160,7 +175,8 @@ def body(people, starts=NINE, minutes=30, provider="r1", patient="p1", **fields)
 
 def stored(direct, appointment_id):
     row = direct.execute(
-        "SELECT id, patient_id, provider_id, starts_at, ends_at, status, reason, created_at "
+        "SELECT id, patient_id, provider_id, starts_at, ends_at, status, reason, created_at, "
+        "version "
         "FROM appointments WHERE id = %s",
         (appointment_id,),
     ).fetchone()
@@ -169,7 +185,8 @@ def stored(direct, appointment_id):
 
 def all_rows(direct):
     return direct.execute(
-        "SELECT id, patient_id, provider_id, starts_at, ends_at, status, reason, created_at "
+        "SELECT id, patient_id, provider_id, starts_at, ends_at, status, reason, created_at, "
+        "version "
         "FROM appointments ORDER BY id"
     ).fetchall()
 
@@ -237,6 +254,7 @@ def test_update_sets_its_fields_and_keeps_the_rest(people, direct):
         "ends_at": NINE + timedelta(hours=2, minutes=45),
         "status": "completed",
         "reason": "After",
+        "version": 2,
     }
 
 
@@ -265,16 +283,20 @@ def test_cancel_sets_only_the_status_and_is_repeatable(people, direct):
 
     assert type(cancelled) is dict
     assert list(cancelled) == KEYS
-    assert cancelled == {**created, "status": "cancelled"}
+    assert cancelled == {**created, "status": "cancelled", "version": 2}
     assert cancelled == stored(direct, created["id"])
     assert cancel_appointment(created["id"]) == cancelled
 
 
-def test_cancel_also_applies_to_a_completed_appointment(people, direct):
+def test_cancel_of_a_completed_appointment_is_refused_and_changes_nothing(people, direct):
     created = create_appointment(booking(people))
     update_appointment(created["id"], change(status="completed"))
+    before = stored(direct, created["id"])
 
-    assert cancel_appointment(created["id"])["status"] == "cancelled"
+    with pytest.raises(appointment_service.AppointmentConflict):
+        cancel_appointment(created["id"])
+
+    assert stored(direct, created["id"]) == before
 
 
 def test_cancel_of_a_missing_appointment_is_none_and_changes_nothing(people, direct):
@@ -315,10 +337,12 @@ def test_cancelling_frees_the_slot_and_rescheduling_it_back_is_refused(people, d
     cancel_appointment(first["id"])
     second = create_appointment(booking(people, patient="p2", reason="Second"))
 
-    with pytest.raises(DATABASE_ERRORS) as caught:
-        update_appointment(first["id"], change(reason="Back again"))
+    # Phase 6.5: the cancelled appointment cannot be revived at all, so the refusal is by
+    # its state; the overlap rule stays the guard for scheduled appointments.
+    with pytest.raises(appointment_service.AppointmentConflict) as caught:
+        update_appointment(first["id"], change(reason="Back again", version=2))
 
-    assert violated_constraint(caught.value) == OVERLAP_CONSTRAINT
+    assert caught.value.code == "appointment_state_conflict"
     assert stored(direct, first["id"])["status"] == "cancelled"
     assert stored(direct, first["id"])["reason"] == "First"
     assert stored(direct, second["id"])["status"] == "scheduled"
@@ -373,7 +397,11 @@ def test_an_unmapped_constraint_violation_is_not_translated_by_the_router(people
     else:
         created = create_appointment(booking(people))
         bad = AppointmentUpdate.model_construct(
-            starts_at=NINE, ends_at=NINE + timedelta(minutes=30), status="postponed", reason=None
+            version=1,
+            starts_at=NINE,
+            ends_at=NINE + timedelta(minutes=30),
+            status="postponed",
+            reason=None,
         )
         call, expected = (
             (lambda: update_appointment_endpoint(created["id"], bad, current_user={"id": None})),
@@ -461,6 +489,7 @@ def test_rest_writes_keep_their_status_codes_and_bodies(client, people, direct):
     moved = client.put(
         f"/appointments/{other['id']}",
         json={
+            "version": 1,
             "starts_at": (NINE + timedelta(minutes=10)).isoformat(),
             "ends_at": (NINE + timedelta(minutes=40)).isoformat(),
             "status": "scheduled",
@@ -470,6 +499,7 @@ def test_rest_writes_keep_their_status_codes_and_bodies(client, people, direct):
     renamed = client.put(
         f"/appointments/{other['id']}",
         json={
+            "version": 1,
             "starts_at": (NINE + timedelta(hours=1)).isoformat(),
             "ends_at": (NINE + timedelta(hours=1, minutes=30)).isoformat(),
             "status": "completed",
@@ -484,6 +514,7 @@ def test_rest_writes_keep_their_status_codes_and_bodies(client, people, direct):
     missing = client.put(
         "/appointments/999999",
         json={
+            "version": 1,
             "starts_at": NINE.isoformat(),
             "ends_at": (NINE + timedelta(minutes=5)).isoformat(),
             "status": "scheduled",
@@ -604,12 +635,16 @@ def test_a_reschedule_waits_for_a_concurrent_cancellation(
     disposable_database, waiting_engine, client, people, direct, holder_ends
 ):
     created = create_appointment(booking(people, reason="Original"))
-    sql = "UPDATE appointments SET status = 'cancelled', reason = 'Cancelled by A' WHERE id = %s"
+    sql = (
+        "UPDATE appointments SET status = 'cancelled', reason = 'Cancelled by A', "
+        "version = version + 1 WHERE id = %s"
+    )
     with holding(disposable_database, sql, (created["id"],)) as holder:
         thread, outcome = in_background(
             lambda: client.put(
                 f"/appointments/{created['id']}",
                 json={
+                    "version": 1,
                     "starts_at": (NINE + timedelta(hours=3)).isoformat(),
                     "ends_at": (NINE + timedelta(hours=3, minutes=30)).isoformat(),
                     "status": "scheduled",
@@ -621,11 +656,18 @@ def test_a_reschedule_waits_for_a_concurrent_cancellation(
         getattr(holder, holder_ends)()
         response = finished(thread, outcome)
 
-    # B waits for A's row lock either way, then writes its whole row: the later writer wins.
-    assert response.status_code == 200
     row = stored(direct, created["id"])
-    assert (row["status"], row["reason"]) == ("scheduled", "Rescheduled by B")
-    assert row["starts_at"] == NINE + timedelta(hours=3)
+    if holder_ends == "commit":
+        # B waited for A's row lock and then saw the cancellation: it is refused, never
+        # applied over it (Phase 6.5; before, the later writer silently revived the row).
+        assert response.status_code == 409
+        assert response.json()["code"] == "appointment_state_conflict"
+        assert (row["status"], row["reason"]) == ("cancelled", "Cancelled by A")
+    else:
+        # A rolled back: B's version still matches, so it applies.
+        assert response.status_code == 200
+        assert (row["status"], row["reason"]) == ("scheduled", "Rescheduled by B")
+        assert row["starts_at"] == NINE + timedelta(hours=3)
     assert no_open_transactions(direct)
 
 
@@ -660,12 +702,13 @@ def test_each_write_is_one_managed_read_write_transaction_with_the_timeouts(
     seen = observe_write_transaction(monkeypatch)
 
     created = create_appointment(booking(people))
+    other = create_appointment(booking(people, NINE + timedelta(hours=2), patient="p2"))
     update_appointment(created["id"], change(status="completed"))
     update_appointment(999_999, change())
-    cancel_appointment(created["id"])
+    cancel_appointment(other["id"])
     cancel_appointment(999_999)
 
-    assert seen == [("off", "2s", "1s")] * 5
+    assert seen == [("off", "2s", "1s")] * 6
     assert engine.pool.checkedout() == 0
     assert no_open_transactions(direct)
 
@@ -748,6 +791,7 @@ def test_a_write_waiting_too_long_for_a_lock_is_a_plain_500_and_changes_nothing(
             lambda: client.put(
                 f"/appointments/{created['id']}",
                 json={
+                    "version": 1,
                     "starts_at": NINE.isoformat(),
                     "ends_at": (NINE + timedelta(minutes=30)).isoformat(),
                     "status": "completed",

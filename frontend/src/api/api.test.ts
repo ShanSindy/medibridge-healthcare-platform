@@ -270,6 +270,7 @@ const appointment = {
   reason: null,
   status: 'scheduled',
   created_at: '2026-12-01T08:00:00Z',
+  version: 1,
 }
 
 describe('listAppointments', () => {

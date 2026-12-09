@@ -442,8 +442,10 @@ measurements, not taken from CI logs.
 
 The test session database is created empty and upgraded to Alembic head (`alembic upgrade
 head`, through an engine verified to reach exactly that database), so the ordinary suite
-runs against the current schema. The current schema is revision 0002, which adds
-`users.credentials_version` (`INTEGER NOT NULL DEFAULT 1`, check `users_credentials_version_positive`).
+runs against the current schema. The current schema is revision 0003. Revision 0002 added
+`users.credentials_version` (`INTEGER NOT NULL DEFAULT 1`, check `users_credentials_version_positive`);
+revision 0003 adds `appointments.version` (`INTEGER NOT NULL DEFAULT 1`, check
+`appointments_version_positive`), the optimistic-concurrency token of appointment writes.
 
 Other paths are used only where a test needs them:
 
@@ -454,6 +456,12 @@ Other paths are used only where a test needs them:
   `alembic upgrade 0001_baseline`; the baseline tests check that this equals the historical schema.
 - **Revision 0002.** Databases upgraded from 0001 to 0002 keep their rows, and new rows
   receive version 1. Repeated upgrades change nothing.
+- **Revision 0003.** A database at 0002 upgrades to 0003 keeping every appointment; existing
+  appointments start at version 1 (`test_appointment_version_migration.py`). The upgrade
+  bounds its lock and statement waits (5 s and 30 s) and is one transaction. Deploy the
+  migration before the application that needs the column: the previous application ignores
+  it, so the old code keeps working until the new code is rolled out. There is no downgrade;
+  restore a backup instead.
 
 Existing databases are not migrated by these changes. A database built by `migrate.py` (a
 historical ledger) is classified as `eligible` but is never adopted or upgraded by Alembic.

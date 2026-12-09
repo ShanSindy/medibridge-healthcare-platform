@@ -1,5 +1,5 @@
 import { API_BASE_URL } from '../config/api'
-import { recognisedErrorMessage } from './errorMessages'
+import { recognisedConflictCode, recognisedErrorMessage, type ConflictCode } from './errorMessages'
 
 export type ApiErrorKind =
   | 'unauthorized'
@@ -22,13 +22,16 @@ export class ApiError extends Error {
   readonly status: number | undefined
   /** Seconds to wait before retrying, when a 429 response says so and the header is readable. */
   readonly retryAfterSeconds: number | undefined
+  /** For a 409 about an appointment's version or status: which, so the UI can say what to do. */
+  readonly conflictCode: ConflictCode | undefined
 
-  constructor(kind: ApiErrorKind, message: string, status?: number, retryAfterSeconds?: number) {
+  constructor(kind: ApiErrorKind, message: string, status?: number, retryAfterSeconds?: number, conflictCode?: ConflictCode) {
     super(message)
     this.name = 'ApiError'
     this.kind = kind
     this.status = status
     this.retryAfterSeconds = retryAfterSeconds
+    this.conflictCode = conflictCode
   }
 }
 
@@ -116,7 +119,13 @@ function errorFromResponse(status: number, payload: unknown, headers: Headers): 
   }
   if (status === 404) return new ApiError('not_found', detail ?? 'The requested resource was not found.', status)
   if (status === 409) {
-    return new ApiError('conflict', detail ?? 'The request conflicts with the current state of the record.', status)
+    return new ApiError(
+      'conflict',
+      detail ?? 'The request conflicts with the current state of the record.',
+      status,
+      undefined,
+      recognisedConflictCode(payload) ?? undefined,
+    )
   }
   if (status === 422) return new ApiError('validation', detail ?? 'The request was not valid.', status)
   if (status === 429) {

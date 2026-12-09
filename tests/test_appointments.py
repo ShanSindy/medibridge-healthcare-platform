@@ -38,6 +38,7 @@ def test_list_appointments_returns_appointments(monkeypatch):
             "status": "scheduled",
             "reason": "Neurology consultation",
             "created_at": "2026-11-11T16:10:45-06:00",
+            "version": 1,
         }
     ]
 
@@ -78,6 +79,7 @@ def test_create_appointment_returns_201(monkeypatch):
             "status": "scheduled",
             "reason": appointment.reason,
             "created_at": "2026-11-11T16:10:45-06:00",
+            "version": 1,
         }
 
     monkeypatch.setattr(
@@ -167,6 +169,7 @@ def test_update_appointment_conflict_returns_409(monkeypatch):
     )
 
     payload = {
+        "version": 1,
         "starts_at": "2026-11-20T10:15:00-06:00",
         "ends_at": "2026-11-20T10:45:00-06:00",
         "status": "scheduled",
@@ -186,7 +189,8 @@ def test_update_appointment_conflict_returns_409(monkeypatch):
 
 
 def test_cancel_appointment_returns_cancelled_status(monkeypatch):
-    def fake_cancel_appointment(appointment_id, actor_id=None):
+    def fake_cancel_appointment(appointment_id, actor_id=None, expected_version=None):
+        assert expected_version is None
         assert appointment_id == 1
 
         return {
@@ -198,6 +202,7 @@ def test_cancel_appointment_returns_cancelled_status(monkeypatch):
             "status": "cancelled",
             "reason": "Neurology consultation",
             "created_at": "2026-11-11T16:10:45-06:00",
+            "version": 1,
         }
 
     monkeypatch.setattr(

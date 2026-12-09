@@ -1,7 +1,10 @@
 /**
  * Confirms and sends `PATCH /appointments/{id}/cancel` (appointments:write).
  *
- * Asks first, naming the patient, provider and time. One request at a time. When the outcome is
+ * Asks first, naming the patient, provider and time. The request is conditional on the appointment's
+ * `version` as the user saw it: if the server says it changed (409), the current details are read (a read,
+ * never a write), shown, and the user must confirm again; a completed appointment cannot be cancelled.
+ * One request at a time. When the outcome is
  * unknown (no response, timeout, 5xx) it says so, never resends, and lets the user check the
  * appointment on the server before trying again. Unmounting (e.g. sign-out) cancels the request.
  */
@@ -23,7 +26,9 @@ interface Props {
 
 type Problem = { kind: 'unknown' } | { kind: 'error' | 'info'; message: string }
 
-export function CancelAppointmentDialog({ appointment, onDone, onClose, onRefresh }: Props) {
+export function CancelAppointmentDialog({ appointment: loaded, onDone, onClose, onRefresh }: Props) {
+  // What is shown and what the cancellation is conditional on: replaced only after a refused stale write.
+  const [appointment, setAppointment] = useState(loaded)
   const descriptionId = useId()
   const keepRef = useRef<HTMLButtonElement>(null)
   const controllerRef = useRef<AbortController | null>(null)
@@ -47,7 +52,7 @@ export function CancelAppointmentDialog({ appointment, onDone, onClose, onRefres
     setProblem(null)
     const controller = start()
     try {
-      await cancelAppointment(appointment.id, { signal: controller.signal })
+      await cancelAppointment(appointment.id, appointment.version, { signal: controller.signal })
       if (!controller.signal.aborted) onDone('Appointment cancelled.')
     } catch (error) {
       if (controller.signal.aborted || isApiError(error, 'cancelled')) return
@@ -60,12 +65,57 @@ export function CancelAppointmentDialog({ appointment, onDone, onClose, onRefres
         onRefresh()
       } else if (isApiError(error, 'forbidden')) {
         setProblem({ kind: 'error', message: FORBIDDEN_MESSAGE })
+      } else if (isApiError(error, 'conflict') && error.conflictCode === 'appointment_version_conflict') {
+        await reviewChanged(controller)
+      } else if (isApiError(error, 'conflict') && error.conflictCode === 'appointment_state_conflict') {
+        setProblem({
+          kind: 'error',
+          message: 'This appointment was completed, so it cannot be cancelled. Nothing was changed. The schedule has been refreshed.',
+        })
+        setBlocked(true)
+        onRefresh()
       } else {
         setProblem({ kind: 'error', message: messageOf(error, 'The appointment could not be cancelled.') })
       }
     } finally {
       sendingRef.current = false
       if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+
+  /** The server refused a stale version: read the appointment again and let the user decide. */
+  async function reviewChanged(controller: AbortController) {
+    try {
+      const current = await getAppointment(appointment.id, { signal: controller.signal })
+      if (controller.signal.aborted) return
+      onRefresh()
+      if (current.status === 'cancelled') {
+        onDone('The appointment was already cancelled.')
+        return
+      }
+      if (current.status !== 'scheduled') {
+        setProblem({ kind: 'error', message: `This appointment is now ${current.status}, so it cannot be cancelled. Nothing was changed.` })
+        setBlocked(true)
+        return
+      }
+      setAppointment({ ...appointment, ...current, details: appointment.details })
+      setProblem({
+        kind: 'error',
+        message: 'This appointment was changed by someone else, so it was not cancelled. The details above are now up to date; confirm again only if you still want to cancel it.',
+      })
+    } catch (error) {
+      if (controller.signal.aborted || isApiError(error, 'cancelled')) return
+      if (isApiError(error, 'not_found')) {
+        onRefresh()
+        setProblem({ kind: 'error', message: GONE_MESSAGE })
+        setBlocked(true)
+      } else {
+        setProblem({
+          kind: 'error',
+          message: 'This appointment was changed by someone else, so it was not cancelled. The current details could not be loaded; close this dialog and reopen the appointment.',
+        })
+        setBlocked(true)
+      }
     }
   }
 

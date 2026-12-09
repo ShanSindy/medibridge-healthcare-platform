@@ -24,6 +24,7 @@ const RECORD = {
   reason: 'Synthetic check-up',
   status: 'scheduled',
   created_at: '2026-06-01T10:00:00Z',
+  version: 3,
 }
 const options = { getToken: () => 'synthetic-token', onUnauthorized: () => {} }
 
@@ -108,6 +109,7 @@ describe('createAppointment', () => {
 
 describe('rescheduleAppointment', () => {
   const change = {
+    version: 3,
     startsAt: '2026-06-16T13:30:00.000Z',
     endsAt: '2026-06-16T14:00:00.000Z',
     status: 'scheduled' as const,
@@ -120,12 +122,39 @@ describe('rescheduleAppointment', () => {
     expect(call().url.pathname).toMatch(/\/appointments\/9$/)
     expect(call().init.method).toBe('PUT')
     expect(JSON.parse(String(call().init.body))).toEqual({
+      version: 3,
       starts_at: change.startsAt,
       ends_at: change.endsAt,
       status: 'scheduled',
       reason: 'Synthetic check-up',
     })
     expect(updated.startsAt).toBe(change.startsAt)
+  })
+
+  it('reports a stale version and a state conflict by their codes, and sends nothing again', async () => {
+    const stale = stub(() => json({ detail: 'x', code: 'appointment_version_conflict' }, 409))
+    await expect(rescheduleAppointment(9, change, options)).rejects.toMatchObject({
+      kind: 'conflict',
+      conflictCode: 'appointment_version_conflict',
+    })
+    expect(stale.fetchMock).toHaveBeenCalledTimes(1)
+    stub(() => json({ detail: 'x', code: 'appointment_state_conflict' }, 409))
+    await expect(rescheduleAppointment(9, change, options)).rejects.toMatchObject({
+      conflictCode: 'appointment_state_conflict',
+    })
+  })
+
+  it('keeps the provider overlap conflict free of a code, and ignores a code it does not know', async () => {
+    stub(() => json({ detail: 'This provider already has a scheduled appointment during the requested time.' }, 409))
+    const overlap = await rescheduleAppointment(9, change, options).catch((error: unknown) => error)
+    expect(overlap).toMatchObject({ kind: 'conflict', conflictCode: undefined })
+    stub(() => json({ detail: 'x', code: 'something_else' }, 409))
+    await expect(rescheduleAppointment(9, change, options)).rejects.toMatchObject({ kind: 'conflict', conflictCode: undefined })
+  })
+
+  it('rejects a response without a version as an invalid response', async () => {
+    stub(() => json({ ...RECORD, version: undefined }))
+    await expect(getAppointment(9, options)).rejects.toMatchObject({ kind: 'invalid_response' })
   })
 
   it('resends a null reason as null', async () => {
@@ -142,15 +171,16 @@ describe('rescheduleAppointment', () => {
 })
 
 describe('cancelAppointment and getAppointment', () => {
-  it('PATCHes /cancel with no body and requires a cancelled record', async () => {
+  it('PATCHes /cancel with the version the user saw and requires a cancelled record', async () => {
     const { call } = stub(() => json({ ...RECORD, status: 'cancelled' }))
-    const cancelled = await cancelAppointment(9, options)
+    const cancelled = await cancelAppointment(9, 3, options)
     expect(call().url.pathname).toMatch(/\/appointments\/9\/cancel$/)
     expect(call().init.method).toBe('PATCH')
-    expect(call().init.body).toBeUndefined()
+    expect(JSON.parse(String(call().init.body))).toEqual({ version: 3 })
     expect(cancelled.status).toBe('cancelled')
     stub(() => json(RECORD))
-    await expect(cancelAppointment(9, options)).rejects.toMatchObject({ kind: 'invalid_response' })
+    await expect(cancelAppointment(9, 3, options)).rejects.toMatchObject({ kind: 'invalid_response' })
+    await expect(cancelAppointment(9, 0, options)).rejects.toBeInstanceOf(RangeError)
   })
 
   it('reads one appointment and reports 404', async () => {

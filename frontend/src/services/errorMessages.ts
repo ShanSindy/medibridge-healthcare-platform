@@ -83,6 +83,7 @@ const FIELD_LABELS: ReadonlyMap<string, string> = new Map([
   ['ends_at', 'end time'],
   ['reason', 'reason'],
   ['status', 'status'],
+  ['version', 'record version'],
   ['username', 'username'],
   ['password', 'password'],
   // Query parameters.
@@ -153,4 +154,17 @@ export function recognisedErrorMessage(payload: unknown): string | null {
     return `${unique.join('; ')}${more}.`.replace(/^./, (first) => first.toUpperCase())
   }
   return null
+}
+
+/**
+ * The machine-readable `code` of a 409 the backend marks as a state conflict on an appointment, only when it
+ * is one of these two (never an arbitrary backend string): the version the client sent is stale, or the
+ * appointment's status does not allow the change.
+ */
+export const CONFLICT_CODES = ['appointment_version_conflict', 'appointment_state_conflict'] as const
+export type ConflictCode = (typeof CONFLICT_CODES)[number]
+
+export function recognisedConflictCode(payload: unknown): ConflictCode | null {
+  if (!isRecord(payload)) return null
+  return CONFLICT_CODES.find((code) => code === payload.code) ?? null
 }

@@ -26,6 +26,7 @@ FIELDS = [
     "id",
     "status",
     "created_at",
+    "version",
 ]
 
 PLUS_TWO = timezone(timedelta(hours=2))

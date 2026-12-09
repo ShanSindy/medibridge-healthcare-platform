@@ -6,8 +6,11 @@
  * - Checks mirror the backend (end after start, reason up to 500 characters, both people chosen); the
  *   server stays authoritative, and only it knows about overlaps for a provider (409).
  * - A time the clocks skip is refused; a time that occurs twice uses its first occurrence and says so.
- * - Rescheduling resends the appointment's current status (`scheduled`) and reason, because `PUT`
- *   replaces all four fields. No other status change is offered.
+ * - Rescheduling resends the appointment's status (`scheduled`) and reason, because `PUT` replaces all four
+ *   fields, together with the `version` the user was looking at. The server decides atomically whether that
+ *   version is still current; the dialog does not read first. A refusal (409) keeps what the user entered:
+ *   a changed appointment is re-read (a read, never a write), its new version is adopted and the user must
+ *   confirm again; a cancelled or completed one blocks the write. Nothing is resent automatically.
  * - One request at a time (a ref guards a second click). When the outcome is unknown (no response,
  *   timeout, 5xx) it says so, never resends, and keeps the submit disabled until the user has checked
  *   the schedule or chosen to start over. Unmounting (e.g. sign-out) cancels the request.
@@ -65,6 +68,9 @@ export function AppointmentFormDialog({ mode, onDone, onClose, onRefresh }: Prop
   const [start, setStart] = useState(initial.start)
   const [end, setEnd] = useState(initial.end)
   const [reason, setReason] = useState('')
+  // What the next PUT is conditional on: the version and reason the user was looking at, replaced only by a
+  // deliberate re-read after the server refused a stale write.
+  const [base, setBase] = useState({ version: appointment?.version ?? 0, reason: appointment?.reason ?? null })
   const [step, setStep] = useState<'edit' | 'confirm'>('edit')
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -150,51 +156,88 @@ export function AppointmentFormDialog({ mode, onDone, onClose, onRefresh }: Prop
           { signal: controller.signal },
         )
       } else if (appointment) {
-        // `PUT` replaces status and reason, so the list's copy must not be written back: it may be stale. Read
-        // the record first; one that is no longer scheduled at that moment (for example cancelled by someone else
-        // since the list loaded) is not written. This narrows the window but cannot close it: the backend offers
-        // no conditional write, so a change between this read and the update can still be overwritten.
-        let current: ApiAppointment
-        try {
-          current = await getAppointment(appointment.id, { signal: controller.signal })
-        } catch (error) {
-          if (controller.signal.aborted || isApiError(error, 'cancelled')) return
-          // Nothing has been sent, so even a network failure here is "not saved", never "unknown".
-          if (isApiError(error, 'not_found')) return fail(error)
-          setProblem({ kind: 'error', title: 'We couldn’t check the appointment first', message: `${messageOf(error, 'Try again.')} Nothing was changed.` })
-          return
-        }
-        if (current.status !== 'scheduled') {
-          setProblem({
-            kind: 'error',
-            title: 'This appointment is no longer scheduled',
-            message: 'It was changed since the schedule loaded, so it was not rescheduled. The schedule has been refreshed.',
-          })
-          setBlocked(true)
-          onRefresh()
-          return
-        }
         await rescheduleAppointment(
           appointment.id,
-          { startsAt: resolved.slot.startsAt, endsAt: resolved.slot.endsAt, status: 'scheduled', reason: current.reason },
+          {
+            version: base.version,
+            startsAt: resolved.slot.startsAt,
+            endsAt: resolved.slot.endsAt,
+            status: 'scheduled',
+            reason: base.reason,
+          },
           { signal: controller.signal },
         )
       }
       if (!controller.signal.aborted) onDone(book ? 'Appointment booked.' : 'Appointment rescheduled.')
     } catch (error) {
       if (controller.signal.aborted || isApiError(error, 'cancelled')) return
-      fail(error)
+      await fail(error, controller)
     } finally {
       busyRef.current = false
       if (!controller.signal.aborted) setSaving(false)
     }
   }
 
-  function fail(error: unknown) {
+  /** The appointment changed under the user (or can no longer change): say so, keep their input. */
+  async function staleAppointment(error: { conflictCode?: string }, controller: AbortController) {
+    if (!appointment) return
+    const notSaved = (title: string, message: string): Problem => ({ kind: 'error', title, message })
+    const closed = (title: string, message: string) => {
+      setProblem(notSaved(title, message))
+      setBlocked(true)
+      onRefresh()
+    }
+    if (error.conflictCode !== 'appointment_version_conflict') {
+      closed(
+        'This appointment can no longer be rescheduled',
+        'It was cancelled or completed since the schedule loaded, so nothing was changed. The schedule has been refreshed.',
+      )
+      return
+    }
+    try {
+      const current = await getAppointment(appointment.id, { signal: controller.signal })
+      if (controller.signal.aborted) return
+      if (current.status !== 'scheduled') {
+        closed(
+          'This appointment can no longer be rescheduled',
+          `It is now ${current.status}, so nothing was changed. The schedule has been refreshed.`,
+        )
+        return
+      }
+      setBase({ version: current.version, reason: current.reason })
+      onRefresh()
+      setStep('edit')
+      setProblem({
+        kind: 'error',
+        title: 'This appointment was changed by someone else',
+        message: `It is now ${describeSlot(current.startsAt, current.endsAt)}${
+          current.reason ? ` (reason: ${current.reason})` : ''
+        }. Nothing was saved, and what you entered is kept. Review it, and confirm again only if it still applies.`,
+      })
+    } catch (readError) {
+      if (controller.signal.aborted || isApiError(readError, 'cancelled')) return
+      if (isApiError(readError, 'not_found')) {
+        closed('This appointment no longer exists', GONE_MESSAGE)
+        return
+      }
+      // The read failed, so the new version is unknown: block rather than offer a write that will be refused.
+      setProblem(
+        notSaved(
+          'This appointment was changed by someone else',
+          'Nothing was saved, and what you entered is kept, but the current details could not be loaded. Close this dialog and reopen the appointment.',
+        ),
+      )
+      setBlocked(true)
+    }
+  }
+
+  async function fail(error: unknown, controller: AbortController) {
     const notSaved = (message: string, title = 'The appointment was not saved'): Problem => ({ kind: 'error', title, message })
     if (isUncertainOutcome(error)) {
       setProblem({ kind: 'unknown' })
       setBlocked(true)
+    } else if (isApiError(error, 'conflict') && error.conflictCode && appointment) {
+      await staleAppointment(error, controller)
     } else if (isApiError(error, 'conflict')) {
       setStep('edit')
       setProblem(notSaved(CONFLICT_MESSAGE, 'That time is not free for this provider'))
