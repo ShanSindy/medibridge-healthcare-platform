@@ -25,6 +25,30 @@ disposable or staging environment, and never the primary development database.
 | L5 | Login burst from one address | 429 with `Retry-After` after the limit; other addresses unaffected |
 | L6 | Large lists (audit, HL7) paged to the end | latency reported by offset; confirms whether keyset paging is needed |
 
+## Tool and first local results
+
+`scripts/load_test.py` (standard library only, loopback targets only, password from the environment) runs
+`read-mix`, `login-burst` and `concurrent-writers`. Usage is in its docstring. For sustained runs raise
+`RATE_LIMIT_GENERAL_PER_MINUTE` on the test server and say so in the report.
+
+One run on 2026-12-09, on the development machine (20 logical CPUs): one uvicorn process in development mode, pool
+size 10, local PostgreSQL 18, a superuser database role, 500 synthetic patients and 20 providers, load generator and
+server on the same host. These numbers describe that setup only.
+
+| Scenario | Result |
+|---|---|
+| L1-style read mix, 8 clients, 20 s | 9,905 requests, 495 per second, p50 20 ms, p95 27 ms, p99 30 ms, no errors |
+| L2-style read mix, 32 clients, 20 s | 8,204 requests, 409 per second, p50 92 ms, p95 138 ms, p99 165 ms, no errors; throughput fell as clients rose, so the single process is the limit |
+| L4 concurrent writers, 8 clients x 20 rounds, and 32 clients x 10 rounds | every round: exactly one winner and the rest 409; no lost update |
+| L5 login burst, default limits | 10 answers of 401, then 429 from attempt 11 with `Retry-After: 60` |
+| Non-loopback target | refused |
+
+Against the proposed objectives (`service-levels.md`): read p95 under 300 ms held at both loads. Write, login and
+soak (L3) latency were not measured, L6 was not run, and none of this covers the Compose stack, a production role,
+or a database larger than the test set. The first run also **found a defect**: `/ready` answered 503 to overlapping
+probes against a healthy database (8.7 percent and 13.6 percent of requests); it was fixed by letting overlapping
+probes share one result, and the rerun shows no errors. A failure found this way is a finding, not noise.
+
 ## Fault injection (local)
 
 | # | Fault | Expected |
