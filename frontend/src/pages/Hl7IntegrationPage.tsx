@@ -126,10 +126,9 @@ export function Hl7IntegrationPage() {
 function DemoHl7View() {
   return (
     <div className="space-y-6">
-      <Callout title="Planned feature — message monitoring not connected" tone="info">
-        HL7 v2 ADT processing is implemented in the MediBridge backend. This page will show message throughput,
-        failures and acknowledgements once the dashboard is connected to the API. Nothing is sent or received from
-        this page today.
+      <Callout title="Demo mode — no messages are loaded" tone="info">
+        HL7 v2 ADT processing is implemented in the MediBridge backend. In an API-mode build, administrators see
+        message-processing activity here. This demo build sends and receives nothing; the examples below are static.
       </Callout>
 
       <Hl7Examples />
@@ -137,8 +136,8 @@ function DemoHl7View() {
       <Card title="Message log" description="Recent inbound messages and acknowledgements">
         <EmptyState
           icon="inbox"
-          title="Message log not connected"
-          description="Processed messages, failures and ACK codes will be listed here once the dashboard reads from the backend’s HL7 message tracking."
+          title="No message log in demo mode"
+          description="An API-mode build lists processed and failed messages from the backend’s HL7 message tracking, for administrators."
         />
       </Card>
     </div>

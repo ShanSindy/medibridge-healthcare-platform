@@ -34,7 +34,7 @@ HL7 v2 or FHIR conformance.
 | Providers | REST create, read, update, delete and list |
 | Appointments | Create, read, list, update and cancel; overlapping scheduled appointments for a provider are rejected by a database constraint |
 | Security | JWT bearer authentication, Argon2id password hashing, four roles mapped to permissions |
-| Audit | REST patient create, update and delete write an audit event in the same transaction. Other operations are not audited ([details](docs/security.md#known-limitations)) |
+| Audit | Successful writes to patients (REST and HL7), providers, appointments and operator user-lifecycle changes write an audit event in the same transaction. Reads, sign-ins and failed attempts are not audited ([details](docs/security.md#known-limitations)) |
 | HL7 v2 | `ADT^A04` registration and `ADT^A08` update over HTTP, message tracking, duplicate detection, optional HL7 ACK responses |
 | FHIR R4 | CapabilityStatement, plus read and search for Patient, Practitioner and PractitionerRole |
 
@@ -49,8 +49,10 @@ only some screens read from the backend:
 | Dashboard | Live for admin and clinician: summary counts and daily trends from `/dashboard/summary` and `/dashboard/trends`, plus API health |
 | Patients | Live: server-side search and paging, a profile panel, and registration and editing for admin and clinician (read-only for scheduler) |
 | Providers | Live read-only list and detail |
-| Appointments | Synthetic in demo mode; in API mode the page states that the schedule is not connected |
-| FHIR Explorer, HL7 Integration, Audit Logs | Static informational placeholders |
+| Appointments | Live in API mode: server-filtered schedule, booking, rescheduling and cancelling for admin and scheduler (clinicians read only); synthetic in demo mode |
+| FHIR Explorer | Live in API mode: read-only search of Patient, Practitioner and PractitionerRole and the capability statement; static examples in demo mode |
+| HL7 Integration | Live in API mode for administrators: message-processing metadata; a static sample in demo mode |
+| Audit Logs | Live in API mode for administrators: audit events with server-side filters and paging; empty in demo mode |
 | Settings | Simulated latency and failures for demo mode, stored in the browser |
 
 See the [frontend README](frontend/README.md) for the exact behaviour of each mode.
@@ -169,8 +171,8 @@ columns are hidden.*
 ![MediBridge provider directory in API mode, listing three synthetic providers with specialty, phone and email, and a notice that credentials, department, location and availability are not stored by the backend](docs/images/providers-api.png)
 
 *Provider directory in API mode, read from `GET /providers` (synthetic records in a local
-database). Appointments, FHIR Explorer, HL7 Integration and Audit Logs do not read from
-the API in either mode.*
+database). The Appointments, FHIR Explorer, HL7 Integration and Audit Logs pages also read from
+the API in API mode.*
 
 The interface is built on shared design tokens and components with a responsive
 application shell (drawer, icon rail, full sidebar). Tokens, contrast ratios, navigation
@@ -202,7 +204,7 @@ Passing tests and clean dependency audits do not mean the application is secure.
 
 JWT authentication, Argon2id password hashing, role-based permissions, parameterised SQL
 and database constraints are in place. Known gaps are documented openly, among them:
-most operations are not audited (only REST patient writes are), there is no login rate
+reads, sign-ins and failed attempts are not audited, there is no login rate
 limiting, and branch protection is not configured. See [docs/security.md](docs/security.md).
 
 ## Development methodology
@@ -211,7 +213,7 @@ MediBridge is developed through an AI-assisted engineering workflow. ChatGPT sup
 architectural planning and technical review, while Claude Code assists with
 implementation, test design, documentation, and verification. Work is organized into
 scoped pull requests with automated quality and security checks. The repository
-maintainer controls merge decisions. Verification evidence is generated primarily through
+maintainer retains ultimate authority and has delegated routine engineering, review and merge decisions to Claude Code within defined limits; merges follow only after the required automated checks pass on the exact commit. Verification evidence is generated primarily through
 automated tests and AI-assisted execution and review; it is not represented as
 independent human verification.
 

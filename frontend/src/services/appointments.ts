@@ -31,7 +31,7 @@ export function toAppointmentDetails(
  * Lists the synthetic demo appointments with patient and provider details, ordered by start time.
  *
  * Demo builds only: rejects in an API-mode build. The typed API client is `listAppointments` in
- * api/appointments.ts; the schedule pages are not connected to it yet.
+ * api/appointments.ts, which the API-mode schedule uses.
  */
 export async function listDemoAppointments(): Promise<AppointmentDetails[]> {
   const { demoAppointments, demoPatients, demoProviders } = await loadDemoData()

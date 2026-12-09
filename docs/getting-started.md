@@ -360,14 +360,17 @@ committed. Zero means nothing was written, and you can run it again.
 
 With the backend running, a user created (step 6) and the frontend in API mode (step 9):
 
-- The **Dashboard**, **Patients** and **Providers** pages show the seeded patients and
-  providers.
-- The **Appointments**, **FHIR Explorer**, **HL7 Integration** and **Audit Logs** pages
-  still show built-in demo data or placeholders, not the seeded records. The seeded
-  appointments are available through `GET /appointments`.
+- The **Dashboard**, **Patients**, **Providers** and **Appointments** pages show the seeded
+  records (what each user sees follows the role). The **FHIR Explorer** searches the seeded
+  patients and providers as FHIR resources, and the **HL7 Integration** and **Audit Logs**
+  pages show the tracked messages and audit events the database holds, for administrators.
+  The seeder creates no HL7 messages or audit events, so those two pages start empty until
+  messages are received or operations are performed.
 
-This was checked on 2026-11-22 in headless Edge against a seeded disposable database
-(16 patients and 6 providers in the UI; 20 appointments, 11 scheduled, through the API).
+On 2026-11-22 the Dashboard, Patients and Providers pages were checked in headless Edge against
+a seeded disposable database (16 patients and 6 providers in the UI; 20 appointments, 11
+scheduled, through the API). The later pages have been checked against synthetic stand-in APIs, not
+this seeded database.
 
 You can also create records through the API (see [api.md](api.md)) or by sending synthetic
 HL7 `ADT^A04` messages (see [interoperability.md](interoperability.md)). Use obviously

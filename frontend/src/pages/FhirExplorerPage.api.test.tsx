@@ -688,7 +688,7 @@ describe('API FHIR Explorer: permissions and sessions', () => {
     expect(within(examples).getByRole('table', { name: 'FHIR R4 resources supported by the backend' })).toBeTruthy()
     // Live results are not inside the examples section, nor the examples inside the live one.
     expect(examples.contains(screen.getByRole('list', { name: 'FHIR search results' }))).toBe(false)
-    expect(screen.queryByText('Planned feature — not connected')).toBeNull()
+    expect(screen.queryByText('Demo mode — no requests are sent')).toBeNull()
     expect(screen.queryByText(/Backend ready · UI planned/)).toBeNull()
   })
 

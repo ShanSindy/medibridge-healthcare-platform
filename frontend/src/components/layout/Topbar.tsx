@@ -65,7 +65,7 @@ function DemoModeStatus() {
   )
 }
 
-/** API mode: the Dashboard, Patients and Providers read live data; the other pages are not connected yet. */
+/** API mode: every data page reads live data, as far as the signed-in role allows. */
 function ApiModeStatus() {
   const { session } = useAuthSession()
   const user = session?.user ?? null
@@ -73,7 +73,7 @@ function ApiModeStatus() {
   return (
     <>
       <Badge tone="brand" icon className="max-xl:hidden">
-        Live API: Dashboard, Patients, Providers · Other pages: not connected yet
+        Live API: Dashboard, Patients, Providers, Appointments, FHIR, HL7, Audit
       </Badge>
       <Badge tone="brand" icon className="xl:hidden">
         API mode

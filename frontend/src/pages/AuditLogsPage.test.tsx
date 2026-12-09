@@ -8,7 +8,7 @@ afterEach(cleanup)
 describe('AuditLogsPage', () => {
   it('makes the horizontally scrollable table region reachable by keyboard', () => {
     render(<AuditLogsPage />)
-    const region = screen.getByRole('region', { name: 'Audit events (not yet connected)' })
+    const region = screen.getByRole('region', { name: 'Audit events (demo mode: none loaded)' })
     expect(region.getAttribute('tabindex')).toBe('0')
     expect(region.contains(screen.getByRole('table'))).toBe(true)
   })

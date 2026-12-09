@@ -532,8 +532,8 @@ describe('API HL7 page: permissions and sessions', () => {
     expect(within(examples).getByRole('heading', { name: 'Processing pipeline' })).toBeTruthy()
     expect(within(examples).getByText(/Synthetic example for illustration/)).toBeTruthy()
     expect(examples.contains(table())).toBe(false)
-    expect(screen.queryByText('Message log not connected')).toBeNull()
-    expect(screen.queryByText(/Planned feature/)).toBeNull()
+    expect(screen.queryByText('No message log in demo mode')).toBeNull()
+    expect(screen.queryByText(/Demo mode — no messages are loaded/)).toBeNull()
   })
 
   it('can be used from the keyboard alone', async () => {
