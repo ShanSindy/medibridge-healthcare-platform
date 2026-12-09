@@ -10,10 +10,12 @@ Bounds:
 
 - The caller waits at most TIMEOUT_SECONDS. The check runs on one worker thread; a result that
   does not arrive in time counts as "not ready".
-- At most one check is ever in flight. While an earlier one is still running (a hung connect, an
-  exhausted pool), further probes answer "not ready" at once instead of starting more threads or
-  taking more connections. The worker is freed by the engine's own bounds: the connect timeout,
-  the pool timeout and the statement timeout set below.
+- At most one check is ever in flight. A probe that arrives while one is running shares that
+  check's result instead of starting another, so overlapping health checkers all see the truth
+  about the database and none adds a thread or a connection. It waits only for what is left of
+  the running check's deadline: once that check is older than TIMEOUT_SECONDS (a hung connect, an
+  exhausted pool) later probes answer "not ready" at once. The worker is freed by the engine's own
+  bounds: the connect timeout, the pool timeout and the statement timeout set below.
 - The statement is read-only (PostgreSQL's own read-only transaction), takes no lock, and writes
   no audit event. It never runs a migration or looks at the schema.
 
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from db_engine import read_only_connection
@@ -50,14 +53,22 @@ class ReadinessCheck:
         self._lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="readiness")
         self._pending = None
+        self._started = 0.0
 
     def is_ready(self) -> bool:
         with self._lock:
+            now = time.monotonic()
             if self._pending is not None and not self._pending.done():
-                return False  # the earlier check has not finished: do not start another
-            self._pending = future = self._executor.submit(_probe)
+                future = self._pending  # share the running check
+                wait = TIMEOUT_SECONDS - (now - self._started)
+                if wait <= 0:
+                    return False  # it has already overrun its deadline: do not queue behind it
+            else:
+                self._pending = future = self._executor.submit(_probe)
+                self._started = now
+                wait = TIMEOUT_SECONDS
         try:
-            future.result(timeout=TIMEOUT_SECONDS)
+            future.result(timeout=wait)
         except BaseException as exc:  # a timeout, a database error or a configuration error
             # Only the exception class is logged: its message can name a host or a user.
             logger.warning("readiness check failed: %s", type(exc).__name__)

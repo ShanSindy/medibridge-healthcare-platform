@@ -107,8 +107,9 @@ up, never touches the database) it runs one read-only `SELECT 1` through the sha
 | The check fails (unreachable, wrong credentials, exhausted pool) or does not finish in time | `503 {"status": "unavailable"}` |
 
 The body is fixed: it never contains a host, port, user, database name or error text, and the
-endpoint needs no token. At most one check runs at a time; while an earlier one is still running
-(a hung connect), further probes get `503` at once instead of starting more work. The statement
+endpoint needs no token. At most one check runs at a time. A probe that arrives while one is running shares its
+result, so overlapping health checkers all get the true answer; once that check has overrun its 2 second
+deadline (a hung connect), further probes get `503` at once instead of queueing behind it. The statement
 is read-only, writes no audit event and never runs or checks a migration. Route traffic by
 `/ready`; restart by `/health`, because a database outage should take an instance out of
 rotation, not kill it.
