@@ -17,3 +17,6 @@ docs
 test_audit_manual.py
 verify_user_creation.py
 CLAUDE.local.md
+secrets
+compose.yaml
+backups

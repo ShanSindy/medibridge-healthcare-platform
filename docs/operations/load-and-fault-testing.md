@@ -5,14 +5,14 @@ disposable or staging environment, and never the primary development database.
 
 ## Principles
 
-- Test against production-like settings (`MEDIBRIDGE_ENV=production`, real PostgreSQL, one API instance).
+- Test against production-like settings (`MEDIBRIDGE_ENV=production`, real PostgreSQL, one API instance), locally: the Compose stack, or a plain local server and a disposable database. No cloud environment exists or is needed.
 - Record the environment shape (instance size, database size, row counts) with every result; numbers
   without it are not comparable.
 - Do not test against a public address you do not own, and do not exceed the rate limiter's intent:
   run the load generator from an address listed for it, or raise the limits only inside the test
   environment and record that change.
-- The tool is not chosen. A dependency-free script using the standard library can reach a few hundred
-  requests per second; a dedicated tool needs approval.
+- Tool: a dependency-free script using the standard library (roadmap 8.3, not yet written). Locust or k6 are free
+  and open source but need approval to install.
 
 ## Scenarios
 
@@ -25,7 +25,7 @@ disposable or staging environment, and never the primary development database.
 | L5 | Login burst from one address | 429 with `Retry-After` after the limit; other addresses unaffected |
 | L6 | Large lists (audit, HL7) paged to the end | latency reported by offset; confirms whether keyset paging is needed |
 
-## Fault injection (staging)
+## Fault injection (local)
 
 | # | Fault | Expected |
 |---|---|---|

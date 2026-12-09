@@ -1,6 +1,6 @@
 # ADR 0004: Deployment architecture for a time-boxed, synthetic-data demonstration
 
-Status: **proposed**. Nothing described here has been provisioned, deployed, priced by a provider or
+Status: **superseded by ADR 0005 (zero-cost local deployment)**, kept as a **hypothetical AWS reference architecture**. It is not a plan, and nothing here may be provisioned under the $0 budget. Original status: proposed. Nothing described here has been provisioned, deployed, priced by a provider or
 tested in a cloud account. It needs the maintainer's decision before any implementation. Date: 2026-12-09.
 
 ## Context

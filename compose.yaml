@@ -1,0 +1,136 @@
+# Local, zero-cost deployment: PostgreSQL, API and frontend behind a same-origin reverse proxy.
+# Requires Docker with Compose v2 (see docs/deployment/local-deployment.md for the licence caveat and
+# alternatives). NOT RUN on the development machine that wrote this file, because no container runtime
+# is installed there: it has been checked statically only.
+#
+#   python scripts/make_local_secrets.py
+#   docker compose up --build        # then open http://127.0.0.1:8080
+#   docker compose down              # keeps the database volume; add -v to delete the data
+#
+# Networks: "backend" is internal (no route to the internet or the host); only the web proxy is also on
+# "edge", and its published port is bound to the loopback address only.
+
+name: medibridge
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: medibridge
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_superuser_password
+    secrets: [db_superuser_password, db_migrator_password, db_app_password]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./deploy/db/roles.sql:/opt/medibridge/roles.sql:ro
+      - ./deploy/db/initdb.d/10-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d medibridge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  migrate:
+    build: { context: ., dockerfile: deploy/api.Dockerfile, target: migrations }
+    restart: "no"
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: medibridge
+      DB_USER: medibridge_migrator
+      DB_PASSWORD_FILE: /run/secrets/db_migrator_password
+    secrets: [db_migrator_password]
+    depends_on:
+      db: { condition: service_healthy }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  # Revokes the application role's write access to the schema version record after each migration.
+  post-migrate:
+    image: postgres:18
+    restart: "no"
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        PGPASSWORD="$$(cat /run/secrets/db_migrator_password)" exec psql -h db
+        -U medibridge_migrator -d medibridge -v app_role=medibridge_app
+        -f /opt/medibridge/post-migrate.sql
+    secrets: [db_migrator_password]
+    volumes:
+      - ./deploy/db/post-migrate.sql:/opt/medibridge/post-migrate.sql:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  api:
+    build: { context: ., dockerfile: deploy/api.Dockerfile, target: api }
+    restart: unless-stopped
+    environment:
+      MEDIBRIDGE_ENV: production
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: medibridge
+      DB_USER: medibridge_app
+      DB_PASSWORD_FILE: /run/secrets/db_app_password
+      JWT_SECRET_KEY_FILE: /run/secrets/jwt_secret_key
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: "30"
+      # Only the web proxy (fixed address below) may supply the client address.
+      TRUSTED_PROXY_IPS: 172.28.0.10
+    secrets: [db_app_password, jwt_secret_key]
+    depends_on:
+      post-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3).status == 200 else 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  web:
+    build: { context: ., dockerfile: deploy/web.Dockerfile, target: web }
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      backend: { ipv4_address: 172.28.0.10 }
+      edge: {}
+
+networks:
+  backend:
+    internal: true
+    ipam:
+      config: [{ subnet: 172.28.0.0/24 }]
+  edge: {}
+
+volumes:
+  pgdata: {}
+
+secrets:
+  db_superuser_password: { file: ./secrets/db_superuser_password }
+  db_migrator_password: { file: ./secrets/db_migrator_password }
+  db_app_password: { file: ./secrets/db_app_password }
+  jwt_secret_key: { file: ./secrets/jwt_secret_key }

@@ -1,4 +1,9 @@
-# Reference deployment architecture (design, not deployed)
+# Hypothetical AWS reference architecture (design only, not planned)
+
+> **Superseded as a plan by ADR 0005.** The project has a strict $0 budget; the real deployment target is the local
+> Compose stack in `local-deployment.md`. This document is kept as an architecture exercise: it shows how the same
+> application would be placed on a managed cloud. No part of it will be provisioned, and its acceptance criteria are
+> not obligations.
 
 Companion to ADR 0004. **Nothing in this document has been provisioned or run in a cloud account.**
 Section 12 separates what was verified locally from what is untested.
