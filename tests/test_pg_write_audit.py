@@ -202,8 +202,9 @@ def test_appointment_writes_record_one_attributed_event_each(client, actor, conn
         "version": 1,
     }
     assert client.put(f"/appointments/{appointment_id}", json=changed).status_code == 200
-    assert client.patch(f"/appointments/{appointment_id}/cancel").status_code == 200
-    assert client.patch(f"/appointments/{appointment_id}/cancel").status_code == 200
+    cancel = {"version": 2}  # the PUT above made version 2
+    assert client.patch(f"/appointments/{appointment_id}/cancel", json=cancel).status_code == 200
+    assert client.patch(f"/appointments/{appointment_id}/cancel", json=cancel).status_code == 200
 
     rows = audit_rows(conn, "appointment", str(appointment_id))
     assert [(r[0], r[1]) for r in rows] == [

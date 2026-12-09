@@ -259,14 +259,14 @@ def update_appointment_endpoint(
 )
 def cancel_appointment_endpoint(
     appointment_id: int,
-    cancellation: AppointmentCancel | None = None,
+    cancellation: AppointmentCancel,
     current_user: dict = Depends(get_current_user),
 ):
     try:
         cancelled_appointment = cancel_appointment(
             appointment_id,
             actor_id=current_user["id"],
-            expected_version=cancellation.version if cancellation is not None else None,
+            expected_version=cancellation.version,
         )
     except AppointmentConflict as exc:
         return _conflict_response(exc)

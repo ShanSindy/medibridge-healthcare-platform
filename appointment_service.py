@@ -298,8 +298,9 @@ def update_appointment(
 
 def cancel_appointment(
     appointment_id: int,
+    *,
+    expected_version: int,
     actor_id: int | None = None,
-    expected_version: int | None = None,
 ) -> dict | None:
     """
     Set the status to 'cancelled' and increment the version; nothing else changes.
@@ -308,10 +309,9 @@ def cancel_appointment(
     Cancelling an already cancelled appointment is an idempotent no-op: it returns the
     appointment unchanged, whatever `expected_version` says, with no version bump and no
     audit event. A completed appointment cannot be cancelled (AppointmentConflict,
-    STATE_CONFLICT). When `expected_version` is given and is not the current version,
-    AppointmentConflict (VERSION_CONFLICT) is raised and nothing changes; without it the
-    cancellation applies to whatever scheduled state is current (cancelling is safe to
-    repeat and never loses information).
+    STATE_CONFLICT). `expected_version` is required, like PUT's: when it is not the current
+    version, AppointmentConflict (VERSION_CONFLICT) is raised and nothing changes, so a
+    cancellation can never apply to a state the caller did not see.
     """
     locked = select(APPOINTMENTS).where(APPOINTMENTS.c.id == appointment_id).with_for_update()
     statement = (
@@ -333,7 +333,7 @@ def cancel_appointment(
         if current["status"] != "scheduled":
             raise _terminal(current["status"], "cancelled")
 
-        if expected_version is not None and current["version"] != expected_version:
+        if current["version"] != expected_version:
             raise _stale()
 
         row = conn.execute(statement).mappings().one()

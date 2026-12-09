@@ -298,7 +298,8 @@ List with optional filters, then cancel:
 
 ```bash
 curl -s -H "$AUTH" "$API/appointments?provider_id=$PROVIDER_ID&status=scheduled"
-curl -s -X PATCH -H "$AUTH" "$API/appointments/$APPOINTMENT_ID/cancel"
+# The version comes from the appointment you read (its "version" field).
+curl -s -X PATCH -H "$AUTH" -H "Content-Type: application/json" -d '{"version": 1}'   "$API/appointments/$APPOINTMENT_ID/cancel"
 ```
 
 Cancelling returns the appointment with `"status": "cancelled"`; an unknown ID returns
@@ -316,8 +317,9 @@ in each item of the list.
   not an integer from 1 to 2147483647). The server compares it with the stored version under
   the row lock, in the write's own transaction, so two writers that read the same version can
   never both succeed: one gets `409`, and a stale form can never overwrite newer state.
-- `PATCH /appointments/{id}/cancel` accepts an optional body `{"version": N}`. Sent, it is
-  enforced like PUT's. Without a body the call behaves as before (cancel what is there).
+- `PATCH /appointments/{id}/cancel` **requires** the body `{"version": N}`, enforced exactly like
+  PUT's (`422` without it, `409` if it is stale). A cancellation therefore never applies to a state the caller did not
+  see. Repeating the call on an already cancelled appointment is still idempotent, whatever version is sent.
 - Supported status transitions are `scheduled -> scheduled` (change times or reason),
   `scheduled -> completed` and `scheduled -> cancelled`. `completed` and `cancelled` are
   terminal: they cannot be rescheduled, revived or switched to the other terminal status.

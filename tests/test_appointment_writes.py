@@ -279,13 +279,13 @@ def test_update_of_a_missing_appointment_is_none_and_changes_nothing(people, dir
 def test_cancel_sets_only_the_status_and_is_repeatable(people, direct):
     created = create_appointment(booking(people, reason="Kept"))
 
-    cancelled = cancel_appointment(created["id"])
+    cancelled = cancel_appointment(created["id"], expected_version=created["version"])
 
     assert type(cancelled) is dict
     assert list(cancelled) == KEYS
     assert cancelled == {**created, "status": "cancelled", "version": 2}
     assert cancelled == stored(direct, created["id"])
-    assert cancel_appointment(created["id"]) == cancelled
+    assert cancel_appointment(created["id"], expected_version=created["version"]) == cancelled
 
 
 def test_cancel_of_a_completed_appointment_is_refused_and_changes_nothing(people, direct):
@@ -294,7 +294,7 @@ def test_cancel_of_a_completed_appointment_is_refused_and_changes_nothing(people
     before = stored(direct, created["id"])
 
     with pytest.raises(appointment_service.AppointmentConflict):
-        cancel_appointment(created["id"])
+        cancel_appointment(created["id"], expected_version=created["version"])
 
     assert stored(direct, created["id"]) == before
 
@@ -303,7 +303,7 @@ def test_cancel_of_a_missing_appointment_is_none_and_changes_nothing(people, dir
     create_appointment(booking(people))
     before = all_rows(direct)
 
-    assert cancel_appointment(999_999) is None
+    assert cancel_appointment(999_999, expected_version=1) is None
     assert all_rows(direct) == before
 
 
@@ -334,7 +334,7 @@ def test_the_overlap_rule_only_covers_scheduled_appointments_of_one_provider(peo
 
 def test_cancelling_frees_the_slot_and_rescheduling_it_back_is_refused(people, direct):
     first = create_appointment(booking(people, reason="First"))
-    cancel_appointment(first["id"])
+    cancel_appointment(first["id"], expected_version=first["version"])
     second = create_appointment(booking(people, patient="p2", reason="Second"))
 
     # Phase 6.5: the cancelled appointment cannot be revived at all, so the refusal is by
@@ -522,11 +522,13 @@ def test_rest_writes_keep_their_status_codes_and_bodies(client, people, direct):
     )
     assert (missing.status_code, missing.json()) == (404, NOT_FOUND)
 
-    cancelled = client.patch(f"/appointments/{appointment['id']}/cancel")
+    cancelled = client.patch(
+        f"/appointments/{appointment['id']}/cancel", json={"version": appointment["version"]}
+    )
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "cancelled"
     assert list(cancelled.json()) == REST_KEYS
-    gone = client.patch("/appointments/999999/cancel")
+    gone = client.patch("/appointments/999999/cancel", json={"version": 1})
     assert (gone.status_code, gone.json()) == (404, NOT_FOUND)
     assert [r[5] for r in all_rows(direct)] == ["cancelled", "completed"]
 
@@ -705,8 +707,8 @@ def test_each_write_is_one_managed_read_write_transaction_with_the_timeouts(
     other = create_appointment(booking(people, NINE + timedelta(hours=2), patient="p2"))
     update_appointment(created["id"], change(status="completed"))
     update_appointment(999_999, change())
-    cancel_appointment(other["id"])
-    cancel_appointment(999_999)
+    cancel_appointment(other["id"], expected_version=other["version"])
+    cancel_appointment(999_999, expected_version=1)
 
     assert seen == [("off", "2s", "1s")] * 6
     assert engine.pool.checkedout() == 0
@@ -725,7 +727,7 @@ def test_a_failure_inside_the_block_rolls_the_write_back(monkeypatch, engine, pe
     for write in (
         lambda: create_appointment(booking(people, NINE + timedelta(hours=4), patient="p2")),
         lambda: update_appointment(kept["id"], change(status="completed", reason="Changed")),
-        lambda: cancel_appointment(kept["id"]),
+        lambda: cancel_appointment(kept["id"], expected_version=kept["version"]),
     ):
         with pytest.raises(RuntimeError, match="synthetic failure"):
             write()
@@ -759,7 +761,9 @@ def test_rejected_writes_raise_the_wrapped_error_and_release_the_connection(engi
 
     assert no_open_transactions(direct)
     # The one pooled connection is clean: the next write succeeds first time.
-    assert cancel_appointment(first["id"])["status"] == "cancelled"
+    assert (
+        cancel_appointment(first["id"], expected_version=first["version"])["status"] == "cancelled"
+    )
 
 
 @contextmanager
@@ -798,7 +802,12 @@ def test_a_write_waiting_too_long_for_a_lock_is_a_plain_500_and_changes_nothing(
                 },
             ),
         ),
-        ("row", lambda: client.patch(f"/appointments/{created['id']}/cancel")),
+        (
+            "row",
+            lambda: client.patch(
+                f"/appointments/{created['id']}/cancel", json={"version": created["version"]}
+            ),
+        ),
         (
             "slot",
             lambda: client.post(
@@ -842,4 +851,7 @@ def test_a_write_waiting_too_long_for_a_lock_is_a_plain_500_and_changes_nothing(
             assert engine.pool.checkedout() == 0
 
     # The pool recovered: the next write succeeds on the same single connection.
-    assert cancel_appointment(created["id"])["status"] == "cancelled"
+    assert (
+        cancel_appointment(created["id"], expected_version=created["version"])["status"]
+        == "cancelled"
+    )

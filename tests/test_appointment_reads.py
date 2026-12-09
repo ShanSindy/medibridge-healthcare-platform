@@ -582,7 +582,7 @@ def test_a_create_update_and_cancel_are_visible_to_pooled_reads(seeded):
             ends_at=other_starts + timedelta(minutes=30),
         )
     )
-    cancelled = cancel_appointment(other["id"])
+    cancelled = cancel_appointment(other["id"], expected_version=other["version"])
     assert get_appointment_by_id(other["id"]) == cancelled
     assert cancelled["status"] == "cancelled"
     assert get_all_appointments(patient_id=seeded["p2"], status="cancelled") == [cancelled]

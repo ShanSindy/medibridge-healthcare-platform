@@ -226,7 +226,7 @@ def test_cancelled_slot_can_be_rebooked(client, db, seed):
     doctor = provider()
     first = book(client, patient_id, doctor, at("09:00:00"), at("10:00:00")).json()["id"]
 
-    cancelled = client.patch(f"/appointments/{first}/cancel")
+    cancelled = client.patch(f"/appointments/{first}/cancel", json={"version": 1})
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "cancelled"
 
@@ -242,7 +242,7 @@ def test_reactivating_a_cancelled_appointment_into_a_rebooked_slot_is_rejected(c
     patient_id, provider = seed
     doctor = provider()
     first = book(client, patient_id, doctor, at("09:00:00"), at("10:00:00")).json()["id"]
-    assert client.patch(f"/appointments/{first}/cancel").status_code == 200
+    assert client.patch(f"/appointments/{first}/cancel", json={"version": 1}).status_code == 200
     assert book(client, patient_id, doctor, at("09:00:00"), at("10:00:00")).status_code == 201
     before = stored(db, doctor)
 
@@ -373,7 +373,7 @@ def test_update_and_cancellation_persist(client, db, seed):
         doctor,
     )
 
-    cancelled = client.patch(f"/appointments/{appointment_id}/cancel")
+    cancelled = client.patch(f"/appointments/{appointment_id}/cancel", json={"version": 2})
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "cancelled"
     status = db().execute("SELECT status FROM appointments WHERE id = %s", (appointment_id,))
@@ -401,7 +401,7 @@ def test_unknown_appointment_ids_return_404_without_changes(client, db, seed):
                 "status": "scheduled",
             },
         ),
-        client.patch(f"/appointments/{missing}/cancel"),
+        client.patch(f"/appointments/{missing}/cancel", json={"version": 1}),
     ):
         assert response.status_code == 404
         assert response.json() == {"detail": "Appointment not found"}

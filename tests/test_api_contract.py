@@ -411,7 +411,11 @@ PROBES = {
     ("GET", "/appointments"): ("/appointments", {}, 200),
     ("GET", "/appointments/{appointment_id}"): ("/appointments/999999", {}, 404),
     ("PUT", "/appointments/{appointment_id}"): ("/appointments/999999", {"json": {}}, 422),
-    ("PATCH", "/appointments/{appointment_id}/cancel"): ("/appointments/999999/cancel", {}, 404),
+    ("PATCH", "/appointments/{appointment_id}/cancel"): (
+        "/appointments/999999/cancel",
+        {"json": {"version": 1}},
+        404,
+    ),
     ("GET", "/auth/me"): ("/auth/me", {}, 200),
     ("POST", "/auth/login"): ("/auth/login", {}, 422),
     ("GET", "/auth/admin-check"): ("/auth/admin-check", {}, 200),
