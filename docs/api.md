@@ -258,7 +258,7 @@ APPOINTMENT_ID=$(curl -s -X POST "$API/appointments" -H "$AUTH" -H "Content-Type
 ```
 
 ```json
-{"patient_id": 42, "provider_id": 7, "starts_at": "…", "ends_at": "…", "reason": "Synthetic follow-up visit", "id": 3, "status": "scheduled", "created_at": "…"}
+{"patient_id": 42, "provider_id": 7, "starts_at": "…", "ends_at": "…", "reason": "Synthetic follow-up visit", "id": 3, "status": "scheduled", "created_at": "…", "version": 1}
 ```
 
 `starts_at` and `ends_at` come back as the same instants that were sent, expressed in the
@@ -282,7 +282,44 @@ curl -s -X PATCH -H "$AUTH" "$API/appointments/$APPOINTMENT_ID/cancel"
 
 Cancelling returns the appointment with `"status": "cancelled"`; an unknown ID returns
 `404 {"detail": "Appointment not found"}`. `PUT /appointments/{appointment_id}` replaces
-`starts_at`, `ends_at`, `status` (`scheduled`, `completed` or `cancelled`) and `reason`.
+`starts_at`, `ends_at`, `status` (`scheduled`, `completed` or `cancelled`) and `reason`, and
+requires the `version` the client last read.
+
+#### Versions, status transitions and conflicts
+
+Every appointment carries an integer `version`. It is 1 when the appointment is created and
+grows by one with each write that changes it. It appears in every appointment response and
+in each item of the list.
+
+- `PUT /appointments/{id}` **requires** `version` in the body (`422` without it, or if it is
+  not an integer from 1 to 2147483647). The server compares it with the stored version under
+  the row lock, in the write's own transaction, so two writers that read the same version can
+  never both succeed: one gets `409`, and a stale form can never overwrite newer state.
+- `PATCH /appointments/{id}/cancel` accepts an optional body `{"version": N}`. Sent, it is
+  enforced like PUT's. Without a body the call behaves as before (cancel what is there).
+- Supported status transitions are `scheduled -> scheduled` (change times or reason),
+  `scheduled -> completed` and `scheduled -> cancelled`. `completed` and `cancelled` are
+  terminal: they cannot be rescheduled, revived or switched to the other terminal status.
+- Repeats are idempotent. Cancelling a cancelled appointment, or sending a PUT whose fields
+  all equal the stored ones, returns the stored appointment: no change, no version bump, no
+  audit event.
+- A refused write changes nothing, bumps nothing and records no audit event.
+
+| Case | Response |
+|---|---|
+| Stale `version` (the appointment changed since it was read) | `409 {"detail": "…", "code": "appointment_version_conflict"}` |
+| The appointment is completed or cancelled and the request would change it (a reschedule, a revival, cancelling a completed appointment) | `409 {"detail": "…", "code": "appointment_state_conflict"}` |
+| The new times overlap another scheduled appointment of the provider | `409 {"detail": "This provider already has a scheduled appointment during the requested time."}` (no `code`, unchanged) |
+| Unknown appointment | `404 {"detail": "Appointment not found"}` |
+
+`detail` is always a string. A client should reload the appointment (`GET`) after either coded
+`409` and let the user review it; it must not resend the write automatically.
+
+**Compatibility.** Appointment responses gain a trailing `version` field (additive). `PUT`
+without `version` is now `422`, and a `PUT` or cancellation that revives or alters a
+completed or cancelled appointment is now `409` (it used to succeed, or fail only on the
+overlap rule). The shipped frontend is updated in the same change. Cancelling a completed
+appointment used to be accepted and is now refused.
 
 #### Schedule views
 

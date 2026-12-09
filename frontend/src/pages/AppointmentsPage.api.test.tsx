@@ -37,6 +37,7 @@ interface Row {
   reason: string | null
   status: 'scheduled' | 'completed' | 'cancelled'
   created_at: string
+  version: number
 }
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -75,6 +76,7 @@ function makeRows(count: number): Row[] {
       reason: id % 6 === 0 ? null : `Reason ${id}`,
       status: id % 7 === 0 ? 'cancelled' : id % 5 === 0 ? 'completed' : 'scheduled',
       created_at: '2026-05-01T10:00:00Z',
+      version: 1,
     }
   })
 }
@@ -163,6 +165,7 @@ function backend(method: string, url: URL, body: unknown): Reply {
       reason: (b.reason as string | null) ?? null,
       status: 'scheduled',
       created_at: '2026-06-10T16:00:00Z',
+      version: 1,
     }
     if (overlaps(row)) return json({ detail: CONFLICT }, 409)
     rows.push(row)
@@ -174,21 +177,34 @@ function backend(method: string, url: URL, body: unknown): Reply {
     if (!row) return json({ detail: 'Appointment not found' }, 404)
     if (method === 'GET') return json(row)
     if (!mayWrite) return json({ detail: 'Forbidden' }, 403)
+    // The backend's contract (Phase 6.5): versions, terminal states, idempotent repeats.
+    const stale = () => json({ detail: 'This appointment was changed.', code: 'appointment_version_conflict' }, 409)
+    const terminal = () => json({ detail: 'This appointment cannot be changed.', code: 'appointment_state_conflict' }, 409)
     if (method === 'PATCH' && one[2]) {
+      const sent = (body as { version?: number } | null)?.version
+      if (row.status === 'cancelled') return json(row)
+      if (row.status !== 'scheduled') return terminal()
+      if (sent !== undefined && sent !== row.version) return stale()
       row.status = 'cancelled'
+      row.version += 1
       return json(row)
     }
     if (method === 'PUT') {
-      const b = body as Record<string, string | null>
+      const b = body as Record<string, string | number | null>
+      if (!Number.isInteger(b.version)) return json({ detail: [{ type: 'missing', loc: ['body', 'version'], msg: 'x' }] }, 422)
       const next: Row = {
         ...row,
         starts_at: new Date(b.starts_at as string).toISOString(),
         ends_at: new Date(b.ends_at as string).toISOString(),
         status: b.status as Row['status'],
-        reason: b.reason,
+        reason: b.reason as string | null,
       }
+      const same = (['starts_at', 'ends_at', 'status', 'reason'] as const).every((key) => next[key] === row[key])
+      if (same) return json(row)
+      if (row.status !== 'scheduled') return terminal()
+      if (b.version !== row.version) return stale()
       if (next.status === 'scheduled' && overlaps(next, row.id)) return json({ detail: CONFLICT }, 409)
-      Object.assign(row, next)
+      Object.assign(row, next, { version: row.version + 1 })
       return json(row)
     }
   }
@@ -697,6 +713,7 @@ describe('API appointments — reschedule', () => {
     expect(writes()).toHaveLength(1)
     expect(writes()[0].method).toBe('PUT')
     expect(writes()[0].body).toEqual({
+      version: 1,
       starts_at: '2026-06-01T15:00:00.000Z',
       ends_at: '2026-06-01T15:30:00.000Z',
       status: 'scheduled',
@@ -717,29 +734,61 @@ describe('API appointments — reschedule', () => {
     expect(writes()[0].body).toHaveProperty('reason', null)
   })
 
-  it('writes the reason the server holds now, not the one from the list it loaded earlier', async () => {
+  it('reads nothing before writing: the PUT is conditional on the version the list showed', async () => {
     await renderAs('scheduler')
     await userEvent.click(within(bodyRows()[0]).getByRole('button', { name: /Reschedule appointment for/ }))
     setValue('Start', '2026-06-01T11:00')
     setValue('End', '2026-06-01T11:30')
     await userEvent.click(await screen.findByRole('button', { name: 'Review change' }))
-    rows[0].reason = 'Changed by someone else'
+    const before = requests.length
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm new time' }))
     await waitFor(() => expect(writes()).toHaveLength(1))
-    expect(writes()[0].body).toHaveProperty('reason', 'Changed by someone else')
+    expect(requests.slice(before).filter((r) => r.method === 'GET' && /\/appointments\/1$/.test(r.url.pathname))).toHaveLength(0)
+    expect(writes()[0].body).toHaveProperty('version', 1)
   })
 
-  it('sends no PUT when the appointment is already cancelled at the pre-write read', async () => {
+  it('refuses a stale reschedule without discarding the entry, shows the new details, and needs a fresh confirmation', async () => {
+    await renderAs('scheduler')
+    await userEvent.click(within(bodyRows()[0]).getByRole('button', { name: /Reschedule appointment for/ }))
+    setValue('Start', '2026-06-01T11:00')
+    setValue('End', '2026-06-01T11:30')
+    await userEvent.click(await screen.findByRole('button', { name: 'Review change' }))
+    // Someone else edits the appointment after the list loaded.
+    rows[0].reason = 'Changed by someone else'
+    rows[0].version = 2
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm new time' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toMatch(/changed by someone else/)
+    expect(alert.textContent).toMatch(/Changed by someone else/)
+    expect(writes()).toHaveLength(1) // the refused PUT; nothing was resent
+    expect(rows[0].starts_at).toBe('2026-06-01T13:00:00.000Z') // unchanged
+    // The entry is kept, on the edit step, and nothing is replayed.
+    expect(field('Start')).toHaveProperty('value', '2026-06-01T11:00')
+    expect(field('End')).toHaveProperty('value', '2026-06-01T11:30')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(writes()).toHaveLength(1)
+    // A deliberate second confirmation is conditional on the version just read, with the reason it showed.
+    await userEvent.click(screen.getByRole('button', { name: 'Review change' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm new time' }))
+    await waitFor(() => expect(writes()).toHaveLength(2))
+    expect(writes()[1].body).toMatchObject({ version: 2, reason: 'Changed by someone else' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(rows[0].starts_at).toBe('2026-06-01T15:00:00.000Z')
+  })
+
+  it('never revives a cancelled appointment: the refused PUT blocks the dialog and refreshes the schedule', async () => {
     await renderAs('scheduler')
     await userEvent.click(within(bodyRows()[0]).getByRole('button', { name: /Reschedule appointment for/ }))
     setValue('Start', '2026-06-01T11:00')
     setValue('End', '2026-06-01T11:30')
     await userEvent.click(await screen.findByRole('button', { name: 'Review change' }))
     rows[0].status = 'cancelled'
+    rows[0].version = 2
     const before = lists().length
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm new time' }))
-    expect((await screen.findByRole('alert')).textContent).toMatch(/no longer scheduled/)
-    expect(writes()).toHaveLength(0)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/can no longer be rescheduled/)
+    expect(rows[0].status).toBe('cancelled')
+    expect(writes()).toHaveLength(1)
     await waitFor(() => expect(lists().length).toBeGreaterThan(before))
     expect(screen.getByRole('button', { name: 'Confirm new time' }).hasAttribute('disabled')).toBe(true)
   })
@@ -805,6 +854,36 @@ describe('API appointments — cancel', () => {
     rows = rows.filter((r) => r.id !== 1)
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel appointment' }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/This appointment no longer exists/)
+  })
+
+  it('sends the version the list showed and refuses a stale cancellation, then needs a fresh confirmation', async () => {
+    await renderAs('scheduler')
+    await userEvent.click(within(bodyRows()[0]).getByRole('button', { name: /Cancel appointment for/ }))
+    rows[0].starts_at = '2026-06-01T15:00:00.000Z'
+    rows[0].ends_at = '2026-06-01T15:30:00.000Z'
+    rows[0].version = 2
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel appointment' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/changed by someone else, so it was not cancelled/)
+    expect(writes()).toHaveLength(1)
+    expect(writes()[0].body).toEqual({ version: 1 })
+    expect(rows[0].status).toBe('scheduled')
+    expect((await screen.findByRole('alertdialog')).textContent).toMatch(/11:00 AM/)
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel appointment' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(writes()).toHaveLength(2)
+    expect(writes()[1].body).toEqual({ version: 2 })
+    expect(rows[0].status).toBe('cancelled')
+  })
+
+  it('does not cancel a completed appointment and says so', async () => {
+    await renderAs('scheduler')
+    await userEvent.click(within(bodyRows()[0]).getByRole('button', { name: /Cancel appointment for/ }))
+    rows[0].status = 'completed'
+    rows[0].version = 2
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel appointment' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/was completed, so it cannot be cancelled/)
+    expect(rows[0].status).toBe('completed')
+    expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel appointment' }).hasAttribute('disabled')).toBe(true)
   })
 
   it('works from the calendar details and returns focus to the appointment', async () => {

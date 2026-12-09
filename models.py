@@ -98,6 +98,8 @@ class Appointment(AppointmentCreate):
     id: int
     status: Literal["scheduled", "completed", "cancelled"]
     created_at: datetime
+    # Incremented by every write that changes the appointment; send it back with a change.
+    version: int
 
 
 class AppointmentListItem(Appointment):
@@ -111,7 +113,16 @@ class AppointmentListItem(Appointment):
     provider_specialty: str | None = None
 
 
+class AppointmentCancel(BaseModel):
+    """Optional body of a cancellation: the version the client last saw."""
+
+    version: int = Field(ge=1, le=2_147_483_647, strict=True)
+
+
 class AppointmentUpdate(BaseModel):
+    # The version the client last read. The write is refused (409) if the appointment
+    # changed since, so a stale form can never overwrite newer state.
+    version: int = Field(ge=1, le=2_147_483_647, strict=True)
     starts_at: datetime
     ends_at: datetime
     status: Literal["scheduled", "completed", "cancelled"]

@@ -4,11 +4,13 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import JSONResponse
 from psycopg import errors as pg_errors
 from pydantic import AfterValidator
 from sqlalchemy import exc as sa_exc
 
 from appointment_service import (
+    AppointmentConflict,
     cancel_appointment,
     create_appointment,
     get_all_appointments,
@@ -18,7 +20,13 @@ from appointment_service import (
 )
 from auth_dependencies import get_current_user, require_permission
 from db_errors import raise_for_constraint
-from models import Appointment, AppointmentCreate, AppointmentListItem, AppointmentUpdate
+from models import (
+    Appointment,
+    AppointmentCancel,
+    AppointmentCreate,
+    AppointmentListItem,
+    AppointmentUpdate,
+)
 from permissions import get_allowed_roles
 
 router = APIRouter()
@@ -48,6 +56,27 @@ APPOINTMENT_CREATE_CONSTRAINTS = {
     **APPOINTMENT_OVERLAP_CONSTRAINTS,
 }
 INTEGRITY_ERRORS = (pg_errors.IntegrityError, sa_exc.IntegrityError)
+
+CONFLICT_RESPONSE = {
+    "description": (
+        "The appointment changed since the client read it (code appointment_version_conflict), "
+        "or its status does not allow the change (code appointment_state_conflict). "
+        "Nothing was written. The provider scheduling conflict has no code."
+    ),
+    "content": {
+        "application/json": {
+            "example": {
+                "detail": "This appointment was changed by someone else since you loaded it.",
+                "code": "appointment_version_conflict",
+            }
+        }
+    },
+}
+
+
+def _conflict_response(exc: AppointmentConflict) -> JSONResponse:
+    """A 409 whose `detail` is a string like every other error and whose `code` is stable."""
+    return JSONResponse(status_code=409, content={"detail": exc.message, "code": exc.code})
 
 
 @router.post(
@@ -193,21 +222,7 @@ def get_appointment_endpoint(appointment_id: int):
     response_model=Appointment,
     tags=["Appointments"],
     dependencies=[Depends(require_permission("appointments:write"))],
-    responses={
-        409: {
-            "description": "Provider scheduling conflict",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "detail": (
-                            "This provider already has a scheduled "
-                            "appointment during the requested time."
-                        )
-                    }
-                }
-            },
-        }
-    },
+    responses={409: CONFLICT_RESPONSE},
 )
 def update_appointment_endpoint(
     appointment_id: int,
@@ -221,6 +236,8 @@ def update_appointment_endpoint(
             actor_id=current_user["id"],
         )
 
+    except AppointmentConflict as exc:
+        return _conflict_response(exc)
     except INTEGRITY_ERRORS as exc:
         raise_for_constraint(exc, APPOINTMENT_OVERLAP_CONSTRAINTS)
 
@@ -238,12 +255,21 @@ def update_appointment_endpoint(
     response_model=Appointment,
     tags=["Appointments"],
     dependencies=[Depends(require_permission("appointments:write"))],
+    responses={409: CONFLICT_RESPONSE},
 )
 def cancel_appointment_endpoint(
     appointment_id: int,
+    cancellation: AppointmentCancel | None = None,
     current_user: dict = Depends(get_current_user),
 ):
-    cancelled_appointment = cancel_appointment(appointment_id, actor_id=current_user["id"])
+    try:
+        cancelled_appointment = cancel_appointment(
+            appointment_id,
+            actor_id=current_user["id"],
+            expected_version=cancellation.version if cancellation is not None else None,
+        )
+    except AppointmentConflict as exc:
+        return _conflict_response(exc)
 
     if cancelled_appointment is None:
         raise HTTPException(

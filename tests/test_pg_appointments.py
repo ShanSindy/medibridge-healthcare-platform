@@ -248,10 +248,18 @@ def test_reactivating_a_cancelled_appointment_into_a_rebooked_slot_is_rejected(c
 
     response = client.put(
         f"/appointments/{first}",
-        json={"starts_at": at("09:00:00"), "ends_at": at("10:00:00"), "status": "scheduled"},
+        json={
+            "version": 2,
+            "starts_at": at("09:00:00"),
+            "ends_at": at("10:00:00"),
+            "status": "scheduled",
+        },
     )
 
-    assert_conflict(response)
+    # Phase 6.5: a cancelled appointment is terminal, so the revival is refused by its
+    # state before the overlap rule is ever consulted.
+    assert response.status_code == 409
+    assert response.json()["code"] == "appointment_state_conflict"
     assert stored(db, doctor) == before
     assert before[0][3] == "cancelled"
 
@@ -266,7 +274,12 @@ def test_completed_appointment_does_not_block_a_new_booking(client, db, seed):
     first = book(client, patient_id, doctor, at("09:00:00"), at("10:00:00")).json()["id"]
     completed = client.put(
         f"/appointments/{first}",
-        json={"starts_at": at("09:00:00"), "ends_at": at("10:00:00"), "status": "completed"},
+        json={
+            "version": 1,
+            "starts_at": at("09:00:00"),
+            "ends_at": at("10:00:00"),
+            "status": "completed",
+        },
     )
     assert completed.status_code == 200
 
@@ -292,6 +305,7 @@ def test_update_into_an_occupied_interval_is_rejected_without_partial_change(cli
     response = client.put(
         f"/appointments/{afternoon}",
         json={
+            "version": 1,
             "starts_at": at("09:30:00"),
             "ends_at": at("10:30:00"),
             "status": "scheduled",
@@ -306,7 +320,12 @@ def test_update_into_an_occupied_interval_is_rejected_without_partial_change(cli
 
     moved = client.put(
         f"/appointments/{afternoon}",
-        json={"starts_at": at("10:00:00"), "ends_at": at("11:00:00"), "status": "scheduled"},
+        json={
+            "version": 1,
+            "starts_at": at("10:00:00"),
+            "ends_at": at("11:00:00"),
+            "status": "scheduled",
+        },
     )
     assert moved.status_code == 200
     assert stored(db, doctor)[1][1:3] == (instant(at("10:00:00")), instant(at("11:00:00")))
@@ -328,6 +347,7 @@ def test_update_and_cancellation_persist(client, db, seed):
     updated = client.put(
         f"/appointments/{appointment_id}",
         json={
+            "version": 1,
             "starts_at": at("13:00:00"),
             "ends_at": at("13:45:00"),
             "status": "scheduled",
@@ -374,7 +394,12 @@ def test_unknown_appointment_ids_return_404_without_changes(client, db, seed):
         client.get(f"/appointments/{missing}"),
         client.put(
             f"/appointments/{missing}",
-            json={"starts_at": at("12:00:00"), "ends_at": at("13:00:00"), "status": "scheduled"},
+            json={
+                "version": 1,
+                "starts_at": at("12:00:00"),
+                "ends_at": at("13:00:00"),
+                "status": "scheduled",
+            },
         ),
         client.patch(f"/appointments/{missing}/cancel"),
     ):

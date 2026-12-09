@@ -18,6 +18,40 @@ from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
 from models import AppointmentCreate, AppointmentUpdate
 
+VERSION_CONFLICT = "appointment_version_conflict"
+STATE_CONFLICT = "appointment_state_conflict"
+
+
+class AppointmentConflict(Exception):
+    """
+    A write refused because of the appointment's current state, not its input: `code` is
+    VERSION_CONFLICT when the client's version is stale, STATE_CONFLICT when the requested
+    status change is not a supported transition. Nothing was written and no audit event
+    was recorded. `message` is safe to return to the client.
+    """
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _stale() -> AppointmentConflict:
+    return AppointmentConflict(
+        VERSION_CONFLICT,
+        "This appointment was changed by someone else since you loaded it. "
+        "Reload it and review the current details before trying again.",
+    )
+
+
+def _terminal(status: str, action: str) -> AppointmentConflict:
+    return AppointmentConflict(
+        STATE_CONFLICT,
+        f"This appointment is {status}, so it cannot be {action}. "
+        "Create a new appointment instead.",
+    )
+
+
 # The columns the reads select and the writes return, in the order of the returned
 # dictionaries. Untyped, so values come back exactly as psycopg returns them
 # (timezone-aware datetimes), as before.
@@ -31,6 +65,7 @@ APPOINTMENTS = table(
     column("status"),
     column("reason"),
     column("created_at"),
+    column("version"),
 )
 
 # Name and specialty columns for the schedule's display fields. Inner joins: the foreign
@@ -209,8 +244,17 @@ def update_appointment(
     Replace the times, status and reason (an omitted reason becomes NULL, as before).
     Returns None if the appointment does not exist.
 
-    The row is locked and compared first: when every field already holds the requested value,
-    nothing is written and no audit event is recorded (a no-op).
+    The row is locked, then compared, then written in one transaction:
+
+    - When every field already holds the requested value, nothing is written, the version
+      does not change and no audit event is recorded (an idempotent repeat, accepted
+      whatever version the caller sent and whatever the status).
+    - Otherwise the caller's version must be the current one, or AppointmentConflict
+      (VERSION_CONFLICT) is raised before anything is written.
+    - Only a scheduled appointment can change: scheduled -> scheduled (times or reason),
+      completed or cancelled. A completed or cancelled appointment is terminal, so any
+      change raises AppointmentConflict (STATE_CONFLICT).
+    - A write increments the version by one and records one audit event.
     """
     fields = {
         "starts_at": appointment.starts_at,
@@ -221,8 +265,11 @@ def update_appointment(
     locked = select(APPOINTMENTS).where(APPOINTMENTS.c.id == appointment_id).with_for_update()
     statement = (
         update(APPOINTMENTS)
-        .where(APPOINTMENTS.c.id == appointment_id)
-        .values(**fields)
+        .where(
+            APPOINTMENTS.c.id == appointment_id,
+            APPOINTMENTS.c.version == appointment.version,
+        )
+        .values(**fields, version=APPOINTMENTS.c.version + 1)
         .returning(*APPOINTMENTS.c)
     )
 
@@ -235,23 +282,42 @@ def update_appointment(
         if all(current[name] == value for name, value in fields.items()):
             return dict(current)
 
-        row = conn.execute(statement).mappings().one()
+        # The state is checked before the version: a stale form for a cancelled or
+        # completed appointment is told the more useful thing (it cannot change at all).
+        if current["status"] != "scheduled":
+            raise _terminal(current["status"], "changed")
+
+        if current["version"] != appointment.version:
+            raise _stale()
+
+        row = conn.execute(statement).mappings().one()  # compare-and-set under the row lock
         _audit(conn, "appointment.update", appointment_id, actor_id)
 
     return dict(row)
 
 
-def cancel_appointment(appointment_id: int, actor_id: int | None = None) -> dict | None:
+def cancel_appointment(
+    appointment_id: int,
+    actor_id: int | None = None,
+    expected_version: int | None = None,
+) -> dict | None:
     """
-    Set the status to 'cancelled', whatever it was; nothing else changes.
-    Returns None if the appointment does not exist. An appointment that is already cancelled
-    is returned unchanged, with no audit event (a no-op).
+    Set the status to 'cancelled' and increment the version; nothing else changes.
+    Returns None if the appointment does not exist.
+
+    Cancelling an already cancelled appointment is an idempotent no-op: it returns the
+    appointment unchanged, whatever `expected_version` says, with no version bump and no
+    audit event. A completed appointment cannot be cancelled (AppointmentConflict,
+    STATE_CONFLICT). When `expected_version` is given and is not the current version,
+    AppointmentConflict (VERSION_CONFLICT) is raised and nothing changes; without it the
+    cancellation applies to whatever scheduled state is current (cancelling is safe to
+    repeat and never loses information).
     """
     locked = select(APPOINTMENTS).where(APPOINTMENTS.c.id == appointment_id).with_for_update()
     statement = (
         update(APPOINTMENTS)
         .where(APPOINTMENTS.c.id == appointment_id)
-        .values(status="cancelled")
+        .values(status="cancelled", version=APPOINTMENTS.c.version + 1)
         .returning(*APPOINTMENTS.c)
     )
 
@@ -263,6 +329,12 @@ def cancel_appointment(appointment_id: int, actor_id: int | None = None) -> dict
 
         if current["status"] == "cancelled":
             return dict(current)
+
+        if current["status"] != "scheduled":
+            raise _terminal(current["status"], "cancelled")
+
+        if expected_version is not None and current["version"] != expected_version:
+            raise _stale()
 
         row = conn.execute(statement).mappings().one()
         _audit(conn, "appointment.cancel", appointment_id, actor_id)

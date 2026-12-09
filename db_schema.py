@@ -40,10 +40,13 @@ REQUIRED_EXTENSIONS = frozenset({"btree_gist"})
 
 TIMESTAMPTZ = TIMESTAMP(timezone=True)
 
-# Alembic revisions. The historical schema (migrations 000-007) is the baseline revision; the
-# current schema adds users.credentials_version in revision 0002.
+# Alembic revisions. The historical schema (migrations 000-007) is the baseline revision;
+# revision 0002 adds users.credentials_version and revision 0003, the current head, adds
+# appointments.version (optimistic concurrency for appointment writes).
 BASELINE_REVISION = "0001_baseline"
-HEAD_REVISION = "0002_credentials_version"
+CREDENTIALS_REVISION = "0002_credentials_version"
+HEAD_REVISION = "0003_appointment_version"
+REVISIONS = (BASELINE_REVISION, CREDENTIALS_REVISION, HEAD_REVISION)
 
 
 def _id(kind=Integer):
@@ -53,8 +56,9 @@ def _id(kind=Integer):
 def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
     """A fresh copy of the schema metadata for `revision` (tests change copies, never the
     shared ones). The default is the historical baseline, which migrate.py builds."""
-    if revision not in (BASELINE_REVISION, HEAD_REVISION):
+    if revision not in REVISIONS:
         raise ValueError(f"unknown revision {revision!r}")
+    reached = REVISIONS.index(revision)
     metadata = MetaData()
 
     Table(  # 000
@@ -120,6 +124,13 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
         CheckConstraint("LENGTH(TRIM(last_name)) > 0", name="providers_last_name_not_blank"),
         CheckConstraint("LENGTH(TRIM(specialty)) > 0", name="providers_specialty_not_blank"),
     )
+    appointment_version = []
+    if reached >= REVISIONS.index(HEAD_REVISION):
+        # Revision 0003 only: incremented by every write that changes the row.
+        appointment_version = [
+            Column("version", Integer, nullable=False, server_default=text("1")),
+            CheckConstraint("version >= 1", name="appointments_version_positive"),
+        ]
     appointments = Table(  # 004, 005
         "appointments",
         metadata,
@@ -131,6 +142,7 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
         Column("status", String(20), nullable=False, server_default=text("'scheduled'")),
         Column("reason", String(500)),
         Column("created_at", TIMESTAMPTZ, nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+        *appointment_version,
         PrimaryKeyConstraint("id", name="appointments_pkey"),
         ForeignKeyConstraint(
             ["patient_id"],
@@ -163,8 +175,8 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
         )
     )
     users_columns_and_constraints = []
-    if revision == HEAD_REVISION:
-        # Revision 0002 only: incremented on credential and account-state changes.
+    if reached >= REVISIONS.index(CREDENTIALS_REVISION):
+        # Revision 0002 onwards: incremented on credential and account-state changes.
         users_columns_and_constraints = [
             Column("credentials_version", Integer, nullable=False, server_default=text("1")),
             CheckConstraint("credentials_version >= 1", name="users_credentials_version_positive"),
@@ -212,4 +224,5 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
 
 # The historical baseline (what migrate.py and revision 0001 build), and the current schema.
 metadata = build_metadata(BASELINE_REVISION)
+credentials_metadata = build_metadata(CREDENTIALS_REVISION)  # the schema at revision 0002
 head_metadata = build_metadata(HEAD_REVISION)

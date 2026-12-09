@@ -29,6 +29,7 @@ FIELDS = {
     "status",
     "reason",
     "created_at",
+    "version",
 }
 DETAIL_FIELDS = {"patient_name", "provider_name", "provider_specialty"}
 MRN_SYSTEM = "https://medibridge.example.org/mrn"

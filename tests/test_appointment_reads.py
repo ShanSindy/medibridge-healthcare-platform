@@ -45,15 +45,16 @@ FIELDS = [
     "status",
     "reason",
     "created_at",
+    "version",
 ]
 
 # The pre-Phase 2 queries, unchanged apart from whitespace.
 LEGACY_LIST = (
-    "SELECT id, patient_id, provider_id, starts_at, ends_at, status, reason, created_at "
+    "SELECT id, patient_id, provider_id, starts_at, ends_at, status, reason, created_at, version "
     "FROM appointments WHERE 1 = 1"
 )
 LEGACY_BY_ID = (
-    "SELECT id, patient_id, provider_id, starts_at, ends_at, status, reason, created_at "
+    "SELECT id, patient_id, provider_id, starts_at, ends_at, status, reason, created_at, version "
     "FROM appointments WHERE id = %s"
 )
 
@@ -371,6 +372,7 @@ def test_rest_list_and_lookup_keep_their_responses(client, seeded):
         "id",
         "status",
         "created_at",
+        "version",
     ]
     assert one.status_code == 200
     assert one.json()["reason"] is None
@@ -560,6 +562,7 @@ def test_a_create_update_and_cancel_are_visible_to_pooled_reads(seeded):
     updated = update_appointment(
         created["id"],
         AppointmentUpdate(
+            version=created["version"],
             starts_at=starts + timedelta(hours=1),
             ends_at=starts + timedelta(hours=2),
             status="completed",
@@ -569,8 +572,18 @@ def test_a_create_update_and_cancel_are_visible_to_pooled_reads(seeded):
     assert get_appointment_by_id(created["id"]) == updated
     assert updated["id"] in [row["id"] for row in get_all_appointments(status="completed")]
 
-    cancelled = cancel_appointment(created["id"])
-    assert get_appointment_by_id(created["id"]) == cancelled
+    # A completed appointment is terminal (Phase 6.5), so the cancellation is of another one.
+    other_starts = starts + timedelta(days=1)
+    other = create_appointment(
+        AppointmentCreate(
+            patient_id=seeded["p2"],
+            provider_id=seeded["r1"],
+            starts_at=other_starts,
+            ends_at=other_starts + timedelta(minutes=30),
+        )
+    )
+    cancelled = cancel_appointment(other["id"])
+    assert get_appointment_by_id(other["id"]) == cancelled
     assert cancelled["status"] == "cancelled"
     assert get_all_appointments(patient_id=seeded["p2"], status="cancelled") == [cancelled]
 

@@ -196,7 +196,11 @@ def test_appointment_writes_record_one_attributed_event_each(client, actor, conn
         "/appointments", json=appointment_body(patient_id, provider_id)
     ).json()["id"]
 
-    changed = {**appointment_body(patient_id, provider_id, hour=11), "status": "scheduled"}
+    changed = {
+        **appointment_body(patient_id, provider_id, hour=11),
+        "status": "scheduled",
+        "version": 1,
+    }
     assert client.put(f"/appointments/{appointment_id}", json=changed).status_code == 200
     assert client.patch(f"/appointments/{appointment_id}/cancel").status_code == 200
     assert client.patch(f"/appointments/{appointment_id}/cancel").status_code == 200
@@ -216,7 +220,7 @@ def test_identical_appointment_update_records_no_event(client, actor, conn):
         "/appointments", json=appointment_body(patient_id, provider_id)
     ).json()["id"]
 
-    same = {**appointment_body(patient_id, provider_id), "status": "scheduled"}
+    same = {**appointment_body(patient_id, provider_id), "status": "scheduled", "version": 1}
     assert client.put(f"/appointments/{appointment_id}", json=same).status_code == 200
 
     rows = audit_rows(conn, "appointment", str(appointment_id))
@@ -321,6 +325,7 @@ def test_failed_appointment_update_leaves_row_and_audit_unchanged(
     patch_module, _ = fail_after_audit
     patch_module(appointment_service)
     changed = AppointmentUpdate(
+        version=1,
         starts_at="2026-12-10T12:00:00+00:00",
         ends_at="2026-12-10T12:30:00+00:00",
         status="scheduled",
