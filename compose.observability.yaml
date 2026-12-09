@@ -2,18 +2,20 @@
 #
 #   docker compose -f compose.yaml -f compose.observability.yaml up -d
 #
-# NOT RUN: there is no container tooling on the development machine yet. Image tags below were
-# chosen from memory of recent releases; check each against the project's release page before
-# the first run and pin the digest you tested. Nothing here needs an account or payment, and none of
-# it changes the application (no metrics library, no new runtime dependency).
+# NOT RUN: there is no container tooling on the development machine yet. The image tags below were
+# checked to exist on Docker Hub on 2026-12-09 and are the newest stable releases at that date
+# (docs/operations/observability-local.md records how); they have never been started. Pin the digest you
+# tested after the first run. Nothing here needs an account or payment, and none of it changes the
+# application (no metrics library, no new runtime dependency).
 #
 # blackbox_exporter probes /ready and /health (and the web page) over the internal network;
 # Prometheus keeps the results on a local volume and evaluates alerts.yml; Grafana shows them.
-# Only Grafana is published, on 127.0.0.1:3000. Prometheus has no published port.
+# Only a small proxy is published, on 127.0.0.1:3000, and it forwards to Grafana. Grafana and Prometheus are on
+# the internal backend network only, so neither can reach the internet. Prometheus has no published port.
 
 services:
   blackbox:
-    image: prom/blackbox-exporter:v0.25.0
+    image: prom/blackbox-exporter:v0.30.0
     command: ["--config.file=/etc/blackbox/blackbox.yml"]
     volumes:
       - ./deploy/observability/blackbox.yml:/etc/blackbox/blackbox.yml:ro
@@ -24,7 +26,7 @@ services:
     restart: unless-stopped
 
   prometheus:
-    image: prom/prometheus:v2.55.1
+    image: prom/prometheus:v3.16.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -40,7 +42,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana-oss:11.3.0
+    image: grafana/grafana-oss:13.0.2
     environment:
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -48,18 +50,42 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      # No outbound fetches: nothing is downloaded at start-up and plugins cannot be installed from the UI.
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_SERVER_HTTP_ADDR: 0.0.0.0
+      GF_SERVER_ROOT_URL: http://127.0.0.1:3000/
     secrets: [grafana_admin_password]
     volumes:
       - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - grafanadata:/var/lib/grafana
-    ports:
-      - "127.0.0.1:3000:3000"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    # backend reaches Prometheus; edge is what lets the published port work (backend is internal).
-    networks: [backend, edge]
+    # Internal network only: it reaches Prometheus and has no route to the internet and no published port.
+    networks: [backend]
     depends_on: [prometheus]
+    restart: unless-stopped
+
+  # The only way in from the host: a static-config nginx that forwards 127.0.0.1:3000 to Grafana. It is the one
+  # observability container on "edge" (needed for a published port), and it has no secrets and no data.
+  grafana-proxy:
+    image: nginxinc/nginx-unprivileged:1.30-alpine
+    volumes:
+      - ./deploy/observability/grafana-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend, edge]
+    depends_on: [grafana]
     restart: unless-stopped
 
 volumes:
