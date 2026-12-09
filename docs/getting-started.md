@@ -243,6 +243,10 @@ python provision_user.py --database medibridge_dev --username jordan.admin --ope
 It creates no users, passwords or audit events. Create users separately with
 `provision_user.py` (step 6).
 
+For a much larger synthetic dataset (about 1,000 patients, 5,000 appointments, 10,000 HL7
+messages and 15,000 audit events), use `seed_synthetic_dataset.py` on a database prepared in
+the same way; see [synthetic-data.md](synthetic-data.md).
+
 **Use a database created only for synthetic demonstrations.** Do not use your normal
 development database, and never a database that holds real data. The command refuses
 every database that you have not explicitly authorized.

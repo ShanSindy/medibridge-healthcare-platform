@@ -139,7 +139,18 @@ import main  # noqa: E402
 import db_engine  # noqa: E402
 
 print(db_engine._engine is None)
-print(sorted({"migrate", "seed_demo_data", "provision_user"} & set(sys.modules)))
+print(
+    sorted(
+        {
+            "migrate",
+            "seed_demo_data",
+            "seed_synthetic_dataset",
+            "synthetic_dataset",
+            "provision_user",
+        }
+        & set(sys.modules)
+    )
+)
 """
 
 

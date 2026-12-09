@@ -234,7 +234,8 @@ The roadmap is a proposal and may change. There are no committed dates.
 
 First users are created with `provision_user.py`, and an authorized demonstration
 database can be loaded with reproducible synthetic records using `seed_demo_data.py`
-(see [docs/getting-started.md](docs/getting-started.md), steps 6 and 7).
+(see [docs/getting-started.md](docs/getting-started.md), steps 6 and 7), or with a much larger
+fictional dataset using `seed_synthetic_dataset.py` ([docs/synthetic-data.md](docs/synthetic-data.md)).
 
 **Later phases (proposed)**
 

@@ -98,6 +98,8 @@ include = [
     "schema_inspection.py",
     "security.py",
     "seed_demo_data.py",
+    "seed_synthetic_dataset.py",
+    "synthetic_dataset.py",
     "token_service.py",
     "user_service.py",
     # API routers
