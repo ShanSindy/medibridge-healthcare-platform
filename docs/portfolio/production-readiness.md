@@ -18,8 +18,8 @@ but never run), **untested**.
 | Readiness reflects the database and recovers without restart | verified locally | private PostgreSQL cluster run (`docs/operations/load-and-fault-testing.md`), `tests/test_readiness.py` | Not run in containers; outages return 500 not 503 (open decision) |
 | Rate limiting and trusted-proxy handling | CI | `tests/test_rate_limit*.py` including CIDR and spoofing cases | Per process; no account lockout |
 | Read latency, write latency, login latency, 50k-row paging, 3-minute soak | verified locally | load runs 1 and 2 in the same document | One machine, same-host generator, superuser role, development mode; not a guarantee |
-| Memory growth under sustained load | **untested** | the memory sample taken was invalid | needs a valid sampler and a longer run |
-| Two-hour soak | **untested** | | only three minutes were run |
+| Memory and connections under sustained load | verified locally (20 minutes) | `load-and-fault-testing.md`: 90.8 to 93.3 MB, 9 connections constant, no errors | A slow leak over hours is not ruled out |
+| Two-hour soak | **untested** | | only 20 minutes were run |
 | Least-privilege database roles | verified locally | evidence `real-roles-verification` (20 of 20 checks) | Compose wiring not run |
 | Backup and restore | verified locally | evidence `real-restore-verification` (12 of 12) | host `pg_dump`/`pg_restore`, tiny dataset; container form not run |
 | Local container deployment (Compose, Dockerfiles, nginx, secrets, health checks) | written | `docs/deployment/local-deployment.md`, `static-review.md` | **Never built or run**; no container tooling yet |

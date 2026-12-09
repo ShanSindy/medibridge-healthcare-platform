@@ -62,8 +62,16 @@ rows. Each figure is one run; nothing here is a guarantee.
 | L6 paging, 100 rows per page | `/audit-logs`: 15 ms at offset 0, 14 ms at 1,000, 17 ms at 10,000, 29 ms at 49,900. `/hl7/messages`: 10 to 12 ms at every offset. Deep audit paging costs about twice the shallow cost at 50,000 rows; keyset paging is not shown to be needed at this size |
 | L3-style soak, 9 windows of 20 s at 8 clients (3 minutes, not the 2 hours of the plan) | requests per second 491 to 533, p95 24.8 to 28.7 ms, first-to-last p95 ratio 0.98, no errors; PostgreSQL connections for the database 9 before and 9 after |
 
-**Not valid:** the process memory sample (about 4 MB) read the launcher process, not the server; memory growth was
-**not** measured. The soak was three minutes; the two-hour L3 run has not been done.
+**Not valid:** the process memory sample in this run (about 4 MB) read the launcher process, not the server. A
+separate run below corrected that. The three-minute soak is not the two-hour L3 run, which has not been done.
+
+**Twenty-minute soak with a valid memory sample** (same machine and setup, later the same day, 14 rounds of 60 s of
+read mix at 8 clients followed by 30 s of write mix at 4 clients, sampled every 30 s from the process that listens on
+the port): resident memory 90.8 MB at the start, 93.3 MB at the end, maximum 93.6 MB, flat after the first minutes;
+PostgreSQL connections for the database constant at 9; read p95 19.5 ms in the first round and 22.0 ms in the last;
+write p95 12.3 to 12.5 ms; no errors and no unexpected 4xx in any round. Throughput was higher than in the earlier run
+(about 610 to 674 reads per second against 563), so figures vary between runs on this machine by 10 to 20 percent.
+Twenty minutes shows no growth trend; it does not rule out a slow leak that needs hours.
 
 **The throughput drop with more clients (investigation).** Read mix, same server, 15 s runs:
 
