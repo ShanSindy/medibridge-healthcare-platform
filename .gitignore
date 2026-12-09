@@ -7,3 +7,7 @@ __pycache__/
 htmlcov/
 .env.test
 .env.ci-test
+
+# Local deployment secrets (scripts/make_local_secrets.py)
+/secrets/
+/backups/

@@ -1,0 +1,4 @@
+-- Run after every migration, as the migrator role (or superuser), with psql variable app_role set.
+-- The schema version record is read-only to the application.
+\set ON_ERROR_STOP on
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON alembic_version FROM :"app_role";

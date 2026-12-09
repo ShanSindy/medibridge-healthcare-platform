@@ -40,6 +40,13 @@ Alerts page a human only for the first two; the rest are tickets, to limit alert
 One page: availability, request rate, error ratio, latency percentiles, pool usage, database CPU and
 free storage. Dashboards are read-only and restricted to operators.
 
+## Free tooling on the local stack
+
+Now: `docker compose logs -f api`, the sanitized access log, `/health`, `/ready` and `docker stats`. Later, if the
+maintainer approves a metrics client library (a new runtime dependency), Prometheus and Grafana run as free open-source
+containers on the `backend` network; the alert rules above then become Prometheus rules evaluated locally and
+shown on a dashboard, without any paging service. Nothing here needs a paid or hosted service.
+
 ## Needs approval
 
 A metrics library (new runtime dependency), a log and metrics backend, an alert channel, and a
