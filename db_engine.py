@@ -50,6 +50,8 @@ from psycopg.pq import TransactionStatus
 from sqlalchemy import URL, Connection, Engine, QueuePool, create_engine, event
 from sqlalchemy.exc import SQLAlchemyError
 
+from db_errors import mark_commit_attempted
+
 load_dotenv()
 
 REQUIRED_SETTINGS = ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER")
@@ -394,7 +396,12 @@ def write_transaction() -> Iterator[Connection]:
                     "The transaction was ended outside SQLAlchemy inside write_transaction()."
                 )
             conn.execution_options(**{_OWNED: False})
-            transaction.commit()
+            try:
+                transaction.commit()
+            except BaseException as exc:
+                # Whether PostgreSQL applied the transaction is now unknown.
+                mark_commit_attempted(exc)
+                raise
         except BaseException:
             conn.execution_options(**{_OWNED: False})
             _discard_transaction(conn)

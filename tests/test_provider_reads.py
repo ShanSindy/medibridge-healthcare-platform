@@ -368,7 +368,7 @@ ENDPOINTS = ["/providers", "/fhir/Practitioner", "/fhir/PractitionerRole"]
 
 
 @pytest.mark.parametrize("url", ENDPOINTS)
-def test_an_exhausted_pool_gives_a_plain_500_within_the_wait_then_recovers(
+def test_an_exhausted_pool_gives_a_503_within_the_wait_then_recovers(
     client, providers, one_connection_engine, url
 ):
     held = one_connection_engine.connect()  # the only connection
@@ -379,8 +379,12 @@ def test_an_exhausted_pool_gives_a_plain_500_within_the_wait_then_recovers(
     finally:
         held.close()
 
-    assert response.status_code == 500
-    assert response.text == "Internal Server Error"
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "5"
+    if url.startswith("/fhir/"):
+        assert response.json()["issue"][0]["code"] == "transient"
+    else:
+        assert response.json() == {"detail": "Service temporarily unavailable"}
     assert 0.9 <= waited < 10
     assert one_connection_engine.pool.checkedout() == 0
     assert client.get(url).status_code == 200

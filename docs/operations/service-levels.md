@@ -12,7 +12,7 @@ only when the evidence named in the last column exists. The maintainer must acce
 | Read latency | 95th percentile of `GET` requests to patient, provider and appointment lists, measured at the server | under 300 ms at the tested load | load test report |
 | Write latency | 95th percentile of `POST/PUT/PATCH` requests | under 500 ms | load test report |
 | Login latency | 95th percentile of `POST /auth/login` (password hashing dominates) | under 800 ms | load test report |
-| Error ratio | Share of requests answered 5xx, excluding 503 from a failing readiness probe | under 1% | access logs |
+| Error ratio | Share of requests answered 5xx, excluding 503 from a failing readiness probe (a 503 caused by database unavailability counts as an error) | under 1% | access logs |
 | Freshness of conflicts | Appointment write conflicts return 409, never a silent overwrite | 100% | existing tests, load test with concurrent writers |
 
 A 99% objective is deliberate: single instance, single-AZ database, no standby. A higher figure would

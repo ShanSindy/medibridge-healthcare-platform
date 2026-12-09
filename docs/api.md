@@ -114,6 +114,11 @@ is read-only, writes no audit event and never runs or checks a migration. Route 
 `/ready`; restart by `/health`, because a database outage should take an instance out of
 rotation, not kill it.
 
+Readiness answers whether this instance can serve requests, not whether PostgreSQL is up. A held pool
+(for example a lock pile-up that leaves no free connection) makes `/ready` return `503` while the database
+is healthy, because requests that need the database would fail too. That is intended; see
+[load-and-fault-testing.md](operations/load-and-fault-testing.md).
+
 ### Authentication
 
 A token stays valid only until its expiry or the next change to its account's credentials
@@ -367,6 +372,24 @@ them is unchanged: every appointment, with no `X-Total-Count` header.
 - A request using any schedule parameter returns `X-Total-Count`: the number of matching appointments across all pages, not the length of the page. Requests that use only `patient_id`, `provider_id` or `status` keep their previous response and send no header.
 - An unpaginated schedule request returns every match, and `X-Total-Count` is the length of that complete result.
 - A paginated request runs the page query and the count as two statements in one read-only READ COMMITTED transaction. Each statement sees the data committed when it starts, so a write committed between them can make the total differ from the rows on the page.
+
+### Temporary database unavailability
+
+When the database cannot be reached or the connection pool is exhausted, a request fails with
+`503 {"detail": "Service temporarily unavailable"}` and a `Retry-After` header (5 seconds for an
+exhausted pool, 10 for an unreachable database; they are hints, not a schedule). Under `/fhir/` the body is
+an `OperationOutcome` with issue code `transient`. The body never names a host, user, database or error text.
+
+Only established connectivity failures qualify: a pool timeout, a failed connect, a connection that the server
+or network dropped before the commit, and the server's own "shutting down", "not accepting connections yet"
+and "too many connections" states. A `503` means the request had no effect, so it is safe to repeat; the API
+does not retry anything itself.
+
+Everything else keeps its previous behaviour: constraint violations stay `409` or `404` as documented, and
+statement timeouts, lock timeouts, deadlocks and unexpected database errors stay a generic `500`. A connection
+lost **during the commit** also stays `500` with no `Retry-After`: PostgreSQL may or may not have applied the
+transaction, so the API does not tell the client that repeating it is safe. Check the record before retrying
+such a write. `/health` and `/ready` are unchanged.
 
 ### Database integrity conflicts
 

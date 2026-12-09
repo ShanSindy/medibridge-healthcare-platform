@@ -15,7 +15,7 @@ but never run), **untested**.
 | Every route is permission-checked and contract-pinned | CI | `tests/test_api_contract.py` and per-route tests | Role model is small |
 | No lost update on appointments: reschedule and cancel both need the current version | CI, verified locally | PostgreSQL-backed tests; concurrent writers, exactly one winner in 20+ rounds at 8 and 32 clients | One machine, one process |
 | Times are serialized as UTC instants and conflicts are handled | CI | tests from the UTC serialization change | Browser display zone not verified across browsers |
-| Readiness reflects the database and recovers without restart | verified locally | private PostgreSQL cluster run (`docs/operations/load-and-fault-testing.md`), `tests/test_readiness.py` | Not run in containers; outages return 500 not 503 (open decision) |
+| Readiness reflects the database and recovers without restart | verified locally | private PostgreSQL cluster run (`docs/operations/load-and-fault-testing.md`), `tests/test_readiness.py` | Not run in containers; the 503 mapping for outages is test-covered but the fault runs predate it |
 | Rate limiting and trusted-proxy handling | CI | `tests/test_rate_limit*.py` including CIDR and spoofing cases | Per process; no account lockout |
 | Read latency, write latency, login latency, 50k-row paging, 3-minute soak | verified locally | load runs 1 and 2 in the same document | One machine, same-host generator, superuser role, development mode; not a guarantee |
 | Memory and connections under sustained load | verified locally (20 minutes) | `load-and-fault-testing.md`: 90.8 to 93.3 MB, 9 connections constant, no errors | A slow leak over hours is not ruled out |

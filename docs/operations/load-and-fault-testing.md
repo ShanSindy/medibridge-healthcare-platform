@@ -90,6 +90,14 @@ recovers most of the difference (569 per second at 32 clients), which points to 
 the ceiling by about half, which points to the single Python process (global interpreter lock) as the limit above
 that. These are inferences from one machine; they were not confirmed with a profiler.
 
+Decision: the API stays a **single worker process with the default pool** (5 plus 5 overflow). The larger pool
+and the second worker were experiments only; no default changed. Reasons: the measured ceiling (about 450 requests
+per second on a shared development machine, with the load generator on the same host) is far above this project's
+stated demonstration load; the rate limiter keeps its counters in process memory, so a second worker would give
+each worker its own budget and quietly multiply every limit (`docs/rate-limiting-design.md`); and the
+pool is also what protects PostgreSQL's connection limit. Scaling out would need a shared limiter store first and
+is recorded in the roadmap, not done.
+
 ## Fault injection (local)
 
 | # | Fault | Expected |
@@ -113,14 +121,18 @@ pool and connect timeouts 3 s, default 5 s lock timeout.
 | F3 table lock held on `patients` | a write failed with 500 after 5.0 s (the lock timeout) instead of hanging; `/ready` stayed 200 (it does not touch application tables); recovery was immediate when the lock was released |
 | F4 pool exhausted by reads blocked behind a lock (6 requests, pool of 2) | `/ready` 503 after 2.0 s while the pool was held; `/health` 200; four blocked requests failed 500 at the 3 s pool timeout and two at the 5 s lock timeout; a request for another table waited about 2 s and then succeeded |
 
-Findings from this run, none changed in code:
+Findings from this run:
 
-1. **Database outages and pool timeouts surface as HTTP 500**, not 503 with `Retry-After`. Clients and monitors
-   cannot tell an outage from a bug by status alone. Mapping them to 503 is a small API behaviour change; it needs a
-   maintainer decision.
+1. **Database outages and pool timeouts surfaced as HTTP 500**, not 503 with `Retry-After`. The "500"
+   observations above are the behaviour *before* the change that followed: pool timeouts, failed connects and
+   connections lost before a commit now return `503` with `Retry-After` (`docs/api.md`, "Temporary database
+   unavailability"). Lock timeouts, statement timeouts and a connection lost during the commit deliberately stay
+   `500`. The new behaviour is covered by tests (`tests/test_db_unavailable.py` and two cases in
+   `tests/test_write_infrastructure.py` against a disposable database); the fault runs above were not repeated.
 2. **`/ready` reports 503 during a lock pile-up** that exhausts the pool, so an orchestrator would take the instance
-   out of rotation during contention. That matches the stated intent (it cannot serve database requests), but it
-   means readiness failures do not always mean the database is down.
+   out of rotation during contention. This is retained on purpose: readiness represents the application's ability
+   to serve requests, not merely database uptime. A 503 from `/ready` therefore does not always mean the database
+   is down; check pool use and blocking sessions (`docs/operations/runbooks.md`, R1).
 3. Recovery after a database restart or killed connections needed no process restart.
 
 F2 (packet drop), F5 (kill the API task in a container) and F6 (failing migration in a pipeline) are unperformed;
