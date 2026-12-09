@@ -19,7 +19,7 @@ from tests.pg_helpers import verified_connection
 PATH = "/audit-logs"
 ITEM_KEYS = ["id", "user_id", "action", "resource_type", "resource_id", "outcome", "created_at"]
 T0 = datetime(2031, 5, 1, 12, 0, tzinfo=UTC)
-OFFSET_FORMAT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?[+-]\d\d:\d\d")
+UTC_FORMAT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
 MAX_INT = 2147483647
 MAX_OFFSET = 9223372036854775807
 
@@ -120,9 +120,9 @@ def test_unfiltered_characterization(direct, admin):
     assert second["resource_id"] is None
     assert third["user_id"] == user
     assert type(third["user_id"]) is int
-    # ISO 8601 with a numeric offset (the session's time zone), never "Z".
+    # ISO 8601 in UTC with a trailing "Z" (Phase 6.5), whatever the session time zone is.
     for item, expected in ((third, T0), (first, T0 + timedelta(hours=1))):
-        assert OFFSET_FORMAT.fullmatch(item["created_at"])
+        assert UTC_FORMAT.fullmatch(item["created_at"])
         assert datetime.fromisoformat(item["created_at"]) == expected
 
 

@@ -261,8 +261,10 @@ APPOINTMENT_ID=$(curl -s -X POST "$API/appointments" -H "$AUTH" -H "Content-Type
 {"patient_id": 42, "provider_id": 7, "starts_at": "…", "ends_at": "…", "reason": "Synthetic follow-up visit", "id": 3, "status": "scheduled", "created_at": "…", "version": 1}
 ```
 
-`starts_at` and `ends_at` come back as the same instants that were sent, expressed in the
-database session's time zone, so the UTC offset may differ from the request.
+`starts_at` and `ends_at` come back as the same instants that were sent, written in UTC with a
+trailing `Z` (for example a request for `2031-03-09T01:30:00-06:00` returns
+`2031-03-09T07:30:00Z`). The offset of the request is not kept; the instant is. See
+"Timestamps" below.
 
 | Case | Response |
 |---|---|
@@ -455,7 +457,7 @@ Admin only. Returns `{"limit": 20, "offset": 0, "items": [...]}`, newest first (
 time, then id). `limit` is 1–100 (default 50); `offset` is 0 to 9223372036854775807 (the
 PostgreSQL bigint maximum, so a huge offset is a `422`, not a server error). Each item has
 exactly `id`, `user_id`, `action`, `resource_type`, `resource_id`, `outcome` and
-`created_at` (ISO 8601 with offset); the `details` column is never returned, and there is
+`created_at` (ISO 8601 in UTC, trailing `Z`); the `details` column is never returned, and there is
 no total count.
 
 Optional filters, all exact (case-sensitive) matches combined with AND: `action`,
@@ -480,7 +482,8 @@ Admin only (`integration:read`); other roles get `403`, unauthenticated callers 
 Returns `{"limit", "offset", "items"}`, newest first (`received_at`, then `id`, so paging is
 stable when timestamps tie). `limit` is 1–100 (default 50); `offset` is 0 to
 9223372036854775807. Each item has exactly `id`, `sending_application`,
-`sending_facility`, `message_type`, `status` and `received_at`. The message control ID, the
+`sending_facility`, `message_type`, `status` and `received_at` (ISO 8601 in UTC, trailing
+`Z`). The message control ID, the
 raw message and patient identifiers are never returned. The sender fields are externally
 supplied metadata, shown only to admins.
 
@@ -518,3 +521,20 @@ Freshness: each request reads committed data. Dashboard sections are separate st
 under READ COMMITTED, so they are not one point-in-time snapshot.
 Security: HL7 sender metadata and filter values may be sensitive. Query strings and 422
 bodies may echo filter values. Access logs are not sanitized by this application.
+
+## Timestamps
+
+Every instant the API returns (appointment `starts_at`, `ends_at` and `created_at`, provider
+`created_at`, audit `created_at`, HL7 activity `received_at`) is written in UTC with a trailing
+`Z`, for example `2031-03-09T07:30:00Z`, whatever time zone the database session runs in and
+whatever the date (daylight saving included). Previously these fields carried the database
+session's offset (for example `-06:00` or `-05:00`); the instant is unchanged, so a client that
+parses ISO 8601 needs no change, and one that compared the text must now expect `Z`. The
+dashboard already used UTC. FHIR resources carry no instants.
+
+Requests are unchanged: appointment times and the `starts_from`/`starts_before` filters accept
+any UTC offset and are compared as instants; a value without an offset is `422`. Appointment
+times are validated as instants too, so an appointment that crosses the autumn clock change
+(01:30 CDT to 01:00 CST) is valid and reads back correctly. The database session time zone is
+not changed. A client that shows local times should format the instant in the viewer's zone,
+using the offset in force on that date; the web client does so.

@@ -310,6 +310,14 @@ describe('API appointments — retrieval', () => {
     expect(lists().every((r) => r.url.searchParams.has('limit'))).toBe(true)
   })
 
+  it('names the zone without claiming that the current UTC offset applies to every appointment', async () => {
+    // "Now" is in June (UTC-04:00); the schedule also holds winter appointments at UTC-05:00.
+    await renderAs('scheduler')
+    const description = screen.getByText(/Times are shown in America\/New_York/)
+    expect(description.textContent).toMatch(/offset in force on each appointment's date/)
+    expect(description.textContent).not.toMatch(/UTC[-+]\d/)
+  })
+
   it('shows names from the details, the status in words, and no demo-only fields', async () => {
     await renderAs('scheduler')
     const first = bodyRows()[0]
@@ -478,7 +486,8 @@ describe('API appointments — calendar', () => {
   it('names the time zone and states, visibly and once, that empty space is not availability', async () => {
     await renderAs('scheduler')
     await openCalendar()
-    expect(screen.getByText(/America\/New_York/)).toBeTruthy()
+    const zone = screen.getByText(/times in America\/New_York/)
+    expect(zone.textContent).not.toMatch(/UTC[-+]\d/)
     const sentence = 'Empty space does not mean a provider is available; the schedule does not record availability.'
     expect(screen.getByText(sentence)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Day' }))
