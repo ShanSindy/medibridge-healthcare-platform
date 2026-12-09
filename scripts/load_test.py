@@ -7,6 +7,14 @@ Scenarios
   login-burst         wrong-password logins until the limiter answers 429; checks Retry-After
   concurrent-writers  many clients PUT the same appointment version at once, --rounds times;
                       exactly one must win each round and the rest must get 409 (no lost update)
+  write-mix           each client creates a patient and an appointment, reschedules it, then
+                      cancels it, for --duration seconds; latency per operation
+  login-latency       successful logins, --attempts per client; needs the server's login limit
+                      raised (RATE_LIMIT_LOGIN_PER_MINUTE=1000000) and goes in the report
+  soak                read-mix repeated for --windows windows of --duration seconds each; reports
+                      each window and the p95 drift from the first to the last window
+  list-paging         latency of GET /audit-logs and /hl7/messages (limit 100) at each of
+                      --offsets, to show how paging cost grows with depth
 
 Safety: the target must be a loopback address (127.0.0.1, localhost or ::1). Use synthetic data
 and a disposable or local database only. The password is read from the environment, never from
@@ -141,6 +149,184 @@ def read_mix(args, token: str) -> dict:
     return result
 
 
+def _timed(client, samples, label, method, path, body=None):
+    status, payload, _, took = client.call(method, path, body)
+    samples.append((label, status, took))
+    return status, payload
+
+
+def write_mix(args, token: str) -> dict:
+    admin = Client(args.base_url)
+    admin.token = token
+    stamp = datetime.now(UTC).strftime("%H%M%S%f")
+    samples: list[tuple[str, int, float]] = []
+    lock = threading.Lock()
+    deadline = time.perf_counter() + args.duration
+    providers = []
+    for i in range(args.concurrency):  # one provider per client: no scheduling conflicts
+        _, provider, _, _ = admin.call(
+            "POST",
+            "/providers",
+            {"first_name": "Load", "last_name": f"W{stamp}x{i}", "specialty": "Testing"},
+        )
+        providers.append(provider["id"])
+    base = (datetime.now(UTC) + timedelta(days=60)).replace(microsecond=0)
+
+    def worker(index: int) -> None:
+        client = Client(args.base_url)
+        client.token = token
+        local: list[tuple[str, int, float]] = []
+        n = 0
+        while time.perf_counter() < deadline:
+            n += 1
+            status, patient = _timed(
+                client,
+                local,
+                "POST /patients",
+                "POST",
+                "/patients",
+                {
+                    "first_name": "Load",
+                    "last_name": f"M{stamp}x{index}x{n}",
+                    "date_of_birth": "1990-01-01",
+                    "gender": "unknown",
+                },
+            )
+            if status not in (200, 201) or not patient:
+                continue
+            start = base + timedelta(hours=2 * (index * 100000 + n))
+            status, appt = _timed(
+                client,
+                local,
+                "POST /appointments",
+                "POST",
+                "/appointments",
+                {
+                    "patient_id": patient["id"],
+                    "provider_id": providers[index],
+                    "starts_at": start.isoformat(),
+                    "ends_at": (start + timedelta(minutes=30)).isoformat(),
+                    "reason": "load test",
+                },
+            )
+            if status not in (200, 201) or not appt:
+                continue
+            path = f"/appointments/{appt['id']}"
+            moved = start + timedelta(minutes=45)
+            status, appt = _timed(
+                client,
+                local,
+                "PUT /appointments/{id}",
+                "PUT",
+                path,
+                {
+                    "version": appt["version"],
+                    "starts_at": moved.isoformat(),
+                    "ends_at": (moved + timedelta(minutes=30)).isoformat(),
+                    "status": "scheduled",
+                    "reason": "moved",
+                },
+            )
+            if status == 200 and appt:
+                _timed(
+                    client,
+                    local,
+                    "PATCH /appointments/{id}/cancel",
+                    "PATCH",
+                    path + "/cancel",
+                    {"version": appt["version"]},
+                )
+        with lock:
+            samples.extend(local)
+
+    started = time.perf_counter()
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(args.concurrency)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    result = summarize(samples, time.perf_counter() - started)
+    result["errors_5xx_or_network"] = sum(1 for s in samples if s[1] == 0 or s[1] >= 500)
+    result["unexpected_4xx"] = sum(1 for s in samples if 400 <= s[1] < 500)
+    return result
+
+
+def login_latency(args) -> dict:
+    password = os.environ["MEDIBRIDGE_LOAD_PASSWORD"]
+    samples: list[tuple[str, int, float]] = []
+    lock = threading.Lock()
+
+    def worker() -> None:
+        client = Client(args.base_url)
+        local = []
+        for _ in range(args.attempts):
+            status, _, _, took = client.call(
+                "POST", "/auth/login", form={"username": args.username, "password": password}
+            )
+            local.append(("POST /auth/login", status, took))
+        with lock:
+            samples.extend(local)
+
+    started = time.perf_counter()
+    threads = [threading.Thread(target=worker) for _ in range(args.concurrency)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    result = summarize(samples, time.perf_counter() - started)
+    result["not_200"] = sum(1 for s in samples if s[1] != 200)
+    return result
+
+
+def soak(args, token: str) -> dict:
+    windows = []
+    for _ in range(args.windows):
+        window = read_mix(args, token)
+        windows.append(
+            {
+                "requests_per_second": window["requests_per_second"],
+                "p50_ms": window["latency_ms"]["p50"],
+                "p95_ms": window["latency_ms"]["p95"],
+                "p99_ms": window["latency_ms"]["p99"],
+                "errors": window["errors_5xx_or_network"],
+                "status_counts": window["status_counts"],
+            }
+        )
+    first, last = windows[0]["p95_ms"], windows[-1]["p95_ms"]
+    return {
+        "windows": windows,
+        "p95_first_to_last_ratio": round(last / first, 2) if first else None,
+        "errors_5xx_or_network": sum(w["errors"] for w in windows),
+    }
+
+
+def list_paging(args, token: str) -> dict:
+    client = Client(args.base_url)
+    client.token = token
+    out: dict[str, list[dict]] = {}
+    for route in ("/audit-logs", "/hl7/messages"):
+        rows = []
+        for offset in args.offsets:
+            times = []
+            status, total = 0, None
+            for _ in range(5):
+                status, payload, _, took = client.call("GET", f"{route}?limit=100&offset={offset}")
+                times.append(took)
+                if isinstance(payload, dict):
+                    total = payload.get("total", total)
+            rows.append(
+                {
+                    "offset": offset,
+                    "status": status,
+                    "total": total,
+                    "median_ms": round(statistics.median(times) * 1000, 1),
+                    "max_ms": round(max(times) * 1000, 1),
+                }
+            )
+        out[route] = rows
+    return {"paging": out}
+
+
 def login_burst(args) -> dict:
     client = Client(args.base_url)
     statuses, retry_after = [], None
@@ -253,13 +439,25 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument(
-        "--scenario", required=True, choices=["read-mix", "login-burst", "concurrent-writers"]
+        "--scenario",
+        required=True,
+        choices=[
+            "read-mix",
+            "login-burst",
+            "concurrent-writers",
+            "write-mix",
+            "login-latency",
+            "soak",
+            "list-paging",
+        ],
     )
     parser.add_argument("--username", required=True)
     parser.add_argument("--duration", type=int, default=20)
     parser.add_argument("--concurrency", type=int, default=8)
     parser.add_argument("--attempts", type=int, default=30)
     parser.add_argument("--rounds", type=int, default=20)
+    parser.add_argument("--windows", type=int, default=6)
+    parser.add_argument("--offsets", type=int, nargs="+", default=[0, 1000, 10000])
     args = parser.parse_args()
     if not 1 <= args.concurrency <= 64:
         raise SystemExit("--concurrency must be 1 to 64")
@@ -273,9 +471,21 @@ def main() -> int:
         if not password:
             raise SystemExit("set MEDIBRIDGE_LOAD_PASSWORD in the environment")
         token = login(args.base_url, args.username, password)
-        if args.scenario == "read-mix":
+        if args.scenario == "login-latency":
+            result = login_latency(args)
+            ok = result["not_200"] == 0
+        elif args.scenario == "read-mix":
             result = read_mix(args, token)
             ok = result["errors_5xx_or_network"] == 0
+        elif args.scenario == "write-mix":
+            result = write_mix(args, token)
+            ok = result["errors_5xx_or_network"] == 0 and result["unexpected_4xx"] == 0
+        elif args.scenario == "soak":
+            result = soak(args, token)
+            ok = result["errors_5xx_or_network"] == 0
+        elif args.scenario == "list-paging":
+            result = list_paging(args, token)
+            ok = all(r["status"] == 200 for rows in result["paging"].values() for r in rows)
         else:
             result = concurrent_writers(args, token)
             ok = not result["violations"]
