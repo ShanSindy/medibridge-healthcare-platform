@@ -16,7 +16,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { createAppointment, getAppointment, rescheduleAppointment, type ApiAppointment } from '../../api/appointments'
 import { describeSlot, resolveSlot, type SlotErrors } from '../../lib/appointmentForm'
-import { toLocalInputValue, zoneLabel, zoneName } from '../../lib/appointmentTime'
+import { toLocalInputValue, zoneLabelFor, zoneName } from '../../lib/appointmentTime'
 import { isApiError } from '../../services/http'
 import { Button } from '../ui/Button'
 import { ConfirmDialog, Dialog } from '../ui/Dialog'
@@ -496,7 +496,9 @@ function Summary({
         )
       )}
       {book && <p className="text-ink-secondary">Reason: {slot.reason ?? 'not given'}</p>}
-      <p className="text-ink-secondary">Times are in {zoneLabel()}.</p>
+      <p className="text-ink-secondary">
+        Times are in {zoneLabelFor(appointment ? [appointment.startsAt, slot.startsAt] : [slot.startsAt])}.
+      </p>
       {slot.notes.map((note) => (
         <p key={note} className="text-ink-secondary">
           {note}

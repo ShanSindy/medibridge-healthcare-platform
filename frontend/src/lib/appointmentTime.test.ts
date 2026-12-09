@@ -5,6 +5,7 @@ import {
   parseLocalDateTime,
   toLocalInputValue,
   viewBounds,
+  zoneLabelFor,
 } from './appointmentTime'
 
 /** A zone with a spring-forward gap (2026-03-08 02:00-03:00) and a fall-back overlap (2026-11-01 01:00-02:00). */
@@ -14,6 +15,17 @@ beforeAll(() => {
 })
 afterAll(() => {
   vi.unstubAllEnvs()
+})
+
+describe('zoneLabelFor', () => {
+  it('states the offset in force at the given instants, not the current one', () => {
+    expect(zoneLabelFor(['2026-07-10T13:30:00Z'])).toBe('America/New_York (UTC-04:00)')
+    expect(zoneLabelFor(['2026-01-10T15:00:00Z', '2026-01-10T16:00:00Z'])).toBe('America/New_York (UTC-05:00)')
+  })
+
+  it('lists both offsets when the instants straddle a clock change, in the order given', () => {
+    expect(zoneLabelFor(['2026-01-10T15:00:00Z', '2026-07-10T13:30:00Z'])).toBe('America/New_York (UTC-05:00 and UTC-04:00)')
+  })
 })
 
 describe('parseLocalDateTime', () => {

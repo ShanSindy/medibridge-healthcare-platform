@@ -34,6 +34,16 @@ export function zoneLabel(now: Date = new Date()): string {
   return `${zoneName()} (${formatOffset(now)})`
 }
 
+/**
+ * The zone's name with the offset in force at each given instant, e.g. "America/New_York (UTC-05:00)",
+ * or "America/New_York (UTC-05:00 and UTC-04:00)" when they straddle a clock change. The offset of
+ * the appointment, not of today: a summer visit booked in winter is at a different offset.
+ */
+export function zoneLabelFor(instants: readonly string[]): string {
+  const offsets = [...new Set(instants.map((iso) => formatOffset(new Date(iso))))]
+  return `${zoneName()} (${offsets.join(' and ')})`
+}
+
 function sameLocalFields(date: Date, y: number, mo: number, d: number, h: number, mi: number): boolean {
   return (
     date.getFullYear() === y &&

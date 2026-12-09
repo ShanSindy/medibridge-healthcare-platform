@@ -119,6 +119,26 @@ describe('Dialog', () => {
     expect(document.activeElement).toBe(opener)
   })
 
+  it('makes a drawer body keyboard-reachable and named by the title, so it can scroll without a mouse', () => {
+    render(
+      <Dialog title="Mira Eriksen" variant="drawer" closeLabel="Close profile" onClose={() => {}}>
+        <p>Profile text that may be taller than the screen at high zoom.</p>
+      </Dialog>,
+    )
+    const body = within(openDialog()).getByRole('region', { name: 'Mira Eriksen' })
+    expect(body.getAttribute('tabindex')).toBe('0')
+    expect(body.className).toContain('overflow-y-auto')
+  })
+
+  it('does not make an ordinary modal body a tab stop', () => {
+    render(
+      <Dialog title="Edit" onClose={() => {}}>
+        <input aria-label="Name" />
+      </Dialog>,
+    )
+    expect(within(openDialog()).queryByRole('region')).toBeNull()
+  })
+
   it('has no automatically detectable violations while open', async () => {
     render(<Harness />)
     await userEvent.click(screen.getByRole('button', { name: 'Open details' }))

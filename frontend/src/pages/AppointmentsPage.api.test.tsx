@@ -265,7 +265,7 @@ const refreshButton = () => screen.getByRole('button', { name: 'Refresh appointm
 async function pick(group: string, search: string, name: string) {
   const picker = within(screen.getByRole('dialog')).getByRole('group', { name: group })
   await userEvent.type(within(picker).getByRole('searchbox'), search)
-  await userEvent.click(await within(picker).findByRole('button', { name: `Select ${name}` }))
+  await userEvent.click(await within(picker).findByRole('button', { name: new RegExp(`^Select ${name}`) }))
 }
 
 /** Opens the booking dialog and fills it for Pat01 Synthetic with Prov Alpha. */
@@ -324,11 +324,11 @@ describe('API appointments — retrieval', () => {
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'scheduled')
     await waitFor(() => expect(listQueries().at(-1)).toMatchObject({ status: 'scheduled', offset: '0' }))
     await userEvent.click(screen.getByRole('button', { name: 'Filter by provider' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Select Prov Beta' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Select Prov Beta/ }))
     await waitFor(() => expect(listQueries().at(-1)).toMatchObject({ status: 'scheduled', provider_id: '2' }))
     await userEvent.click(screen.getByRole('button', { name: 'Filter by patient' }))
     await userEvent.type(screen.getByRole('searchbox', { name: /patient/i }), 'Syn')
-    await userEvent.click(await screen.findByRole('button', { name: 'Select Pat01 Synthetic' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Select Pat01 Synthetic/ }))
     setValue('From date', '2026-06-03')
     setValue('To date', '2026-06-20')
     await waitFor(() =>
@@ -566,6 +566,15 @@ describe('API appointments — book', () => {
     expect(writes()).toHaveLength(1)
   })
 
+  it('names the UTC offset in force at the appointment, not at the moment of booking', async () => {
+    // "Now" is in June (UTC-04:00); a December appointment is at UTC-05:00. Found in the real-backend run,
+    // where the review said "(UTC-06:00)" for a September appointment booked in December.
+    await renderAs('scheduler')
+    await fillBooking('2026-12-15T10:00', '2026-12-15T10:30')
+    await userEvent.click(screen.getByRole('button', { name: 'Review booking' }))
+    expect(await screen.findByText('Times are in America/New_York (UTC-05:00).')).toBeTruthy()
+  })
+
   it('validates before sending: patient, provider, times, end after start, reason length', async () => {
     await renderAs('scheduler')
     await userEvent.click(screen.getByRole('button', { name: 'Book appointment' }))
@@ -638,7 +647,7 @@ describe('API appointments — book', () => {
     const search = within(within(dialog).getByRole('group', { name: 'Patient' })).getByRole('searchbox')
     search.focus()
     await userEvent.keyboard('Syn')
-    await screen.findByRole('button', { name: 'Select Pat01 Synthetic' })
+    await screen.findByRole('button', { name: /^Select Pat01 Synthetic/ })
     await userEvent.tab()
     expect(document.activeElement?.textContent).toMatch(/Pat01 Synthetic/)
     await userEvent.keyboard('{Enter}')

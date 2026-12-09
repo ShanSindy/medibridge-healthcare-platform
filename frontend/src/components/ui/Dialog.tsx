@@ -125,7 +125,15 @@ export function Dialog({
           </div>
           {closeLabel && <IconButton icon="close" label={closeLabel} onClick={close} className="-my-1.5 -mr-2" />}
         </div>
-        <div className={cx('px-5 py-4', variant === 'drawer' && 'min-h-0 flex-1 overflow-y-auto')}>{children}</div>
+        {variant === 'drawer' ? (
+          // A scrolling region must be reachable from the keyboard even when its content has no
+          // control to focus (axe: scrollable-region-focusable, seen at 200% zoom).
+          <div role="region" aria-labelledby={titleId} tabIndex={0} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            {children}
+          </div>
+        ) : (
+          <div className="px-5 py-4">{children}</div>
+        )}
         {footer && (
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line-subtle px-5 py-3">
             {footer}
