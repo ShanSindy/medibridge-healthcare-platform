@@ -29,11 +29,6 @@ export function zoneName(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time'
 }
 
-/** The zone's name with its current offset, for the toolbar, e.g. "America/New_York (UTC-04:00)". */
-export function zoneLabel(now: Date = new Date()): string {
-  return `${zoneName()} (${formatOffset(now)})`
-}
-
 /**
  * The zone's name with the offset in force at each given instant, e.g. "America/New_York (UTC-05:00)",
  * or "America/New_York (UTC-05:00 and UTC-04:00)" when they straddle a clock change. The offset of

@@ -14,7 +14,7 @@ import type { ApiAppointment } from '../../api/appointments'
 import { hasPermission } from '../../auth/permissions'
 import type { CalendarView } from '../../lib/calendar'
 import { cx } from '../../lib/cx'
-import { zoneLabel } from '../../lib/appointmentTime'
+import { zoneName } from '../../lib/appointmentTime'
 import type { AuthUser } from '../../services/auth'
 import { AccessDeniedState } from '../auth/AccessDeniedState'
 import { Badge } from '../ui/Badge'
@@ -209,7 +209,7 @@ function ScheduleList({ filters, page, version, canWrite, onPageChange, onForbid
       </p>
       <Card
         title="Appointment schedule"
-        description={`Times are shown in ${zoneLabel()}. This is the appointment record; it does not show provider availability.`}
+        description={`Times are shown in ${zoneName()}, using the offset in force on each appointment's date. This is the appointment record; it does not show provider availability.`}
         bodyClassName="p-0"
       >
         <AppointmentTable
@@ -282,7 +282,7 @@ function ScheduleCalendar({ filters, version, canWrite, onForbidden, onAction }:
           appointments={loaded.map(toCalendar)}
           today={today}
           onViewportChange={onViewportChange}
-          zoneLabel={zoneLabel()}
+          zoneLabel={zoneName()}
           busy={loading}
           notice={
             <div className="space-y-1 border-b border-line-subtle bg-surface-sunken px-5 py-3 text-sm text-ink-secondary">

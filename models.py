@@ -1,7 +1,29 @@
-from datetime import date, datetime
-from typing import Literal
+from datetime import UTC, date, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PlainSerializer,
+    field_validator,
+    model_validator,
+)
+
+
+def utc_text(value: datetime) -> str:
+    """
+    The instant in UTC with a trailing "Z", e.g. 2031-03-09T07:30:00Z. PostgreSQL hands back a
+    timestamptz in the connection's session time zone; the response states the same instant in
+    UTC so it does not depend on where the database runs or on the date (daylight saving).
+    """
+    if value.utcoffset() is None:
+        raise ValueError("an API instant must be timezone-aware")
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+# A response instant: validated like a datetime, written as UTC text in JSON. Python-mode dumps
+# (what the services compare) keep the timezone-aware datetime.
+UtcInstant = Annotated[datetime, PlainSerializer(utc_text, return_type=str, when_used="json")]
 
 
 class Patient(BaseModel):
@@ -73,7 +95,7 @@ class ProviderCreate(BaseModel):
 
 class Provider(ProviderCreate):
     id: int
-    created_at: datetime
+    created_at: UtcInstant
 
 
 class AppointmentCreate(BaseModel):
@@ -88,16 +110,23 @@ class AppointmentCreate(BaseModel):
         if self.starts_at.utcoffset() is None or self.ends_at.utcoffset() is None:
             raise ValueError("Appointment timestamps must include a timezone.")
 
-        if self.ends_at <= self.starts_at:
+        # Compared as instants. Two datetimes that share one tzinfo object (as every value read from
+        # the database in a daylight-saving zone does) are compared by wall-clock fields, so an
+        # appointment that crosses the autumn change (01:30 CDT to 01:00 CST) would look inverted.
+        if self.ends_at.astimezone(UTC) <= self.starts_at.astimezone(UTC):
             raise ValueError("Appointment end time must be after start time.")
 
         return self
 
 
 class Appointment(AppointmentCreate):
+    # The inherited times are re-declared as response instants: written in UTC. The create request
+    # (AppointmentCreate) still accepts any UTC offset.
+    starts_at: UtcInstant
+    ends_at: UtcInstant
     id: int
     status: Literal["scheduled", "completed", "cancelled"]
-    created_at: datetime
+    created_at: UtcInstant
     # Incremented by every write that changes the appointment; send it back with a change.
     version: int
 
@@ -133,7 +162,10 @@ class AppointmentUpdate(BaseModel):
         if self.starts_at.utcoffset() is None or self.ends_at.utcoffset() is None:
             raise ValueError("Appointment timestamps must include a timezone.")
 
-        if self.ends_at <= self.starts_at:
+        # Compared as instants. Two datetimes that share one tzinfo object (as every value read from
+        # the database in a daylight-saving zone does) are compared by wall-clock fields, so an
+        # appointment that crosses the autumn change (01:30 CDT to 01:00 CST) would look inverted.
+        if self.ends_at.astimezone(UTC) <= self.starts_at.astimezone(UTC):
             raise ValueError("Appointment end time must be after start time.")
 
         return self
@@ -249,11 +281,7 @@ class HL7MessageItem(BaseModel):
     sending_facility: str
     message_type: str
     status: str
-    received_at: datetime
-
-    @field_serializer("received_at")
-    def serialize_received_at(self, value: datetime) -> str:
-        return value.isoformat()
+    received_at: UtcInstant
 
 
 class HL7MessageList(BaseModel):
@@ -269,12 +297,7 @@ class AuditLogItem(BaseModel):
     resource_type: str
     resource_id: str | None
     outcome: str
-    created_at: datetime
-
-    @field_serializer("created_at")
-    def serialize_created_at(self, value: datetime) -> str:
-        # Same text as before the typed model (isoformat keeps the offset, never "Z").
-        return value.isoformat()
+    created_at: UtcInstant
 
 
 class AuditLogList(BaseModel):
