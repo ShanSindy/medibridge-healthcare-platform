@@ -1,0 +1,6 @@
+# Used instead of the root .dockerignore when building deploy/web.Dockerfile (BuildKit): the web image
+# needs the frontend sources and nothing else.
+*
+!frontend/
+frontend/node_modules
+frontend/dist

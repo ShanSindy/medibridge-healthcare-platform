@@ -32,7 +32,10 @@ def main() -> int:
         try:
             with path.open("x", encoding="ascii", newline="") as handle:
                 handle.write(make())
-            path.chmod(0o600)
+            # 0644 inside a 0700 directory: the container runs as a non-root user and a
+            # bind-mounted secret keeps the host file's mode, so 0600 would lock the container
+            # out on a Linux host. Other local users cannot enter the directory.
+            path.chmod(0o644)
             sys.stdout.write(f"created secrets/{name}\n")
         except FileExistsError:
             sys.stdout.write(f"kept    secrets/{name} (already exists)\n")
