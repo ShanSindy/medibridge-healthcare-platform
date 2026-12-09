@@ -55,7 +55,7 @@ Routes check permissions mapped to roles in [permissions.py](../permissions.py):
 | `users:manage` | ✓ | | | |
 
 `users:manage` is defined but no route uses it; there are no user-management endpoints.
-Public routes: `/`, `/health`, `/fhir/metadata`, `/auth/login`. `/auth/me` requires any
+Public routes: `/`, `/health`, `/ready`, `/fhir/metadata`, `/auth/login`. `/auth/me` requires any
 valid token, and `/auth/admin-check` checks the `admin` role directly. The full
 route-by-route table is in [api.md](api.md#operations-and-access). Authorization is
 enforced by the backend; the dashboard does not hide features by role beyond showing the
@@ -243,7 +243,7 @@ engineering judgements, not the result of a formal security assessment.
 | Connections from `database.get_connection()`, now used only by `migrate.py` and tests, have no application-configured timeout (existing PostgreSQL server or session settings may still apply), so a migration run can hang if PostgreSQL is unreachable (the shared engine, used by every application request, has a connect timeout, a pool wait timeout and per-transaction statement and lock timeouts, but no network read timeout or keepalive, so a call can still hang if the server stops responding mid-query) | Low (reliability) |
 | Outside the test suite, libpq environment variables such as `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` still apply to the application's connections (the shared engine) and to `migrate.py`, `provision_user.py` and `seed_demo_data.py`; the process environment must be trusted | Low (operational) |
 | Database error messages can contain data: the shared engine hides bound parameters from its errors and statement log, but not the SQL text or PostgreSQL's own messages (such as a duplicate key value); unhandled errors reach the server log | Low |
-| `/health` reports liveness only; there is no database readiness check | Low (reliability) |
+| `/ready` is public and reports only ready or unavailable (fixed bodies, no host, user or error text); it runs one read-only `SELECT 1`, one check at a time. It does not verify the schema revision, so a deployment must run the migration before routing traffic | Low (reliability) |
 | No HTTPS in the development setup | Low (deployment) |
 | Branch protection is not configured, so CI results are not required before merging | Low (process) |
 

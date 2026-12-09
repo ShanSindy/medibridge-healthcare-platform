@@ -90,6 +90,7 @@ include = [
     "patients.py",
     "patient_service.py",
     "permissions.py",
+    "readiness.py",
     "provision_user.py",
     "provider_service.py",
     "rate_limit.py",

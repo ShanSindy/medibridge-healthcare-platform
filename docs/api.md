@@ -37,6 +37,7 @@ checked before the request body is validated.
 |---|---|---|---|
 | GET | `/` | Public | 200 |
 | GET | `/health` | Public | 200 |
+| GET | `/ready` | Public | 200 (503 when not ready) |
 | POST | `/auth/login` | Public | 200 |
 | GET | `/auth/me` | Any signed-in user | 200 |
 | GET | `/auth/admin-check` | admin | 200 |
@@ -94,6 +95,23 @@ curl -s "$API/health"
 ```
 
 This shows that the process is running. It does not check the database.
+
+### Readiness
+
+`GET /ready` is for a load balancer or orchestrator. Unlike `/health` (liveness: the process is
+up, never touches the database) it runs one read-only `SELECT 1` through the shared pool.
+
+| Case | Response |
+|---|---|
+| The database answers within 2 seconds | `200 {"status": "ready"}` |
+| The check fails (unreachable, wrong credentials, exhausted pool) or does not finish in time | `503 {"status": "unavailable"}` |
+
+The body is fixed: it never contains a host, port, user, database name or error text, and the
+endpoint needs no token. At most one check runs at a time; while an earlier one is still running
+(a hung connect), further probes get `503` at once instead of starting more work. The statement
+is read-only, writes no audit event and never runs or checks a migration. Route traffic by
+`/ready`; restart by `/health`, because a database outage should take an instance out of
+rotation, not kill it.
 
 ### Authentication
 
