@@ -187,11 +187,13 @@ function Results<T extends { id: number }>({
             <li key={item.id}>
               <button
                 type="button"
-                aria-label={`Select ${label}`}
+                aria-label={`Select ${label}${detail ? ` ${detail}` : ''}`}
                 onClick={() => onChoose({ id: item.id, label })}
                 className="flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
               >
                 <span className="font-medium text-ink">{label}</span>
+                {/* A space between the two parts, so the text content reads "Name Detail" (the accessible name contains it). */}
+                {detail && ' '}
                 {detail && <span className="text-xs text-ink-secondary">{detail}</span>}
               </button>
             </li>
