@@ -235,7 +235,7 @@ def test_a_terminal_appointment_cannot_be_changed_even_with_the_current_version(
 ):
     created = book(people, reason="Kept")
     if terminal == "cancelled":
-        cancel_appointment(created["id"])
+        cancel_appointment(created["id"], expected_version=created["version"])
     else:
         update_appointment(created["id"], change(1, status="completed"))
     before = stored(direct, created["id"])
@@ -256,7 +256,7 @@ def test_a_terminal_appointment_cannot_be_changed_even_with_the_current_version(
 
 def test_a_cancelled_appointment_is_not_revived_by_a_stale_update_either(people, direct):
     created = book(people)
-    cancel_appointment(created["id"])
+    cancel_appointment(created["id"], expected_version=created["version"])
 
     with pytest.raises(AppointmentConflict) as caught:
         update_appointment(created["id"], change(1))  # a form loaded before the cancellation
@@ -281,7 +281,7 @@ def test_repeating_the_identical_terminal_state_is_accepted_as_a_no_op(people, d
 def test_cancel_bumps_the_version_and_audits(people, direct):
     created = book(people)
 
-    cancelled = cancel_appointment(created["id"])
+    cancelled = cancel_appointment(created["id"], expected_version=created["version"])
 
     assert (cancelled["status"], cancelled["version"]) == ("cancelled", 2)
     assert audit_actions(direct, created["id"]) == ["appointment.cancel"]
@@ -289,9 +289,9 @@ def test_cancel_bumps_the_version_and_audits(people, direct):
 
 def test_repeated_cancellation_is_idempotent(people, direct):
     created = book(people)
-    first = cancel_appointment(created["id"])
+    first = cancel_appointment(created["id"], expected_version=created["version"])
 
-    second = cancel_appointment(created["id"])
+    second = cancel_appointment(created["id"], expected_version=created["version"])
     third = cancel_appointment(created["id"], expected_version=1)  # even with an old version
 
     assert second == first == third
@@ -316,14 +316,14 @@ def test_a_completed_appointment_cannot_be_cancelled(people, direct):
     update_appointment(created["id"], change(1, status="completed"))
 
     with pytest.raises(AppointmentConflict) as caught:
-        cancel_appointment(created["id"])
+        cancel_appointment(created["id"], expected_version=created["version"])
 
     assert caught.value.code == STATE_CONFLICT
     assert stored(direct, created["id"])["status"] == "completed"
 
 
 def test_cancel_of_a_missing_appointment_is_none(people):
-    assert cancel_appointment(999_999) is None
+    assert cancel_appointment(999_999, expected_version=1) is None
 
 
 # --- overlap and rollback ------------------------------------------------------------------
@@ -415,18 +415,24 @@ def test_a_reschedule_racing_a_cancellation_never_revives_the_appointment(
         created = book(people, NINE + timedelta(days=day), patient="p2")
         results = _race(
             [
-                lambda c=created: cancel_appointment(c["id"]),
+                lambda c=created: cancel_appointment(c["id"], expected_version=c["version"]),
                 lambda c=created, d=day: update_appointment(
                     c["id"], change(1, NINE + timedelta(days=d, hours=3), reason="Moved")
                 ),
             ]
         )
-        # Whichever ran second sees the new state: the cancellation always ends cancelled,
-        # and a reschedule that lost is refused with a conflict, never applied over it.
-        assert stored(direct, created["id"])["status"] == "cancelled"
+        # Both sent version 1, so exactly one can win; whichever ran second sees the new state
+        # and is refused with a conflict. A cancelled appointment is never revived or edited.
+        outcomes = [kind for kind, _ in results]
+        assert sorted(outcomes) == ["error", "ok"], results
         for kind, value in results:
             if kind == "error":
                 assert isinstance(value, AppointmentConflict)
+        row = stored(direct, created["id"])
+        assert row["version"] == 2
+        assert row["status"] in ("cancelled", "scheduled")
+        if row["status"] == "scheduled":
+            assert row["reason"] == "Moved"  # the reschedule won, so the cancellation was refused
 
 
 # --- REST ----------------------------------------------------------------------------------
@@ -486,7 +492,12 @@ def test_rest_stale_put_is_a_409_with_a_machine_readable_code(client, people, di
 
 def test_rest_revival_of_a_cancelled_appointment_is_a_409_state_conflict(client, people, direct):
     created = book(people)
-    assert client.patch(f"/appointments/{created['id']}/cancel").status_code == 200
+    assert (
+        client.patch(
+            f"/appointments/{created['id']}/cancel", json={"version": created["version"]}
+        ).status_code
+        == 200
+    )
 
     response = client.put(f"/appointments/{created['id']}", json=rest_body(2, reason="Revived"))
 
@@ -506,15 +517,39 @@ def test_rest_overlap_keeps_its_existing_409_body(client, people):
     assert (response.status_code, response.json()) == (409, {"detail": OVERLAP})
 
 
-def test_rest_cancel_without_a_body_still_works_and_is_repeatable(client, people):
+def test_rest_cancel_requires_the_version_and_a_refused_request_changes_nothing(
+    client, people, direct
+):
     created = book(people)
+    path = f"/appointments/{created['id']}/cancel"
 
-    first = client.patch(f"/appointments/{created['id']}/cancel")
-    second = client.patch(f"/appointments/{created['id']}/cancel")
+    for refused in (
+        client.patch(path),
+        client.patch(path, json={}),
+        client.patch(path, json={"version": "1"}),
+        client.patch(path, json={"version": 0}),
+    ):
+        assert refused.status_code == 422
+
+    assert stored(direct, created["id"])["status"] == "scheduled"
+    assert stored(direct, created["id"])["version"] == 1
+
+
+def test_rest_cancel_with_the_current_version_is_repeatable(client, people):
+    created = book(people)
+    path = f"/appointments/{created['id']}/cancel"
+
+    first = client.patch(path, json={"version": 1})
+    second = client.patch(path, json={"version": 1})  # now stale, but already cancelled
 
     assert (first.status_code, second.status_code) == (200, 200)
     assert first.json() == second.json()
     assert first.json()["version"] == 2
+
+
+def test_the_cancel_service_has_no_unconditional_form():
+    with pytest.raises(TypeError):
+        cancel_appointment(1)  # no expected_version: refused before any database access
 
 
 def test_rest_cancel_with_a_stale_version_is_a_409(client, people, direct):
@@ -534,7 +569,9 @@ def test_rest_cancelling_a_completed_appointment_is_a_409_state_conflict(client,
     created = book(people)
     client.put(f"/appointments/{created['id']}", json=rest_body(1, status="completed"))
 
-    response = client.patch(f"/appointments/{created['id']}/cancel")
+    response = client.patch(
+        f"/appointments/{created['id']}/cancel", json={"version": created["version"]}
+    )
 
     assert response.status_code == 409
     assert response.json()["code"] == STATE_CONFLICT

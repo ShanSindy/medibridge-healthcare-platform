@@ -190,7 +190,7 @@ def test_update_appointment_conflict_returns_409(monkeypatch):
 
 def test_cancel_appointment_returns_cancelled_status(monkeypatch):
     def fake_cancel_appointment(appointment_id, actor_id=None, expected_version=None):
-        assert expected_version is None
+        assert expected_version == 1
         assert appointment_id == 1
 
         return {
@@ -211,7 +211,7 @@ def test_cancel_appointment_returns_cancelled_status(monkeypatch):
         fake_cancel_appointment,
     )
 
-    response = client.patch("/appointments/1/cancel")
+    response = client.patch("/appointments/1/cancel", json={"version": 1})
 
     assert response.status_code == 200
 

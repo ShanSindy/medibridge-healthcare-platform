@@ -143,7 +143,7 @@ class AppointmentListItem(Appointment):
 
 
 class AppointmentCancel(BaseModel):
-    """Optional body of a cancellation: the version the client last saw."""
+    """Body of a cancellation: the version the client last saw (required, like PUT's)."""
 
     version: int = Field(ge=1, le=2_147_483_647, strict=True)
 
