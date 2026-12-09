@@ -30,7 +30,7 @@ directory, which only the owner and root can. If that is not acceptable, run the
 
 ## Reviewed and found consistent (by reading)
 
-- **Network isolation.** `backend` is `internal: true`; only `web` is also on `edge`; `db` and `api` publish no
+- **Network isolation.** `backend` is `internal: true`; only `web` is also on `edge` (and, with the observability overlay, `grafana-proxy`; Grafana itself stays internal); `db` and `api` publish no
   ports; the published port is `127.0.0.1:8080`. The API trusts `X-Forwarded-For` only from the proxy's fixed address,
   and nginx replaces (never appends) that header.
 - **Database roles.** Verified against a real PostgreSQL (see `local-deployment.md` section 6). The init script
@@ -50,7 +50,7 @@ directory, which only the owner and root can. If that is not acceptable, run the
 
 ## Needs a real run (cannot be settled by reading)
 
-1. Every image builds on the current base tags (`python:3.14-slim`, `node:26-slim`, `nginxinc/nginx-unprivileged:1.27-alpine`,
+1. Every image builds on the current base tags (`python:3.14-slim`, `node:26-slim`, `nginxinc/nginx-unprivileged:1.30-alpine`,
    `postgres:18`); none were pulled. Base images are not pinned to digests.
 2. `10-roles.sh` is mounted from the host; the entrypoint of the PostgreSQL image runs a file if it is executable and
    sources it otherwise. Both should work here, but the first-start behaviour is untested.

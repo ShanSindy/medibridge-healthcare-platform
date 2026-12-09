@@ -123,6 +123,9 @@ are created by an operator), login is limited to 10 per minute per client addres
 
 ## 9. Acceptance criteria for the first real run (maintainer, after installing the tooling)
 
+The step-by-step procedure with commands, expected results, security checks, failure behaviour, observability, backup
+and recovery is `first-run-verification.md`; the list below is the short form.
+
 1. `docker compose up --build` completes; all services healthy; the page loads at `http://127.0.0.1:8080`.
 2. `curl -I http://127.0.0.1:8080/` shows the headers in section 4; `curl http://127.0.0.1:8080/api/ready` returns 200.
 3. The API port and database port are not reachable from the host (`curl http://127.0.0.1:8000` fails).

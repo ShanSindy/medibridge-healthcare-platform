@@ -84,7 +84,8 @@ Follow `docs/deployment/local-deployment.md` (section 1, and the acceptance crit
 `scripts/make_local_secrets.py`, `docker compose config` (static validation), `docker compose build`,
 `docker compose up -d`, then check `http://127.0.0.1:8080/` and `/api/ready`. The items that the static
 review lists as "needs a real run" (`docs/deployment/static-review.md`) are what the first run must confirm;
-record the outcome in the local-deployment document.
+record the outcome in the local-deployment document. The exact commands and expected results are in
+`docs/deployment/first-run-verification.md`.
 
 Keep the repository on the Windows drive and let Docker read it through the normal build context; the
 repository's `.gitattributes` keeps shell scripts and Compose files on LF line endings, which matters
