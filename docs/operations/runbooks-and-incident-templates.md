@@ -20,6 +20,8 @@ Escalation: [who, when]
 Last exercised: [date, or "never"]
 ```
 
+Concrete runbooks for the local stack are in `runbooks.md`.
+
 ## Initial runbooks to write and drill
 
 | Runbook | First checks |

@@ -24,7 +24,7 @@ Status key: done / written, unverified / not started.
 | # | Item | State |
 |---|---|---|
 | 8.1 | Readiness and liveness endpoints | done (PR #76) |
-| 8.2 | Service levels, observability design, runbook templates | written, proposed |
+| 8.2 | Service levels, observability design, runbook templates | written, proposed; probe-based local observability configuration (`observability-local.md`) and runbooks (`runbooks.md`) written, never run |
 | 8.3 | Standard-library load script and local load runs (scenarios L1 to L6) | done for L1, L2, L4, L5, L6 and write and login latency (two local runs; the first found and fixed a `/ready` defect); L3 run for 3 minutes only, not the planned 2 hours; memory growth not measured |
 | 8.4 | Local fault injection (F1 to F6) | F1, F3, F4 and killed connections run on a private temporary PostgreSQL cluster (not the Compose stack); F2, F5, F6 need container tooling |
 | 8.5 | Timed backup/restore drill inside containers | not started |
@@ -35,7 +35,7 @@ Status key: done / written, unverified / not started.
 | # | Item | State |
 |---|---|---|
 | 9.1 | Demonstration outline and accessibility plan | written, nothing performed |
-| 9.2 | Production-readiness assessment table, every row linked to evidence | not started |
+| 9.2 | Production-readiness assessment table, every row linked to evidence | security self-assessment written (`docs/portfolio/security-assessment.md`, controls linked to evidence, gaps listed); architecture diagrams written, not rendered (`docs/portfolio/architecture-diagrams.md`); full readiness table not started |
 | 9.3 | Accessibility checks beyond automated tests (keyboard, screen reader, zoom, browsers) | not started; needs a human |
 | 9.4 | README alignment (scope, limits, AI-assisted verification disclosure unchanged) | not started |
 | 9.5 | Demo script or recording with synthetic data only | not started |

@@ -18,6 +18,8 @@ approval; this list says what would be needed, what it costs, and how to check i
 | WSL 2 (if the chosen engine needs it) | Windows feature (free) | Enabling it changes Windows settings and may need a restart: **approval required** |
 | Disk space | roughly 3 to 5 GB for images and the database volume | check free space first |
 
+Exact step-by-step instructions for Docker Desktop with WSL 2 are in `windows-docker-setup.md`.
+
 ### Pre-installation checks (read-only, safe to run)
 
 - `wsl --status` and `wsl -l -v` (is WSL 2 already installed?).

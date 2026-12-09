@@ -47,6 +47,8 @@ maintainer approves a metrics client library (a new runtime dependency), Prometh
 containers on the `backend` network; the alert rules above then become Prometheus rules evaluated locally and
 shown on a dashboard, without any paging service. Nothing here needs a paid or hosted service.
 
+Zero-cost probe-based setup (written, not run): `observability-local.md`. Runbooks for the local stack: `runbooks.md`.
+
 ## Needs approval
 
 A metrics library (new runtime dependency), a log and metrics backend, an alert channel, and a
