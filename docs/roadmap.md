@@ -25,8 +25,8 @@ Status key: done / written, unverified / not started.
 |---|---|---|
 | 8.1 | Readiness and liveness endpoints | done (PR #76) |
 | 8.2 | Service levels, observability design, runbook templates | written, proposed |
-| 8.3 | Standard-library load script and local load runs (scenarios L1 to L6) | done for L1, L2, L4, L5 (one local run, which also found and fixed a `/ready` defect); L3 and L6 not run |
-| 8.4 | Local fault injection (F1 to F6) against the Compose stack | not started; F1 and F4 exercised by tests |
+| 8.3 | Standard-library load script and local load runs (scenarios L1 to L6) | done for L1, L2, L4, L5, L6 and write and login latency (two local runs; the first found and fixed a `/ready` defect); L3 run for 3 minutes only, not the planned 2 hours; memory growth not measured |
+| 8.4 | Local fault injection (F1 to F6) | F1, F3, F4 and killed connections run on a private temporary PostgreSQL cluster (not the Compose stack); F2, F5, F6 need container tooling |
 | 8.5 | Timed backup/restore drill inside containers | not started |
 | 8.6 | Request identifiers and metrics | not started; metrics need an approved dependency |
 

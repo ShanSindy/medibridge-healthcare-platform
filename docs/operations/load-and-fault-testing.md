@@ -28,7 +28,8 @@ disposable or staging environment, and never the primary development database.
 ## Tool and first local results
 
 `scripts/load_test.py` (standard library only, loopback targets only, password from the environment) runs
-`read-mix`, `login-burst` and `concurrent-writers`. Usage is in its docstring. For sustained runs raise
+`read-mix`, `login-burst`, `concurrent-writers`, `write-mix`, `login-latency`, `soak` and `list-paging`. Usage is in its
+docstring. For sustained runs raise
 `RATE_LIMIT_GENERAL_PER_MINUTE` on the test server and say so in the report.
 
 One run on 2026-12-09, on the development machine (20 logical CPUs): one uvicorn process in development mode, pool
@@ -49,6 +50,38 @@ or a database larger than the test set. The first run also **found a defect**: `
 probes against a healthy database (8.7 percent and 13.6 percent of requests); it was fixed by letting overlapping
 probes share one result, and the rerun shows no errors. A failure found this way is a finding, not noise.
 
+### Second run (2026-12-09, same machine, commit 5e9798f plus the extended tool)
+
+Same setup, a fresh database with 500 patients, 20 providers, 50,000 synthetic audit rows and 20,000 synthetic HL7
+rows. Each figure is one run; nothing here is a guarantee.
+
+| Scenario | Result |
+|---|---|
+| Write mix, 8 clients, 20 s (create patient, create appointment, reschedule, cancel) | 6,880 requests, 344 per second, p50 23 ms, p95 28 ms, p99 30 ms, no errors, no unexpected 4xx; every operation p95 under 29 ms |
+| Login latency, 4 clients x 25 successful logins (login limit raised) | p50 67 ms, p95 71 ms (Argon2 hashing dominates); all 200 |
+| L6 paging, 100 rows per page | `/audit-logs`: 15 ms at offset 0, 14 ms at 1,000, 17 ms at 10,000, 29 ms at 49,900. `/hl7/messages`: 10 to 12 ms at every offset. Deep audit paging costs about twice the shallow cost at 50,000 rows; keyset paging is not shown to be needed at this size |
+| L3-style soak, 9 windows of 20 s at 8 clients (3 minutes, not the 2 hours of the plan) | requests per second 491 to 533, p95 24.8 to 28.7 ms, first-to-last p95 ratio 0.98, no errors; PostgreSQL connections for the database 9 before and 9 after |
+
+**Not valid:** the process memory sample (about 4 MB) read the launcher process, not the server; memory growth was
+**not** measured. The soak was three minutes; the two-hour L3 run has not been done.
+
+**The throughput drop with more clients (investigation).** Read mix, same server, 15 s runs:
+
+| Configuration | Requests per second | p95 |
+|---|---|---|
+| pool 10, 8 clients | 563 | 24 ms |
+| pool 10, 16 / 32 / 64 clients | 450 / 457 / 467 | 74 / 123 / 220 ms |
+| pool 10, two generator processes of 16 | 456 in total | 122 ms each |
+| pool 40, 32 clients | 569 | 89 ms |
+| two server worker processes, pool 10 each, 32 clients | 858 | 67 ms |
+
+Reading: throughput does not fall away beyond 8 clients; it plateaus near 450 to 470 per second while latency grows
+with queueing. Two generator processes give the same total, so the load generator is not the limit. A larger pool
+recovers most of the difference (569 per second at 32 clients), which points to waiting for a pool connection
+(pool 10 plus 5 overflow against 32 clients) as the cause of the earlier drop, and a second server process raises
+the ceiling by about half, which points to the single Python process (global interpreter lock) as the limit above
+that. These are inferences from one machine; they were not confirmed with a profiler.
+
 ## Fault injection (local)
 
 | # | Fault | Expected |
@@ -60,8 +93,30 @@ probes share one result, and the rerun shows no errors. A failure found this way
 | F5 | Kill the API task | the platform replaces it; readiness gates traffic |
 | F6 | Failing migration in the deploy pipeline | traffic unchanged |
 
-F1 and F4 were exercised locally on a disposable database by `tests/test_readiness.py` and a
-real-backend run; the rest are unperformed.
+Fault injection was run on 2026-12-09 on a **private temporary PostgreSQL 18 cluster** (own data directory and
+port, removed afterwards; the shared local service was not touched), with one API process, pool size 2, no overflow,
+pool and connect timeouts 3 s, default 5 s lock timeout.
+
+| # | Observed |
+|---|---|
+| F1 database stopped (immediate shutdown) | `/ready` 503 after 2.0 s, then 503 at once for later probes; `/health` 200; API routes that need the database answered **500** after the 3 s connect timeout, and a login took 3 s. No crash |
+| F1 database started again, API not restarted | `/ready` 200 and authenticated reads and logins worked again with no restart |
+| Backend connections terminated by an administrator while the API was up | the next four requests all succeeded (the pool replaced the dead connection); `/ready` 200 |
+| F3 table lock held on `patients` | a write failed with 500 after 5.0 s (the lock timeout) instead of hanging; `/ready` stayed 200 (it does not touch application tables); recovery was immediate when the lock was released |
+| F4 pool exhausted by reads blocked behind a lock (6 requests, pool of 2) | `/ready` 503 after 2.0 s while the pool was held; `/health` 200; four blocked requests failed 500 at the 3 s pool timeout and two at the 5 s lock timeout; a request for another table waited about 2 s and then succeeded |
+
+Findings from this run, none changed in code:
+
+1. **Database outages and pool timeouts surface as HTTP 500**, not 503 with `Retry-After`. Clients and monitors
+   cannot tell an outage from a bug by status alone. Mapping them to 503 is a small API behaviour change; it needs a
+   maintainer decision.
+2. **`/ready` reports 503 during a lock pile-up** that exhausts the pool, so an orchestrator would take the instance
+   out of rotation during contention. That matches the stated intent (it cannot serve database requests), but it
+   means readiness failures do not always mean the database is down.
+3. Recovery after a database restart or killed connections needed no process restart.
+
+F2 (packet drop), F5 (kill the API task in a container) and F6 (failing migration in a pipeline) are unperformed;
+they need container tooling or a network layer that is not available here.
 
 ## Report
 
