@@ -171,7 +171,8 @@ credentials.
   Expired windows are dropped first; when the table is full, the least recently active key is dropped.
   A refused request still refreshes its key's recency.
 - **Client address.** The direct peer address is used. `X-Forwarded-For` is read only when the peer is
-  listed in `TRUSTED_PROXY_IPS` (exact IP addresses, comma-separated). Then it is read from the right,
+  listed in `TRUSTED_PROXY_IPS` (exact IP addresses or CIDR ranges, comma-separated; `/0`, IPv4
+  ranges wider than `/8` and IPv6 ranges wider than `/32` are refused at startup). Then it is read from the right,
   skipping trusted proxies, to the first untrusted address. A malformed value falls back to the peer.
   Behind a proxy that is not listed, all clients share one bucket.
 - **Limits of this control.** It is not distributed: each process has its own counters, so a

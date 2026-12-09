@@ -43,4 +43,4 @@ Status key: done / written, unverified / not started.
 ## Independent hardening continuing alongside
 
 Open decisions recorded in the earlier reports (reason-only edits on completed visits, requiring `version` on
-cancel, CIDR in `TRUSTED_PROXY_IPS`, account lockout, keyset paging) remain with the maintainer.
+cancel (now implemented), CIDR in `TRUSTED_PROXY_IPS` (now implemented), account lockout, keyset paging) remain with the maintainer.
