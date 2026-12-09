@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react'
+import { ApiAppointments } from '../components/appointments/ApiAppointments'
 import { AppointmentCalendar } from '../components/appointments/AppointmentCalendar'
 import { AppointmentStatusBadge } from '../components/domain/StatusBadges'
 import { AsyncContent } from '../components/ui/AsyncContent'
@@ -7,12 +8,13 @@ import { Card } from '../components/ui/Card'
 import { DataTable, type Column } from '../components/ui/DataTable'
 import { SearchField, SelectField, type SelectOption } from '../components/ui/FormFields'
 import { Icon } from '../components/ui/Icon'
-import { Callout, DemoBadge, ResultCount } from '../components/ui/Misc'
+import { DemoBadge, ResultCount } from '../components/ui/Misc'
 import { Pagination } from '../components/ui/Pagination'
 import { SegmentedControl } from '../components/ui/SegmentedControl'
 import { EmptyState } from '../components/ui/States'
 import { DATA_SOURCE } from '../config/api'
 import { useAsync } from '../hooks/useAsync'
+import { useAuthSession } from '../hooks/useAuthSession'
 import { DEMO_NOW, isSameLocalDay } from '../lib/clock'
 import { formatTime, formatTimeRange, formatWeekdayDate, matchesSearch } from '../lib/format'
 import { paginate } from '../lib/pagination'
@@ -111,29 +113,15 @@ const COLUMNS: Column<AppointmentDetails>[] = [
 ]
 
 export function AppointmentsPage() {
-  return DATA_SOURCE === 'api' ? <ApiAppointmentsUnavailable /> : <DemoAppointments />
+  return DATA_SOURCE === 'api' ? <ApiAppointmentsView /> : <DemoAppointments />
 }
 
-/**
- * The schedule is not connected to the API yet. An API-mode build has no synthetic appointments,
- * so this says so rather than showing an empty or invented schedule.
- */
-function ApiAppointmentsUnavailable() {
-  return (
-    <div className="space-y-6">
-      <Callout title="Planned feature — schedule not connected" tone="info">
-        The MediBridge backend stores appointments, but this page does not read them from the API yet. No
-        appointment data is shown here.
-      </Callout>
-      <Card title="Schedule">
-        <EmptyState
-          icon="calendar"
-          title="Appointment schedule not available"
-          description="Appointments will be listed here once the schedule is connected to the MediBridge API."
-        />
-      </Card>
-    </div>
-  )
+/** API mode: the live schedule, keyed by session so a new sign-in starts with empty filters. */
+function ApiAppointmentsView() {
+  const { session } = useAuthSession()
+  // The route guard shows sign-in while signed out; this only guards a render race.
+  if (!session) return null
+  return <ApiAppointments key={session.id} user={session.user} />
 }
 
 function DemoAppointments() {
