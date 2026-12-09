@@ -151,6 +151,59 @@ def test_a_check_that_hangs_is_503_at_the_deadline_and_later_probes_do_not_pile_
     assert started == [1]  # one worker, however many probes arrive while it hangs
 
 
+def test_probes_that_overlap_a_healthy_check_share_its_result(isolated_state, monkeypatch):
+    # Several independent health checkers (or a load test) can overlap. A healthy database must
+    # not look unavailable just because another probe happens to be mid-flight.
+    started = []
+
+    def slow_but_healthy_probe():
+        started.append(1)
+        time.sleep(0.3)
+
+    monkeypatch.setattr(readiness, "_probe", slow_but_healthy_probe)
+    answers = []
+
+    def probe():
+        answers.append(readiness.is_ready())
+
+    threads = [threading.Thread(target=probe) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+        time.sleep(0.01)
+    for thread in threads:
+        thread.join()
+
+    assert answers == [True] * 8
+    assert started == [1]  # still one probe on the database for all of them
+
+
+def test_a_probe_that_joins_a_hung_check_waits_only_for_the_remaining_deadline(
+    isolated_state, monkeypatch
+):
+    release = threading.Event()
+    monkeypatch.setattr(readiness, "_probe", lambda: release.wait(timeout=20))
+    monkeypatch.setattr(readiness, "TIMEOUT_SECONDS", 0.5)
+    results = {}
+
+    def first():
+        results["first"] = readiness.is_ready()
+
+    thread = threading.Thread(target=first)
+    thread.start()
+    time.sleep(0.3)
+    joined_at = time.monotonic()
+    try:
+        joined = readiness.is_ready()
+        waited = time.monotonic() - joined_at
+        thread.join()
+    finally:
+        release.set()
+
+    assert joined is False
+    assert results["first"] is False
+    assert waited < 0.4  # about 0.2 s remained of the first probe's deadline, not a fresh 0.5 s
+
+
 def test_after_a_hung_check_finishes_readiness_recovers(client, isolated_state, monkeypatch):
     real_probe, real_timeout = readiness._probe, readiness.TIMEOUT_SECONDS
     release = threading.Event()
