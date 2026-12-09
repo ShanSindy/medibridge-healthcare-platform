@@ -24,13 +24,13 @@ from pathlib import Path
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import exc as sa_exc
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import db_engine
-from db_errors import sqlstate
+from db_errors import retryable_unavailability, sqlstate
 from fhir import create_operation_outcome
 from http_policy import http_policy_origins, wrap_with_http_policy
 from rate_limit import RateLimitMiddleware, rate_limiter_from_environ
@@ -371,6 +371,42 @@ async def fhir_validation_exception_handler(request: Request, exc: RequestValida
         status_code=422,
         content={"detail": safe_validation_detail(exc.errors(), request.scope.get("route"))},
     )
+
+
+RETRY_AFTER_SECONDS = {"pool_exhausted": 5, "database_unreachable": 10}
+UNAVAILABLE_DETAIL = "Service temporarily unavailable"
+
+
+async def database_unavailable_handler(request: Request, exc: Exception) -> Response:
+    """
+    503 with Retry-After for an established temporary connectivity failure that happened
+    before any commit (see `retryable_unavailability`). The body is fixed and the exception
+    text is never logged. Anything else is re-raised untouched, so it still reaches Starlette's
+    generic 500 and the boundary's one-line log with its original frames.
+    """
+    reason = retryable_unavailability(exc)
+    if reason is None:
+        raise exc
+    method = request.method if request.method in ALLOWED_METHODS else "OTHER"
+    ERROR_LOGGER.warning(
+        "database unavailable reason=%s method=%s route=%s",
+        reason,
+        method,
+        route_template(request.scope),
+    )
+    headers = {"Retry-After": str(RETRY_AFTER_SECONDS[reason])}
+    if request.url.path.startswith("/fhir/"):
+        return JSONResponse(
+            status_code=503,
+            content=create_operation_outcome(code="transient", diagnostics=UNAVAILABLE_DETAIL),
+            media_type="application/fhir+json",
+            headers=headers,
+        )
+    return JSONResponse(status_code=503, content={"detail": UNAVAILABLE_DETAIL}, headers=headers)
+
+
+for _unavailable in (sa_exc.TimeoutError, sa_exc.OperationalError, psycopg.OperationalError):
+    app.add_exception_handler(_unavailable, database_unavailable_handler)
 
 
 # Routers are included in this order, which is also the order of the

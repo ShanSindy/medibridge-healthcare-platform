@@ -533,5 +533,10 @@ def test_database_failures_are_server_errors_never_invalid_credentials(
         me = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
 
     for response in (signin, me):
-        assert (response.status_code, response.text) == (500, "Internal Server Error")
+        if cause == "pool-exhausted":  # a retryable 503; a lock timeout stays a plain 500
+            assert response.status_code == 503
+            assert response.headers["retry-after"] == "5"
+            assert response.json() == {"detail": "Service temporarily unavailable"}
+        else:
+            assert (response.status_code, response.text) == (500, "Internal Server Error")
     assert login(client, "synthetic.avail", secret).status_code == 200  # recovered

@@ -16,7 +16,7 @@ database behaviours they rely on were observed on a private PostgreSQL cluster. 
 4. After the cause is removed `/ready` recovers on its own; no API restart is needed (observed after a database restart and after killed connections).
 5. Credentials changed? The API logs a connection failure; fix the secret and `docker compose up -d api`.
 
-Expected behaviour to confirm, not to "fix": during a database outage API routes return **500** (not 503) after about 3 s; `/health` stays 200.
+Expected behaviour to confirm, not to "fix": during a database outage API routes that need the database return **503 with `Retry-After`** (after the connect or pool timeout), and `/health` stays 200. A 500 during an outage points to something else, or to a connection lost during a commit (outcome unknown; check the record before retrying the write). `/ready` also fails while the pool is held, even if PostgreSQL is up: readiness means "can serve requests".
 
 ## R2. API process down or restarting
 

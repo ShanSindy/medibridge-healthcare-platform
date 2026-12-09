@@ -16,11 +16,17 @@ import pytest
 from fastapi import HTTPException
 from psycopg import errors
 from psycopg.pq import TransactionStatus
+from sqlalchemy import event, text
 from sqlalchemy import exc as sa_exc
-from sqlalchemy import text
 
 import db_engine
-from db_errors import psycopg_error, raise_for_constraint, sqlstate, violated_constraint
+from db_errors import (
+    psycopg_error,
+    raise_for_constraint,
+    retryable_unavailability,
+    sqlstate,
+    violated_constraint,
+)
 from routers.appointments import APPOINTMENT_REFERENCE_CONSTRAINTS
 from routers.providers import PROVIDER_WRITE_CONSTRAINTS
 from tests.pg_helpers import backend_exists, verified_connection, verified_engine, wait_until
@@ -472,6 +478,37 @@ def test_a_lost_connection_is_replaced_for_the_next_write(disposable_database, e
         new_pid = conn.exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
     assert new_pid != pid
     assert providers_with(disposable_database, "after-loss@example.org") == 1
+
+
+def _kill_own_backend(disposable_database, conn):
+    pid = conn.exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
+    with verified_connection(disposable_database) as admin:
+        admin.execute("SELECT pg_terminate_backend(%s)", (pid,))
+        assert wait_until(lambda: not backend_exists(admin, pid))
+
+
+def test_a_connection_lost_before_commit_is_retryable(disposable_database, engine):
+    def lose_connection(conn):
+        _kill_own_backend(disposable_database, conn)
+
+    with pytest.raises(sa_exc.OperationalError) as caught:
+        write("lost-before-commit@example.org", then=lose_connection)
+
+    assert retryable_unavailability(caught.value) == "database_unreachable"
+    assert providers_with(disposable_database, "lost-before-commit@example.org") == 0
+
+
+def test_a_connection_lost_during_commit_is_never_retryable(disposable_database, engine):
+    @event.listens_for(engine, "commit")
+    def lose_connection_at_commit(conn):
+        if not conn.get_execution_options().get(db_engine._OWNED):
+            _kill_own_backend(disposable_database, conn)
+
+    with pytest.raises(sa_exc.OperationalError) as caught:
+        write("lost-at-commit@example.org")
+
+    assert retryable_unavailability(caught.value) is None
+    assert retryable_unavailability(psycopg_error(caught.value)) is None
 
 
 # --- wrapped errors from real writes ---------------------------------------------------------

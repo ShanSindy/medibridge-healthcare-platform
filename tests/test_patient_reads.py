@@ -824,7 +824,7 @@ def patient_one_connection_engine(disposable_database, monkeypatch):
 
 
 @pytest.mark.parametrize("url", ["/patients", "/fhir/Patient", "/fhir/Patient/{n1}"])
-def test_engine_an_exhausted_pool_gives_a_plain_500_then_recovers(
+def test_engine_an_exhausted_pool_gives_a_503_then_recovers(
     client, seeded, one_connection_engine, url
 ):
     held = one_connection_engine.connect()
@@ -835,7 +835,12 @@ def test_engine_an_exhausted_pool_gives_a_plain_500_then_recovers(
     finally:
         held.close()
 
-    assert (response.status_code, response.text) == (500, "Internal Server Error")
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "5"
+    if url.startswith("/fhir/"):
+        assert response.json()["issue"][0]["code"] == "transient"
+    else:
+        assert response.json() == {"detail": "Service temporarily unavailable"}
     assert waited < 10
     assert client.get(url.format(**seeded)).status_code == 200
     assert one_connection_engine.pool.checkedout() == 0

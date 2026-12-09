@@ -497,7 +497,7 @@ def one_connection_engine(disposable_database, monkeypatch):
 
 
 @pytest.mark.parametrize("path", ["/appointments", "/appointments/{a1}"])
-def test_an_exhausted_pool_gives_a_plain_500_within_the_wait_then_recovers(
+def test_an_exhausted_pool_gives_a_503_within_the_wait_then_recovers(
     client, seeded, one_connection_engine, path
 ):
     url = path.format(a1=seeded["a1"])
@@ -509,7 +509,9 @@ def test_an_exhausted_pool_gives_a_plain_500_within_the_wait_then_recovers(
     finally:
         held.close()
 
-    assert (response.status_code, response.text) == (500, "Internal Server Error")
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "5"
+    assert response.json() == {"detail": "Service temporarily unavailable"}
     assert 0.9 <= waited < 10
     assert one_connection_engine.pool.checkedout() == 0
     assert client.get(url).status_code == 200

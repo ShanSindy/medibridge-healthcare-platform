@@ -17,6 +17,18 @@ from sqlalchemy import exc as sa_exc
 
 ConstraintErrors = dict[str, tuple[int, str]]
 
+# SQLSTATEs that mean the server cannot take or keep a connection right now: class 08
+# (connection exception), admin_shutdown, crash_shutdown, cannot_connect_now and
+# too_many_connections. A failed connect or a connection lost mid-call carries no SQLSTATE at
+# all. Statement and lock timeouts (57014, 55P03), deadlocks and serialization failures are not
+# listed: they are not connectivity failures and are never reported as unavailability.
+UNAVAILABLE_SQLSTATES = frozenset({"57P01", "57P02", "57P03", "53300"})
+UNAVAILABLE_CLASS = "08"
+
+# Set on an exception raised by COMMIT itself. Whether PostgreSQL applied the transaction is
+# then unknown, so it must never be presented as a failure that is safe to retry.
+_COMMIT_ATTEMPTED = "_medibridge_commit_attempted"
+
 # SQLSTATE class 23: integrity constraint violations (unique, foreign key, check,
 # exclusion, not null, restrict). Only these are ever mapped to client errors.
 INTEGRITY_CLASS = "23"
@@ -92,3 +104,34 @@ def raise_for_constraint(
         raise HTTPException(status_code=status_code, detail=detail) from exc
 
     raise exc
+
+
+def mark_commit_attempted(exc: BaseException) -> None:
+    """Records that `exc` was raised by COMMIT, on the exception and on the driver error
+    behind it, so the mark survives `native_errors()`."""
+    setattr(exc, _COMMIT_ATTEMPTED, True)
+    native = psycopg_error(exc)
+    if native is not None:
+        setattr(native, _COMMIT_ATTEMPTED, True)
+
+
+def retryable_unavailability(exc: BaseException) -> str | None:
+    """
+    "pool_exhausted" or "database_unreachable" when `exc` is an established temporary
+    connectivity failure that happened before any commit was attempted, so the request had no
+    effect and may be retried; None for everything else (the caller then keeps the error as it
+    was). Nothing here reads the exception's message.
+    """
+    if getattr(exc, _COMMIT_ATTEMPTED, False):
+        return None
+    if isinstance(exc, sa_exc.TimeoutError):
+        return "pool_exhausted"
+    native = psycopg_error(exc)
+    if native is None or getattr(native, _COMMIT_ATTEMPTED, False):
+        return None
+    if not isinstance(native, psycopg.OperationalError):
+        return None
+    state = native.sqlstate
+    if state is None or state.startswith(UNAVAILABLE_CLASS) or state in UNAVAILABLE_SQLSTATES:
+        return "database_unreachable"
+    return None
