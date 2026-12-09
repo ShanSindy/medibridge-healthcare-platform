@@ -237,7 +237,7 @@ engineering judgements, not the result of a formal security assessment.
 | The application enforces no audit retention period; removal is an operator procedure (see Personal data in logs, errors, audit events and storage) | Low |
 | Logins, successful and failed, are not audited; a database-backed failure record would add a write to every failed authentication request, so it is deferred | Medium |
 | REST patient update records an event for every matched update, including one that changes nothing (existing behavior; provider, appointment and HL7 updates skip no-ops) | Low |
-| No login rate limiting or account lockout | Medium |
+| Login is rate limited per client address (see Rate limiting and `docs/rate-limiting-design.md`), but there is no account lockout, and the limit is per process | Medium |
 | No refresh tokens and no token revocation list; tokens stay valid until they expire, unless the account is deactivated | Low |
 | No password-strength policy for created users | Low |
 | Connections from `database.get_connection()`, now used only by `migrate.py` and tests, have no application-configured timeout (existing PostgreSQL server or session settings may still apply), so a migration run can hang if PostgreSQL is unreachable (the shared engine, used by every application request, has a connect timeout, a pool wait timeout and per-transaction statement and lock timeouts, but no network read timeout or keepalive, so a call can still hang if the server stops responding mid-query) | Low (reliability) |
