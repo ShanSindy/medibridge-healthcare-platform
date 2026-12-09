@@ -176,7 +176,7 @@ no credentials are stored in the code.
 | Dashboard | Synthetic: summary cards, charts, schedule, activity | **Live API** for admin and clinician: summary counts and daily trends for the sections the role may see, and API health. Other roles see an explanation and API health only |
 | Patients | Synthetic, read-only | **Live API**: server-side search and paging, profile, registration and editing (admin, clinician). Name, date of birth, gender and patient ID only |
 | Providers | Synthetic | **Live API**: name, specialty, email, phone, created date |
-| Appointments | Synthetic | Not connected: the page says so and shows no records |
+| Appointments | Synthetic, read-only | **Live API**: server-filtered, paged schedule (list and calendar); booking, rescheduling and cancelling for admin and scheduler; clinicians read only |
 | FHIR Explorer | Informational placeholder with static examples | **Live API**: read-only search and read of Patient, Practitioner and PractitionerRole, and the server's capability statement |
 | HL7 Integration | Informational placeholder with a static sample | **Live API** (administrators): message-processing metadata, newest first. Static pipeline and sample message stay, labelled as examples |
 | Audit Logs | Informational "planned feature" page | **Live API** for administrators: audit events with server-side filters and previous/next paging |
@@ -224,6 +224,46 @@ whole directory:
 
 Demo mode keeps the synthetic, read-only registry with its extra demo
 columns.
+
+## Appointments
+
+In API mode the Appointments page shows the real schedule from `GET /appointments`
+(admin, clinician and scheduler; any other role sees an access-denied state and no
+request is made). Demo mode keeps its synthetic calendar and list unchanged.
+
+- **List and calendar over one set of filters.** Status, provider and patient (chosen by
+  searching the directory on the server) filter both views; the list adds a date range.
+  The list is paged on the server (25 a page, total from `X-Total-Count`, names from
+  `include_details`). The calendar loads only the range it shows (a month grid, week or
+  day, converted to timezone-aware `starts_from` / `starts_before`), 100 at a time, at most
+  10 requests; if a period holds more it says "Showing the first N of T appointments in
+  this period". The unpaged list is never requested.
+- **Time zone.** Times are shown in the browser's zone, which is named in the list and
+  calendar. Every timestamp is sent as an ISO instant with an offset. A local time that the
+  clocks skip (spring change) is refused; a time that occurs twice (autumn change) uses the
+  earlier occurrence and the confirmation says which offset applies.
+- **Availability.** The backend has no availability data, so empty space in the calendar
+  never means a provider is free, and the calendar says so. A booking that overlaps another
+  scheduled appointment for the same provider is refused by the server (409); the form
+  keeps what was entered and explains it. No alternative times are suggested.
+- **Booking** (admin, scheduler): patient and provider are chosen from the directory, then a
+  confirmation step shows what will be booked before anything is sent.
+- **Rescheduling and cancelling** (admin, scheduler; scheduled appointments only). The
+  backend's `PUT` replaces status and reason as well as the times, so a reschedule reads the
+  appointment again just before writing and refuses one that is no longer scheduled at that
+  moment; otherwise it resends the status (`scheduled`) and reason it just read. The backend
+  has no conditional write, so a change made between that read and the update (for example a
+  concurrent cancellation) can still be overwritten, and in that rare case a just-cancelled
+  appointment could be reopened. Cancelling is idempotent and acts on the appointment's ID
+  from the list as loaded, without a fresh read, so an appointment that someone else has
+  moved since the list loaded is cancelled at its new time. The backend states no rules for
+  other status changes, so none are offered; completed and cancelled appointments are not
+  changed from the screen. Cancelling asks first and cannot be undone here.
+- **Unknown outcomes.** If a write gets no response, times out or fails with a server
+  error, the dialog says it could not confirm whether the change was saved, never resends,
+  keeps the submit disabled and offers to check the appointment (or refresh the schedule)
+  or start over.
+- **Clinicians** see the schedule without any change controls, with one line saying why.
 
 ## Providers
 
@@ -447,6 +487,9 @@ computed in jsdom and is excluded there):
   other tabs, storage failure
 - `lib/calendar.test.ts` — calendar date arithmetic (weeks, month grids, month clamping,
   view ranges and titles) and compact month-cell times
+- `pages/AppointmentsPage.api.test.tsx`, `api/appointments.mutations.test.ts` and
+  `lib/appointmentTime.test.ts` — API-mode appointments: filters and paging, the live calendar
+  range, booking, rescheduling, cancelling, unknown outcomes, permissions, sessions and time zones
 - `pages/AppointmentsPage.calendar.test.tsx` — the read-only appointment calendar: month,
   week and day views, keyboard movement between days, filters, details and the upcoming
   summary
@@ -548,8 +591,7 @@ Sign in again.
 
 ## Known limitations
 
-- Only the Dashboard, Patients and Providers pages use the API. Appointments,
-  FHIR Explorer, HL7 Integration and Audit Logs do not call the backend yet;
+- Only the Dashboard, Patients, Providers and Appointments pages use the API. FHIR Explorer, HL7 Integration and Audit Logs do not call the backend yet;
   their typed clients exist in `src/api/` but no page uses them.
 - The Providers page is read-only. Creating, editing and deleting providers
   is supported by the backend for admins but has no screen in the dashboard.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   addDays,
   compactTime,
@@ -15,6 +15,17 @@ import {
 import { cx, focusRing } from '../../lib/cx'
 import { durationMinutes, formatTime, formatTimeRange } from '../../lib/format'
 import type { AppointmentDetails, AppointmentStatus } from '../../types/domain'
+
+/**
+ * What the calendar needs to show an appointment. The demo's `AppointmentDetails` fits; live
+ * appointments have no visit mode, location or record number (the API does not store them), so
+ * those are optional and shown only when present.
+ */
+export type CalendarAppointment = Pick<
+  AppointmentDetails,
+  'id' | 'startsAt' | 'endsAt' | 'reason' | 'status' | 'patientName' | 'providerName' | 'providerSpecialty'
+> &
+  Partial<Pick<AppointmentDetails, 'patientMrn' | 'mode' | 'location'>>
 import { AppointmentStatusBadge } from '../domain/StatusBadges'
 import { Button } from '../ui/Button'
 import { Dialog, useDialogClose } from '../ui/Dialog'
@@ -45,7 +56,7 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const FULL_DATE = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 const SHORT_DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric' })
 
-function appointmentLabel(appointment: AppointmentDetails): string {
+function appointmentLabel(appointment: CalendarAppointment): string {
   return [
     formatTime(appointment.startsAt),
     appointment.patientName,
@@ -61,9 +72,21 @@ function countLabel(count: number): string {
 
 interface AppointmentCalendarProps {
   /** Already filtered; the calendar only arranges them by date. */
-  appointments: AppointmentDetails[]
+  appointments: CalendarAppointment[]
   /** The date treated as today. */
   today: Date
+  /** Called with the visible view and cursor on mount and whenever either changes (live data loads the visible range). */
+  onViewportChange?: (view: CalendarView, cursor: Date) => void
+  /** Names the zone times are shown in, replacing "your local time zone" (e.g. "America/New_York (UTC-04:00)"). */
+  zoneLabel?: string
+  /** Shown under the toolbar in every view, e.g. a note about what the calendar does not know. */
+  notice?: ReactNode
+  /** A refresh is running; the previous appointments stay on screen. */
+  busy?: boolean
+  /** Buttons for the details dialog; `closeDetails` closes it first (so focus returns to the appointment). */
+  detailActions?: (appointment: CalendarAppointment, closeDetails: () => void) => ReactNode
+  /** Replaces the "Read-only" line of the details dialog. */
+  detailsNote?: string
 }
 
 /**
@@ -73,13 +96,28 @@ interface AppointmentCalendarProps {
  * arrow keys (day / week), Home and End (week start / end) and Page Up / Page Down (month) move it.
  * The chosen day's appointments are listed beside the grid; each appointment opens its details.
  */
-export function AppointmentCalendar({ appointments, today }: AppointmentCalendarProps) {
+export function AppointmentCalendar({
+  appointments,
+  today,
+  onViewportChange,
+  zoneLabel,
+  notice,
+  busy = false,
+  detailActions,
+  detailsNote,
+}: AppointmentCalendarProps) {
   const [view, setView] = useState<CalendarView>('month')
   const [cursor, setCursor] = useState(() => today)
-  const [selected, setSelected] = useState<AppointmentDetails | null>(null)
+  const [selected, setSelected] = useState<CalendarAppointment | null>(null)
+
+  useEffect(() => {
+    onViewportChange?.(view, cursor)
+    // The callback is read when the viewport changes, not on every render of the parent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, cursor])
 
   const byDay = useMemo(() => {
-    const groups = new Map<string, AppointmentDetails[]>()
+    const groups = new Map<string, CalendarAppointment[]>()
     for (const appointment of [...appointments].sort((a, b) => a.startsAt.localeCompare(b.startsAt))) {
       const key = dayKey(new Date(appointment.startsAt))
       groups.set(key, [...(groups.get(key) ?? []), appointment])
@@ -96,7 +134,7 @@ export function AppointmentCalendar({ appointments, today }: AppointmentCalendar
   }).length
 
   return (
-    <div>
+    <div aria-busy={busy || undefined}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line-subtle px-5 py-4">
         <div className="flex items-center gap-1">
           <Button size="sm" onClick={() => setCursor(today)}>
@@ -110,11 +148,13 @@ export function AppointmentCalendar({ appointments, today }: AppointmentCalendar
             {title}
           </h2>
           <p className="text-xs text-ink-secondary">
-            {countLabel(inView).replace(/^no/, 'No')} in this {UNIT[view]} · times in your local time zone
+            {countLabel(inView).replace(/^no/, 'No')} in this {UNIT[view]} · times in {zoneLabel ?? 'your local time zone'}
           </p>
         </div>
         <SegmentedControl label="Calendar view" options={VIEW_OPTIONS} value={view} onChange={setView} />
       </div>
+
+      {notice}
 
       {view === 'month' && (
         <MonthView cursor={cursor} today={today} onDay={onDay} onMove={setCursor} onOpen={setSelected} />
@@ -122,7 +162,14 @@ export function AppointmentCalendar({ appointments, today }: AppointmentCalendar
       {view === 'week' && <WeekView cursor={cursor} today={today} onDay={onDay} onOpen={setSelected} />}
       {view === 'day' && <DayView date={cursor} appointments={onDay(cursor)} onOpen={setSelected} />}
 
-      {selected && <AppointmentDetailsDialog appointment={selected} onClose={() => setSelected(null)} />}
+      {selected && (
+        <AppointmentDetailsDialog
+          appointment={selected}
+          onClose={() => setSelected(null)}
+          actions={detailActions}
+          note={detailsNote}
+        />
+      )}
     </div>
   )
 }
@@ -150,9 +197,9 @@ function NavButton({ label, icon, onClick }: { label: string; icon: IconName; on
 interface MonthViewProps {
   cursor: Date
   today: Date
-  onDay: (date: Date) => AppointmentDetails[]
+  onDay: (date: Date) => CalendarAppointment[]
   onMove: (date: Date) => void
-  onOpen: (appointment: AppointmentDetails) => void
+  onOpen: (appointment: CalendarAppointment) => void
 }
 
 function MonthView({ cursor, today, onDay, onMove, onOpen }: MonthViewProps) {
@@ -293,7 +340,7 @@ function MonthView({ cursor, today, onDay, onMove, onOpen }: MonthViewProps) {
 }
 
 /** Visual summary inside a month cell; the day button's name and the day list carry the details. */
-function AppointmentChip({ appointment }: { appointment: AppointmentDetails }) {
+function AppointmentChip({ appointment }: { appointment: CalendarAppointment }) {
   const mark = STATUS_MARK[appointment.status]
   return (
     <span aria-hidden="true" className={cx('flex min-w-0 items-center gap-1 overflow-hidden rounded border px-1 py-0.5 text-xs whitespace-nowrap', mark.classes)}>
@@ -318,8 +365,8 @@ function WeekView({
 }: {
   cursor: Date
   today: Date
-  onDay: (date: Date) => AppointmentDetails[]
-  onOpen: (appointment: AppointmentDetails) => void
+  onDay: (date: Date) => CalendarAppointment[]
+  onOpen: (appointment: CalendarAppointment) => void
 }) {
   const days = Array.from({ length: 7 }, (_, index) => addDays(startOfWeek(cursor), index))
   return (
@@ -362,8 +409,8 @@ function DayView({
   onOpen,
 }: {
   date: Date
-  appointments: AppointmentDetails[]
-  onOpen: (appointment: AppointmentDetails) => void
+  appointments: CalendarAppointment[]
+  onOpen: (appointment: CalendarAppointment) => void
 }) {
   if (appointments.length === 0) {
     return (
@@ -399,8 +446,8 @@ function AppointmentItem({
   compact = false,
   showTime = true,
 }: {
-  appointment: AppointmentDetails
-  onOpen: (appointment: AppointmentDetails) => void
+  appointment: CalendarAppointment
+  onOpen: (appointment: CalendarAppointment) => void
   compact?: boolean
   /** The day view shows the time beside the item, so the item omits it (the button's name keeps it). */
   showTime?: boolean
@@ -440,7 +487,7 @@ function AppointmentItem({
         {!compact && <span className="block truncate text-xs text-ink-secondary">{appointment.reason ?? 'No reason recorded'}</span>}
         <span className="block truncate text-xs text-ink-secondary">
           {appointment.providerName}
-          {!compact && ` · ${appointment.location}`}
+          {!compact && appointment.location && ` · ${appointment.location}`}
         </span>
       </span>
     </button>
@@ -451,7 +498,17 @@ function AppointmentItem({
 /* Details                                                             */
 /* ------------------------------------------------------------------ */
 
-function AppointmentDetailsDialog({ appointment, onClose }: { appointment: AppointmentDetails; onClose: () => void }) {
+function AppointmentDetailsDialog({
+  appointment,
+  onClose,
+  actions,
+  note = 'Read-only. Booking, rescheduling and cancelling are not available in this release.',
+}: {
+  appointment: CalendarAppointment
+  onClose: () => void
+  actions?: AppointmentCalendarProps['detailActions']
+  note?: string
+}) {
   const start = new Date(appointment.startsAt)
   return (
     <Dialog
@@ -459,7 +516,7 @@ function AppointmentDetailsDialog({ appointment, onClose }: { appointment: Appoi
       subtitle={`${FULL_DATE.format(start)} · ${formatTimeRange(appointment.startsAt, appointment.endsAt)}`}
       closeLabel="Close appointment details"
       onClose={onClose}
-      footer={<CloseButton />}
+      footer={<DetailsFooter appointment={appointment} actions={actions} />}
     >
       <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
         <dt className="text-ink-muted">Status</dt>
@@ -474,7 +531,7 @@ function AppointmentDetailsDialog({ appointment, onClose }: { appointment: Appoi
         <dt className="text-ink-muted">Patient</dt>
         <dd className="text-ink">
           {appointment.patientName}
-          <span className="block font-mono text-xs text-ink-secondary">{appointment.patientMrn}</span>
+          {appointment.patientMrn && <span className="block font-mono text-xs text-ink-secondary">{appointment.patientMrn}</span>}
         </dd>
         <dt className="text-ink-muted">Provider</dt>
         <dd className="text-ink">
@@ -483,20 +540,33 @@ function AppointmentDetailsDialog({ appointment, onClose }: { appointment: Appoi
         </dd>
         <dt className="text-ink-muted">Reason</dt>
         <dd className="text-ink">{appointment.reason ?? 'Not recorded'}</dd>
-        <dt className="text-ink-muted">Visit</dt>
-        <dd className="inline-flex items-center gap-1.5 text-ink">
-          <Icon name={appointment.mode === 'telehealth' ? 'video' : 'pin'} className="size-4 text-ink-muted" />
-          {appointment.mode === 'telehealth' ? 'Telehealth' : `In person · ${appointment.location}`}
-        </dd>
+        {appointment.mode && (
+          <>
+            <dt className="text-ink-muted">Visit</dt>
+            <dd className="inline-flex items-center gap-1.5 text-ink">
+              <Icon name={appointment.mode === 'telehealth' ? 'video' : 'pin'} className="size-4 text-ink-muted" />
+              {appointment.mode === 'telehealth' ? 'Telehealth' : `In person · ${appointment.location}`}
+            </dd>
+          </>
+        )}
       </dl>
-      <p className="mt-4 border-t border-line-subtle pt-3 text-xs text-ink-muted">
-        Read-only. Booking, rescheduling and cancelling are not available in this release.
-      </p>
+      <p className="mt-4 border-t border-line-subtle pt-3 text-xs text-ink-muted">{note}</p>
     </Dialog>
   )
 }
 
-function CloseButton() {
+function DetailsFooter({
+  appointment,
+  actions,
+}: {
+  appointment: CalendarAppointment
+  actions: AppointmentCalendarProps['detailActions']
+}) {
   const close = useDialogClose()
-  return <Button onClick={close}>Close</Button>
+  return (
+    <>
+      {actions?.(appointment, close)}
+      <Button onClick={close}>Close</Button>
+    </>
+  )
 }
