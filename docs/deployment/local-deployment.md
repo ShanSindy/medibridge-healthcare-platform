@@ -63,8 +63,8 @@ connecting address, and the API trusts it only from the proxy's fixed address (`
 
 ## 5. Secrets
 
-`scripts/make_local_secrets.py` writes four random values into `./secrets/` (git-ignored and excluded from
-images): the PostgreSQL superuser password, the two role passwords and the JWT signing key. Compose mounts them
+`scripts/make_local_secrets.py` writes four random values into `./secrets/` (a 0700 directory, git-ignored and
+excluded from images; the files are 0644 so the non-root container user can read them, see `static-review.md` S5): the PostgreSQL superuser password, the two role passwords and the JWT signing key. Compose mounts them
 under `/run/secrets/`; `deploy/entrypoint.sh` reads `DB_PASSWORD_FILE` and `JWT_SECRET_KEY_FILE` into the
 environment the application expects and never prints a value. The application's production checks
 (strong signing key, non-empty password) therefore still apply. Rotation: delete a file, rerun the script,
@@ -81,7 +81,7 @@ privileges; nothing else). `deploy/db/post-migrate.sql` then removes the applica
 
 ## 7. Operations
 
-**Migrations.** `migrate` runs `alembic upgrade head` on every `docker compose up`. A failing migration stops
+**Migrations.** `migrate` runs `alembic -x expected_database=medibridge upgrade head` on every `docker compose up` (the migration tool refuses to run without that argument). A failing migration stops
 the start before the API runs. There is no downgrade; a schema change must be backward compatible for one
 release (see the appointment migration's note), and a destructive change is split across releases.
 
@@ -117,7 +117,7 @@ are created by an operator), login is limited to 10 per minute per client addres
 | The real API in production mode as the restricted role: user creation, `/ready`, login, a patient write with its audit event, list | **Verified locally** (same run) |
 | Backup with `pg_dump -Fc` and restore with `pg_restore` into a new database: row counts, schema version, ownership and privileges identical; the API runs against the restored database; elapsed time 0.4 s and 0.5 s for a database of 26 KB | **Verified locally**, 12 of 12 checks, evidence `real-restore-verification`; times are for a tiny synthetic database and say nothing about larger ones |
 | Application production start-up checks, readiness, rate limiting, frontend build separation | **Verified locally** by the existing test suite and earlier runs |
-| `compose.yaml`, `deploy/api.Dockerfile`, `deploy/web.Dockerfile`, nginx configuration, `entrypoint.sh`, `10-roles.sh` | **Not built or run**: no container runtime and no nginx on the development machine. Written with care and read-reviewed only; expect small fixes on first run |
+| `compose.yaml`, `deploy/api.Dockerfile`, `deploy/web.Dockerfile`, nginx configuration, `entrypoint.sh`, `10-roles.sh` | **Not built or run**: no container runtime and no nginx on the development machine. A static review (`static-review.md`) found and fixed three high-severity defects (migration command, database readiness check, line endings); expect more on first run |
 | Network isolation, port binding, read-only filesystems, capability drops, healthchecks | **Not verified** (needs a container engine) |
 | Header scan of the served site | **Not verified** |
 

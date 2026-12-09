@@ -1,0 +1,22 @@
+# Used instead of the root .dockerignore when building deploy/api.Dockerfile (BuildKit).
+.git
+.github
+.claude
+.venv
+**/__pycache__
+**/*.pyc
+.env
+.env.*
+!.env.example
+.pytest_cache
+.coverage
+htmlcov
+frontend
+tests
+docs
+secrets
+backups
+compose.yaml
+test_audit_manual.py
+verify_user_creation.py
+CLAUDE.local.md

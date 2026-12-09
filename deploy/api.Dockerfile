@@ -17,7 +17,7 @@ RUN pip install -r requirements-migrations.txt
 COPY . .
 USER 10001
 ENTRYPOINT ["sh", "/app/deploy/entrypoint.sh"]
-CMD ["alembic", "upgrade", "head"]
+CMD ["alembic", "-x", "expected_database=medibridge", "upgrade", "head"]
 
 # --- api: runtime dependencies only ---------------------------------------------------------
 FROM base AS api
