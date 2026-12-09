@@ -1,0 +1,70 @@
+# Optional, zero-cost local observability: probes the running stack from outside the application.
+#
+#   docker compose -f compose.yaml -f compose.observability.yaml up -d
+#
+# NOT RUN: there is no container tooling on the development machine yet. Image tags below were
+# chosen from memory of recent releases; check each against the project's release page before
+# the first run and pin the digest you tested. Nothing here needs an account or payment, and none of
+# it changes the application (no metrics library, no new runtime dependency).
+#
+# blackbox_exporter probes /ready and /health (and the web page) over the internal network;
+# Prometheus keeps the results on a local volume and evaluates alerts.yml; Grafana shows them.
+# Only Grafana is published, on 127.0.0.1:3000. Prometheus has no published port.
+
+services:
+  blackbox:
+    image: prom/blackbox-exporter:v0.25.0
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./deploy/observability/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+    depends_on: [blackbox]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana-oss:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+    secrets: [grafana_admin_password]
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # backend reaches Prometheus; edge is what lets the published port work (backend is internal).
+    networks: [backend, edge]
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+volumes:
+  promdata: {}
+  grafanadata: {}
+
+secrets:
+  grafana_admin_password: { file: ./secrets/grafana_admin_password }

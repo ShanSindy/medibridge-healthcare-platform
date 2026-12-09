@@ -1,0 +1,33 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # The probe targets are the stack's own services on the internal network.
+  - job_name: medibridge-probe
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["http://api:8000/ready"]
+        labels: { check: ready }
+      - targets: ["http://api:8000/health"]
+        labels: { check: health }
+      - targets: ["http://web:8080/"]
+        labels: { check: web }
+      - targets: ["http://web:8080/api/ready"]
+        labels: { check: ready_via_proxy }
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

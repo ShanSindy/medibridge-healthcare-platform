@@ -1,6 +1,7 @@
 # Files copied into Linux containers or mounted into them must keep LF line endings, whatever
 # core.autocrlf is on the machine that checks them out (a CRLF shell script fails inside a container).
 compose.yaml text eol=lf
+compose.*.yaml text eol=lf
 .dockerignore text eol=lf
 deploy/** text eol=lf
 *.sh text eol=lf

@@ -1,0 +1,30 @@
+# Local alert rules. Without an Alertmanager they only show as "firing" in Prometheus and Grafana;
+# nothing pages anyone (no paid or hosted service is used).
+groups:
+  - name: medibridge
+    rules:
+      - alert: NotReady
+        expr: probe_success{check="ready"} == 0
+        for: 3m
+        labels: { severity: page }
+        annotations:
+          summary: "/ready has failed for 3 minutes"
+          runbook: "docs/operations/runbooks-and-incident-templates.md, 'Not ready'"
+      - alert: LivenessFailing
+        expr: probe_success{check="health"} == 0
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: "/health has failed for 1 minute (the API process is down or unreachable)"
+      - alert: WebFailing
+        expr: probe_success{check=~"web|ready_via_proxy"} == 0
+        for: 2m
+        labels: { severity: ticket }
+        annotations:
+          summary: "The web proxy or its route to the API is failing"
+      - alert: SlowReadiness
+        expr: probe_duration_seconds{check="ready"} > 1
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "/ready takes over a second: database slow or the pool is under pressure"
