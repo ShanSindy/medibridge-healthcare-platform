@@ -389,12 +389,13 @@ uvicorn main:app --port 8000
 | URL | Purpose |
 |---|---|
 | <http://localhost:8000/health> | Liveness: `{"status":"healthy","service":"MediBridge API"}` |
+| <http://localhost:8000/ready> | Readiness: `{"status":"ready"}`, or `503 {"status":"unavailable"}` when the database check fails |
 | <http://localhost:8000/docs> | Swagger UI |
 | <http://localhost:8000/redoc> | ReDoc |
 | <http://localhost:8000/openapi.json> | OpenAPI schema |
 
 `/health` only shows that the application process is running. It does not check the
-database; the first request that needs PostgreSQL does.
+database. `/ready` does: it runs one read-only `SELECT 1` and answers `503` when that fails.
 
 To check the database and your user together, sign in: in Swagger UI, open
 `POST /auth/login`, choose **Try it out** and enter the username and password from step 6.
@@ -436,7 +437,7 @@ API; the [frontend README](../frontend/README.md) explains each mode.
 | `migrate.py` fails at `005_prevent_appointment_overlaps.sql` | The role cannot create `btree_gist`, or the extension files are not installed. Check database ownership (step 3) and the PostgreSQL contrib package |
 | `permission denied for schema public` during migrations | The role does not own the database. Recreate it with `OWNER medibridge_app` (step 3) |
 | A request hangs instead of failing when PostgreSQL is down | Known limitation: connections are opened without a timeout. Check that PostgreSQL is running and the `DB_*` settings are correct, then stop the request |
-| `/health` is fine but other requests fail | `/health` does not check the database. Check PostgreSQL and the `DB_*` settings |
+| `/health` is fine but other requests fail | `/health` does not check the database; `/ready` does (it answers 503). Check PostgreSQL and the `DB_*` settings |
 | `.venv\Scripts\Activate.ps1` is blocked by execution policy | Run the environment's interpreter directly instead, for example `.venv\Scripts\python -m pip ...` and `.venv\Scripts\python migrate.py` |
 | `401 Incorrect username or password` | Wrong credentials, an inactive account, or a user created in a different database (check the target printed by `provision_user.py`) |
 | The browser shows CORS errors | Use `VITE_API_BASE_URL=/api` so requests go through the Vite proxy, or add the dashboard's exact origin to the backend's `CORS_ALLOWED_ORIGINS` ([security](security.md)) |

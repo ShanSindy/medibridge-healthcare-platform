@@ -35,6 +35,17 @@ CONTRACT = [
     ("GET", "/health", "health_check", "health_check_health_get", PUBLIC, None, None, (), ["200"]),
     (
         "GET",
+        "/ready",
+        "readiness_check",
+        "readiness_check_ready_get",
+        PUBLIC,
+        None,
+        None,
+        (),
+        ["200"],
+    ),
+    (
+        "GET",
         "/audit-logs",
         "list_audit_logs",
         "list_audit_logs_audit_logs_get",
@@ -379,6 +390,7 @@ FRAMEWORK_ROUTES = {
 PROBES = {
     ("GET", "/"): ("/", {}, 200),
     ("GET", "/health"): ("/health", {}, 200),
+    ("GET", "/ready"): ("/ready", {}, 200),
     ("GET", "/audit-logs"): ("/audit-logs", {}, 200),
     ("GET", "/patients"): ("/patients", {}, 200),
     ("GET", "/patients/{patient_id}"): ("/patients/999999", {}, 404),
@@ -458,8 +470,8 @@ def _contract_id(entry):
 
 def test_contract_table_is_complete_and_unique():
     keys = [(m, p) for m, p, *_ in CONTRACT]
-    assert len(keys) == 32
-    assert len(set(keys)) == 32
+    assert len(keys) == 33
+    assert len(set(keys)) == 33
     assert set(keys) == set(PROBES)
 
 
@@ -471,7 +483,7 @@ def test_framework_routes_are_present_and_separate():
     routes = _effective_routes()
     framework = {(c.path, c.name) for c in routes if not isinstance(c.original_route, APIRoute)}
     assert framework == FRAMEWORK_ROUTES
-    assert len(routes) == 32 + 4
+    assert len(routes) == 33 + 4
 
 
 @pytest.mark.parametrize("entry", CONTRACT, ids=_contract_id)

@@ -16,7 +16,7 @@ connections, if a request ever created the engine.
 
 | Router module | Operations | Persistence path |
 |---|---|---|
-| [routers/system.py](../routers/system.py) | `GET /`, `GET /health` | None |
+| [routers/system.py](../routers/system.py) | `GET /`, `GET /health`, `GET /ready` (database readiness, [readiness.py](../readiness.py)) | `readiness` → shared engine, read-only |
 | [routers/auth.py](../routers/auth.py) | login, current user, admin check | `auth_service` → `user_service` |
 | [routers/audit_logs.py](../routers/audit_logs.py) | `GET /audit-logs` (optional exact filters, created-time bounds, paging) | `audit_service` (shared SQLAlchemy engine) |
 | [routers/patients.py](../routers/patients.py) | Patient CRUD and the directory list search (filters and paging, `X-Total-Count`) | Reads: `patient_service` (shared SQLAlchemy engine). Writes: SQLAlchemy Core in `db_engine.write_transaction()` in the handlers, audit rows via `audit.log_audit_event` on the same connection |
@@ -209,7 +209,7 @@ sequenceDiagram
     end
 ```
 
-Public routes (`/`, `/health`, `/fhir/metadata`, `/auth/login`) have no authentication
+Public routes (`/`, `/health`, `/ready`, `/fhir/metadata`, `/auth/login`) have no authentication
 dependency. `/auth/me` needs only a valid token; `/auth/admin-check` checks the `admin`
 role directly. All other routes check a named permission.
 
