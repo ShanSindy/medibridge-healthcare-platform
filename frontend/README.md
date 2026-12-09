@@ -37,10 +37,10 @@ Open the URL Vite prints (usually http://localhost:5173). The app starts in
 
 The data source is chosen at build/start time with `VITE_DATA_SOURCE`.
 
-| Mode | Value | Dashboard, Patients and Providers | Everything else |
+| Mode | Value | Data pages | Settings |
 |---|---|---|---|
-| Demo (default) | `demo` or unset | Synthetic records | Synthetic records |
-| API | `api` | Live `GET /dashboard/summary` and `GET /dashboard/trends` (admin, clinician), `GET /patients`, `GET /providers` and `GET /health` (sign-in required for records) | Not connected yet; no records shown |
+| Demo (default) | `demo` or unset | Synthetic records, examples and notices; no network access | Saved in the browser |
+| API | `api` | Live data on the Dashboard, Patients, Providers, Appointments, FHIR Explorer, HL7 Integration and Audit Logs pages (sign-in required; what each page offers follows the signed-in role, see "What uses real data" below); API health is checked without sign-in | Saved in the browser |
 
 Any value other than `api` falls back to demo mode. The top bar always shows
 which mode is active.
@@ -177,9 +177,9 @@ no credentials are stored in the code.
 | Patients | Synthetic, read-only | **Live API**: server-side search and paging, profile, registration and editing (admin, clinician). Name, date of birth, gender and patient ID only |
 | Providers | Synthetic | **Live API**: name, specialty, email, phone, created date |
 | Appointments | Synthetic, read-only | **Live API**: server-filtered, paged schedule (list and calendar); booking, rescheduling and cancelling for admin and scheduler; clinicians read only |
-| FHIR Explorer | Informational placeholder with static examples | **Live API**: read-only search and read of Patient, Practitioner and PractitionerRole, and the server's capability statement |
-| HL7 Integration | Informational placeholder with a static sample | **Live API** (administrators): message-processing metadata, newest first. Static pipeline and sample message stay, labelled as examples |
-| Audit Logs | Informational "planned feature" page | **Live API** for administrators: audit events with server-side filters and previous/next paging |
+| FHIR Explorer | Static examples with a demo-mode notice | **Live API**: read-only search and read of Patient, Practitioner and PractitionerRole, and the server's capability statement |
+| HL7 Integration | A static sample with a demo-mode notice | **Live API** (administrators): message-processing metadata, newest first. Static pipeline and sample message stay, labelled as examples |
+| Audit Logs | A demo-mode notice with an empty table; nothing is fabricated | **Live API** for administrators: audit events with server-side filters and previous/next paging |
 | Settings | Saved in the browser only | Saved in the browser only |
 
 A failed API request is always shown as an error with a retry button. Demo
@@ -591,8 +591,9 @@ Sign in again.
 
 ## Known limitations
 
-- Only the Dashboard, Patients, Providers and Appointments pages use the API. FHIR Explorer, HL7 Integration and Audit Logs do not call the backend yet;
-  their typed clients exist in `src/api/` but no page uses them.
+- In an API-mode build the Dashboard, Patients, Providers, Appointments, FHIR Explorer, HL7 Integration and Audit Logs pages read live data. Only
+  Settings, which is saved in the browser, does not. Each page is limited to the operations the backend supports and to what the signed-in role may
+  read; the sections above give the limits of each.
 - The Providers page is read-only. Creating, editing and deleting providers
   is supported by the backend for admins but has no screen in the dashboard.
 - Provider and patient name searches match the beginning of a name only;

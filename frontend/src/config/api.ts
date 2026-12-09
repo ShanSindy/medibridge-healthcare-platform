@@ -4,7 +4,7 @@
  * `VITE_DATA_SOURCE` selects the data source, fixed at build time (see vite.config.ts):
  *   - `demo` (default): synthetic in-browser data, no network access.
  *   - `api`: the MediBridge FastAPI backend at `VITE_API_BASE_URL`. The build contains no
- *     synthetic datasets; pages not yet connected to the API say so instead of showing data.
+ *     synthetic datasets; what each page shows depends on the signed-in role.
  */
 
 export type DataSource = 'demo' | 'api'

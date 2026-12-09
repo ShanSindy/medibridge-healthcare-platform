@@ -72,22 +72,22 @@ function ApiAudit({ user }: { user: AuthUser | null }) {
 function PlannedAuditPage() {
   return (
     <div className="space-y-6">
-      <Callout title="Planned feature — audit events are not loaded" tone="info">
-        The backend records audit events and exposes them at <code className="font-mono">GET /audit-logs</code> for
-        administrators with the <code className="font-mono">audit:read</code> permission. This page will display them
-        once dashboard authentication is in place. No audit data is shown or fabricated here.
+      <Callout title="Demo mode — audit events are not loaded" tone="info">
+        In an API-mode build, administrators with the <code className="font-mono">audit:read</code> permission see the
+        backend&apos;s audit events here (<code className="font-mono">GET /audit-logs</code>). This demo build sends no
+        requests, and no audit data is shown or fabricated.
       </Callout>
 
       <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_22rem]">
         <Card title="Audit events" description="Security and data-access history" bodyClassName="p-0">
           <div
             role="region"
-            aria-label="Audit events (not yet connected)"
+            aria-label="Audit events (demo mode: none loaded)"
             tabIndex={0}
             className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
           >
             <table className="w-full min-w-[720px] table-fixed text-left text-sm">
-              <caption className="sr-only">Audit events (not yet connected)</caption>
+              <caption className="sr-only">Audit events (demo mode: none loaded)</caption>
               <thead>
                 <tr className="border-b border-line bg-surface-sunken">
                   {COLUMNS.map((column) => (

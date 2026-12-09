@@ -167,10 +167,10 @@ export function FhirExplorerPage() {
 function DemoFhirView() {
   return (
     <div className="space-y-6">
-      <Callout title="Planned feature — not connected" tone="info">
-        The MediBridge backend already serves several HL7® FHIR® R4 endpoints. This explorer will let administrators
-        query them from the dashboard once authentication and API integration are added. No requests are sent from
-        this page today.
+      <Callout title="Demo mode — no requests are sent" tone="info">
+        The MediBridge backend serves several HL7® FHIR® R4 endpoints. In an API-mode build, this explorer queries
+        them for signed-in users, within the resources their role may read. This demo build sends no requests; the
+        examples below are static.
       </Callout>
       <ExamplesSection live={false} />
     </div>
