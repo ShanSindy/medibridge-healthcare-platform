@@ -102,8 +102,8 @@ The development machine has no container runtime, so **the Dockerfile has not be
 CI building it is acceptance criterion A1. The `.dockerignore` excludes `tests`, so the image cannot run
 the test suite.
 
-Observation for review: `requirements.txt` includes `pytest` and `httpx`. They are test tools and
-would ship in the image. Moving them to `requirements-dev.txt` is a separate change that needs approval.
+`requirements.txt` holds only runtime dependencies. `pytest` and `httpx` (the test client) live in
+`requirements-dev.txt`, so they are not installed in the image.
 
 ## 8. Deploy and rollback
 

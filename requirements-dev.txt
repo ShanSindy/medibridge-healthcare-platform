@@ -3,6 +3,8 @@
 -r requirements-migrations.txt
 
 ruff==0.17.6
+pytest==9.2.0
+httpx==0.28.1  # FastAPI's TestClient
 pytest-cov==7.1.0
 coverage==7.17.3
 pip-audit==2.10.1
