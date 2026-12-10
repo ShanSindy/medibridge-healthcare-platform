@@ -43,5 +43,5 @@ done.
 
 1. Scan the pinned images with a free scanner and record the output unedited.
 2. Run an OWASP ZAP baseline scan against the local stack and record the output unedited.
-3. Decide on account lockout and on auditing reads and sign-ins (open decisions in docs/security.md).
+3. Revisit permanent account lockout and the auditing of reads and sign-ins, both deferred on 2026-12-10.
 4. Consider protecting `main` so that the CI checks are required.

@@ -4,7 +4,10 @@ Supersedes the Phase 7 to 9 plan that assumed a cloud account. Rule: no paid res
 payment information, and no free-tier or credit allowance that can turn into a charge. The AWS design is kept as a
 hypothetical reference only (`docs/deployment/reference-architecture.md`).
 
-Status key: done / not started / needs a person.
+Status key: done / not started / deferred / needs a person.
+
+**Closed on 2026-12-10:** the engineering work of Phases 7 to 9 is complete and application feature development is
+frozen. What remains is human verification, demonstration and portfolio preparation.
 
 ## Phase 7: reproducible local deployment
 
@@ -18,7 +21,7 @@ Status key: done / not started / needs a person.
 | 7.6 | Free tooling checklist, free hosting evaluation | done (documents; nothing published) |
 | 7.7 | First real container run and results | done (`docs/deployment/first-run-verification.md`) |
 | 7.8 | Pin the tested image digests | done (`docs/deployment/image-updates.md`) |
-| 7.9 | Optional: demo-mode static site on GitHub Pages | not started; needs approval and a visibility decision |
+| 7.9 | Optional: demo-mode static site on GitHub Pages | deferred (2026-12-10) |
 
 ## Phase 8: operations and reliability, locally
 
@@ -32,7 +35,7 @@ Status key: done / not started / needs a person.
 | 8.6 | Two-hour soak | done once locally at a light load |
 | 8.7 | Containerized backup and restore | done |
 | 8.8 | Runbooks | done; drilled once by their author |
-| 8.9 | Request identifiers and application metrics | not started; metrics need an approved dependency |
+| 8.9 | Request identifiers and application metrics | deferred (2026-12-10) |
 
 ## Phase 9: portfolio presentation
 
@@ -53,7 +56,9 @@ Done: requiring `version` on cancel, CIDR in `TRUSTED_PROXY_IPS`, runtime and te
 `Retry-After` for temporary database unavailability (connection lost during a commit stays 500 on purpose).
 Decided: readiness stays "can serve requests", not "database is up"; the API stays one worker process (the rate limiter is
 per process).
-Still with the maintainer: reason-only edits on completed visits, account lockout, keyset paging, read auditing.
+Deferred (2026-12-10): permanent account lockout, expanded auditing of reads and sign-ins, application metrics
+dependencies and the GitHub Pages demonstration. A frozen database still giving one 504 is kept as a documented
+limitation. Not yet decided: reason-only edits on completed visits and keyset paging.
 
 ## Remaining-work checklist
 
@@ -64,10 +69,10 @@ Needs a person:
 - [ ] Rehearse `docs/portfolio/demo-script.md`; record it if wanted.
 - [ ] Repository settings: decide on branch protection and required checks.
 
-Needs a decision before work starts:
+Not planned while feature development is frozen (deferred items are listed above):
 
-- [ ] Application metrics (an approved dependency) and alert notification.
+- [ ] Alert notification.
 - [ ] Request identifiers in logs and responses.
-- [ ] Account lockout; auditing reads and sign-ins; keyset paging; reason-only edits on completed visits.
+- [ ] Keyset paging; reason-only edits on completed visits.
 - [ ] Scaling beyond one worker: needs a shared rate-limit store first.
 - [ ] Image vulnerability scanning in CI.
