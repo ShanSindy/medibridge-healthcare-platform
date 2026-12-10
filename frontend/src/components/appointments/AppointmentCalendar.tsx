@@ -271,24 +271,25 @@ function MonthView({ cursor, today, onDay, onMove, onOpen }: MonthViewProps) {
                         onClick={() => onMove(date)}
                         onKeyDown={onKeyDown}
                         className={cx(
-                          'flex h-16 w-full flex-col items-stretch gap-1 overflow-hidden p-1.5 text-left transition-colors lg:h-28 lg:p-2',
+                          'flex h-16 w-full flex-col items-stretch gap-1 overflow-hidden p-0.5 text-left transition-colors sm:p-1.5 lg:h-28 lg:p-2',
                           'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
                           isSelected ? 'bg-accent-subtle' : 'hover:bg-surface-hover',
                           outside && !isSelected && 'bg-surface-sunken',
                         )}
                       >
                         <span className="sr-only">{`${FULL_DATE.format(date)}${isToday ? ', today' : ''}, ${countLabel(items.length)}`}</span>
-                        <span aria-hidden="true" className="flex items-center justify-between gap-1">
+                        {/* Narrow columns cannot hold the day and its count side by side, so they stack until `sm`. */}
+                        <span aria-hidden="true" className="flex flex-col items-center gap-0.5 sm:flex-row sm:justify-between sm:gap-1">
                           <span
                             className={cx(
-                              'inline-flex size-7 items-center justify-center rounded-full text-sm tabular-nums',
+                              'inline-flex size-7 shrink-0 items-center justify-center rounded-full text-sm tabular-nums',
                               isToday ? 'bg-accent font-semibold text-ink-inverse' : outside ? 'text-ink-muted' : 'text-ink',
                             )}
                           >
                             {date.getDate()}
                           </span>
                           {items.length > 0 && (
-                            <span aria-hidden="true" className="rounded-full px-1.5 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-line lg:hidden">
+                            <span aria-hidden="true" className="rounded-full px-1 text-xs font-medium sm:px-1.5 text-ink-secondary tabular-nums ring-1 ring-line lg:hidden">
                               {items.length}
                             </span>
                           )}
