@@ -74,6 +74,9 @@ services:
     secrets: [db_migrator_password]
     volumes:
       - ./deploy/db/post-migrate.sql:/opt/medibridge/post-migrate.sql:ro
+    # This container only runs psql. Without a mount here the image's declared data volume
+    # becomes an anonymous volume that `docker compose down` leaves behind.
+    tmpfs: [/var/lib/postgresql]
     depends_on:
       migrate: { condition: service_completed_successfully }
     cap_drop: [ALL]
