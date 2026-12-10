@@ -13,6 +13,7 @@ const weekdayFormatter = new Intl.DateTimeFormat(LOCALE, {
   weekday: 'short',
   month: 'short',
   day: 'numeric',
+  year: 'numeric',
 })
 const longDateFormatter = new Intl.DateTimeFormat(LOCALE, {
   weekday: 'long',
