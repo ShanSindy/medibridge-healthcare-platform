@@ -31,6 +31,8 @@ flowchart LR
   end
   subgraph backend[backend network: internal, no internet]
     web -- "/api/* (prefix removed)" --> api[api: uvicorn + FastAPI]
+  end
+  subgraph data[data network: internal, no internet]
     api -- "app role" --> db[(db: PostgreSQL 18)]
     migrate[migrate: alembic, migrator role] --> db
     post[post-migrate: psql] --> db
@@ -47,8 +49,9 @@ when `GET /ready` is 200), then `web`.
 |---|---|
 | Host to stack | one published port, `127.0.0.1:8080`, so other machines cannot connect |
 | Proxy to API | `backend` network is internal; the API has no published port |
-| API to database | internal network; the application role only |
-| Containers to the internet | none from `backend`; `web` sits on `edge` for the published port only |
+| Proxy to database | no shared network: `db` is on `data`, which `web` does not join |
+| API to database | internal `data` network; the application role only; passwords are required over TCP, also on loopback inside the container |
+| Containers to the internet | none from `backend` or `data`; `web` is also on `edge` for the published port, so it alone does have outbound access |
 | Image contents | non-root users, read-only root filesystems with a `/tmp` tmpfs, all capabilities dropped, `no-new-privileges`; no secrets or `.env` in images |
 
 ## 4. Same-origin routing and headers

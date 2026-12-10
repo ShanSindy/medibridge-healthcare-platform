@@ -25,6 +25,8 @@ flowchart TB
   end
   subgraph backend["backend network (internal, no outbound)"]
     web --> api["api (uvicorn, non-root)"]
+  end
+  subgraph data["data network (internal, no outbound)"]
     api --> db[("db (postgres:18)")]
     migrate["migrate (alembic, migrator role)"] --> db
     post["post-migrate (grants to app role)"] --> db
