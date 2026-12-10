@@ -12,7 +12,7 @@
 
 services:
   blackbox:
-    image: prom/blackbox-exporter:v0.30.0
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
     command: ["--config.file=/etc/blackbox/blackbox.yml"]
     volumes:
       - ./deploy/observability/blackbox.yml:/etc/blackbox/blackbox.yml:ro
@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
 
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -39,7 +39,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana-oss:13.0.2
+    image: grafana/grafana-oss:13.0.2@sha256:5dad0df181cb644a14e13617b913b261a54f7d4fd4510721dba420929f35bea2
     environment:
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -67,7 +67,7 @@ services:
   # The only way in from the host: a static-config nginx that forwards 127.0.0.1:3000 to Grafana. It is the one
   # observability container on "edge" (needed for a published port), and it has no secrets and no data.
   grafana-proxy:
-    image: nginxinc/nginx-unprivileged:1.30-alpine
+    image: nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
     volumes:
       - ./deploy/observability/grafana-proxy.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
