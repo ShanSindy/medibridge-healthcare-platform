@@ -305,6 +305,8 @@ Expected: a non-zero file size (tens of kilobytes); the row counts, which you wr
 ```powershell
 docker compose cp backups/medibridge-first-run.dump db:/tmp/restore.dump
 docker compose exec -T db psql -U postgres -c 'CREATE DATABASE medibridge_restore OWNER medibridge_migrator'
+docker compose exec -T db psql -U postgres -c 'REVOKE ALL ON DATABASE medibridge_restore FROM PUBLIC'
+docker compose exec -T db psql -U postgres -c 'GRANT CONNECT ON DATABASE medibridge_restore TO medibridge_migrator, medibridge_app'
 docker compose exec -T db pg_restore -U postgres --exit-on-error -d medibridge_restore /tmp/restore.dump
 docker compose exec -T db psql -U postgres -d medibridge_restore -tAc 'select version_num from alembic_version'
 docker compose exec -T db psql -U postgres -d medibridge_restore -tAc 'select (select count(*) from patients), (select count(*) from users), (select count(*) from audit_logs)'

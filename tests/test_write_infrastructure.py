@@ -161,6 +161,24 @@ def test_keepalive_timing_with_keepalives_disabled_is_refused():
         db_engine.keepalive_settings({"DB_KEEPALIVES": "0", "DB_KEEPALIVES_IDLE_SECONDS": "30"})
 
 
+def test_the_tcp_user_timeout_becomes_milliseconds_for_libpq():
+    # Bounds how long sent data may stay unacknowledged, so a request on a pooled
+    # connection does not outlive a vanished network.
+    assert db_engine.keepalive_settings({"DB_TCP_USER_TIMEOUT_SECONDS": "15"}) == {
+        "tcp_user_timeout": 15000
+    }
+    # Independent of keepalives, so disabling those does not conflict with it.
+    assert db_engine.keepalive_settings(
+        {"DB_KEEPALIVES": "0", "DB_TCP_USER_TIMEOUT_SECONDS": "15"}
+    ) == {"keepalives": 0, "tcp_user_timeout": 15000}
+
+
+@pytest.mark.parametrize("value", ["0", "601", "1.5"])
+def test_an_invalid_tcp_user_timeout_is_refused(value):
+    with pytest.raises(db_engine.DatabaseConfigurationError, match="DB_TCP_USER_TIMEOUT_SECONDS"):
+        db_engine.keepalive_settings({"DB_TCP_USER_TIMEOUT_SECONDS": value})
+
+
 def test_keepalives_reach_the_connection(disposable_database):
     settings = {
         "DB_KEEPALIVES": "1",

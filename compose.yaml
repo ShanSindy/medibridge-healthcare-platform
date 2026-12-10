@@ -1,7 +1,6 @@
 # Local, zero-cost deployment: PostgreSQL, API and frontend behind a same-origin reverse proxy.
 # Requires Docker with Compose v2 (see docs/deployment/local-deployment.md for the licence caveat and
-# alternatives). NOT RUN on the development machine that wrote this file, because no container runtime
-# is installed there: it has been checked statically only.
+# alternatives). Run and verified locally on Windows with Docker Desktop (2026-12-09).
 #
 #   python scripts/make_local_secrets.py
 #   docker compose up --build        # then open http://127.0.0.1:8080
@@ -92,8 +91,14 @@ services:
       DB_USER: medibridge_app
       DB_PASSWORD_FILE: /run/secrets/db_app_password
       JWT_SECRET_KEY_FILE: /run/secrets/jwt_secret_key
-      JWT_ALGORITHM: HS256
       JWT_ACCESS_TOKEN_EXPIRE_MINUTES: "30"
+      # Fail requests on a connection whose network has vanished, instead of waiting for the
+      # operating system's own limit (about 15 minutes).
+      DB_KEEPALIVES: "1"
+      DB_KEEPALIVES_IDLE_SECONDS: "5"
+      DB_KEEPALIVES_INTERVAL_SECONDS: "5"
+      DB_KEEPALIVES_COUNT: "3"
+      DB_TCP_USER_TIMEOUT_SECONDS: "15"
       # Only the web proxy (fixed address below) may supply the client address.
       TRUSTED_PROXY_IPS: 172.28.0.10
     secrets: [db_app_password, jwt_secret_key]

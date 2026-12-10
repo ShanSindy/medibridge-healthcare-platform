@@ -1,6 +1,5 @@
 # API image (target "api") and the one-off migration task (target "migrations").
-# NOT BUILT OR RUN on the development machine: no container runtime is installed there (see
-# docs/deployment/local-deployment.md). Build from the repository root:
+# Build from the repository root (Compose does this):
 #   docker build -f deploy/api.Dockerfile --target api -t medibridge-api:local .
 FROM python:3.14-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \

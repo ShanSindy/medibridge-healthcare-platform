@@ -496,6 +496,47 @@ def test_a_drifted_baseline_is_refused_on_rerun(fresh_db, drift):
     assert public(fresh_db, ()) == before
 
 
+def recreate_check_constraints(database, change=lambda name, definition: definition):
+    """What restoring a dump does: each CHECK is parsed again from PostgreSQL's own text."""
+    with verified_connection(database) as conn:
+        found = conn.execute(
+            "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) "
+            "FROM pg_constraint "
+            "WHERE contype = 'c' AND connamespace = 'public'::regnamespace"
+        ).fetchall()
+        for table_name, name, definition in found:
+            conn.execute(f"ALTER TABLE {table_name} DROP CONSTRAINT {name}")
+            conn.execute(
+                f"ALTER TABLE {table_name} ADD CONSTRAINT {name} {change(name, definition)}"
+            )
+    return {name: definition for _, name, definition in found}
+
+
+def test_a_restored_database_is_still_accepted(fresh_db):
+    # Found by restoring a backup: PostgreSQL writes IN (...) checks on varchar back in a
+    # different but equivalent form, and the migration step refused the restored database.
+    upgrade(fresh_db, revision="head")
+    before = recreate_check_constraints(fresh_db)
+    after = recreate_check_constraints(fresh_db)
+    assert before["users_valid_role"] != after["users_valid_role"]  # the form really changed
+
+    upgrade(fresh_db, revision="head")
+
+
+def test_a_restored_check_with_other_values_is_still_refused(fresh_db):
+    upgrade(fresh_db, revision="head")
+    recreate_check_constraints(fresh_db)
+
+    def widen(name, definition):
+        if name != "users_valid_role":
+            return definition
+        return definition.replace("('admin'::", "('intruder'::character varying)::text, ('admin'::")
+
+    recreate_check_constraints(fresh_db, widen)
+
+    assert "does not match" in refused(fresh_db, revision="head")
+
+
 def test_a_baseline_that_differs_from_the_metadata_is_never_committed(fresh_db, monkeypatch):
     changed = db_schema.build_metadata()
     changed.tables["providers"].c.phone.type.length = 40
