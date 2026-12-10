@@ -65,6 +65,21 @@ Use a database created only for this. Never use your normal development database
 
 4. Run the backend against that database and build the frontend in API mode (`VITE_DATA_SOURCE=api`, `VITE_API_BASE_URL` pointing at the backend). Sign in as one of the users from step 1.
 
+## In the local Compose stack
+
+One command creates a database named `medibridge_synth` inside the stack's own PostgreSQL, applies the migrations,
+creates `demo.admin`, `demo.clinician` and `demo.scheduler`, authorizes the database and loads the dataset:
+
+```powershell
+python scripts/make_local_secrets.py        # once
+python scripts/setup_local_demo.py          # safe to repeat
+python scripts/setup_local_demo.py --reset  # delete the demonstration database and build it again
+```
+
+Each account's password is generated into `secrets/demo_<role>_password` (git-ignored); open the file to sign in.
+While the demonstration database is in use, add `--env-file deploy/demo.env` to `docker compose` commands: without it
+Compose points the API back at the `medibridge` database. The command never touches `medibridge`.
+
 ## Safety and failure behaviour
 
 The target checks are those of `seed_demo_data.py`, reused rather than rewritten: `--database` must equal the configured `DB_NAME` and the connected database, must not be a protected name (`medibridge`, `medibridge_test`, `medibridge_ci_test`, `postgres`, the templates), the connected role and port must match, the session must be READ COMMITTED with the pinned `search_path`, and the marker must match. All six tables the dataset fills (`patients`, `patient_identifiers`, `providers`, `appointments`, `hl7_messages`, `audit_logs`) must be empty, checked again under lock inside the writing transaction.

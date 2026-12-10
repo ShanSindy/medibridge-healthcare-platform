@@ -7,8 +7,12 @@
 #   docker compose up --build        # then open http://127.0.0.1:8080
 #   docker compose down              # keeps the database volume; add -v to delete the data
 #
-# Networks: "backend" is internal (no route to the internet or the host); only the web proxy is also on
-# "edge", and its published port is bound to the loopback address only.
+# MEDIBRIDGE_DB selects the database the API and migrations use (default "medibridge"). The
+# synthetic demonstration uses its own database: python scripts/setup_local_demo.py
+#
+# Networks: "data" (database and API) and "backend" (API and web proxy) are internal (no route to the
+# internet or the host), so the proxy cannot reach the database. Only the web proxy is also on "edge",
+# and its published port is bound to the loopback address only.
 
 name: medibridge
 
@@ -20,6 +24,9 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_DB: medibridge
       POSTGRES_PASSWORD_FILE: /run/secrets/db_superuser_password
+      # The image otherwise trusts any password on 127.0.0.1 inside the container. The local
+      # socket (used for administration and backups) is unaffected. Applies to a new volume only.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     secrets: [db_superuser_password, db_migrator_password, db_app_password]
     volumes:
       - pgdata:/var/lib/postgresql
@@ -33,17 +40,17 @@ services:
       timeout: 3s
       retries: 20
     security_opt: ["no-new-privileges:true"]
-    networks: [backend]
+    networks: [data]
 
   migrate:
     build: { context: ., dockerfile: deploy/api.Dockerfile, target: migrations }
     restart: "no"
     # alembic/env.py refuses to run unless -x expected_database matches DB_NAME.
-    command: ["alembic", "-x", "expected_database=medibridge", "upgrade", "head"]
+    command: ["alembic", "-x", "expected_database=${MEDIBRIDGE_DB:-medibridge}", "upgrade", "head"]
     environment:
       DB_HOST: db
       DB_PORT: "5432"
-      DB_NAME: medibridge
+      DB_NAME: ${MEDIBRIDGE_DB:-medibridge}
       DB_USER: medibridge_migrator
       DB_PASSWORD_FILE: /run/secrets/db_migrator_password
     secrets: [db_migrator_password]
@@ -52,7 +59,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    networks: [backend]
+    networks: [data]
 
   # Revokes the application role's write access to the schema version record after each migration.
   post-migrate:
@@ -63,7 +70,7 @@ services:
       - -c
       - >-
         PGPASSWORD="$$(cat /run/secrets/db_migrator_password)" exec psql -h db
-        -U medibridge_migrator -d medibridge -v app_role=medibridge_app
+        -U medibridge_migrator -d ${MEDIBRIDGE_DB:-medibridge} -v app_role=medibridge_app
         -f /opt/medibridge/post-migrate.sql
     secrets: [db_migrator_password]
     volumes:
@@ -72,7 +79,7 @@ services:
       migrate: { condition: service_completed_successfully }
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    networks: [backend]
+    networks: [data]
 
   api:
     build: { context: ., dockerfile: deploy/api.Dockerfile, target: api }
@@ -81,7 +88,7 @@ services:
       MEDIBRIDGE_ENV: production
       DB_HOST: db
       DB_PORT: "5432"
-      DB_NAME: medibridge
+      DB_NAME: ${MEDIBRIDGE_DB:-medibridge}
       DB_USER: medibridge_app
       DB_PASSWORD_FILE: /run/secrets/db_app_password
       JWT_SECRET_KEY_FILE: /run/secrets/jwt_secret_key
@@ -107,7 +114,7 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    networks: [backend]
+    networks: [backend, data]
 
   web:
     build: { context: ., dockerfile: deploy/web.Dockerfile, target: web }
@@ -130,6 +137,8 @@ services:
       edge: {}
 
 networks:
+  data:
+    internal: true
   backend:
     internal: true
     ipam:

@@ -16,7 +16,17 @@ tests
 docs
 secrets
 backups
-compose.yaml
 test_audit_manual.py
 verify_user_creation.py
 CLAUDE.local.md
+# Development and repository files the running service never reads.
+conftest.py
+requirements-dev.txt
+scripts
+compose*.yaml
+.gitignore
+.gitattributes
+.git-blame-ignore-revs
+.dockerignore
+.env.example
+**/.env.test*

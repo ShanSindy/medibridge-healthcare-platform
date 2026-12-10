@@ -10,6 +10,7 @@ to the session database here run inside transactions that are rolled back.
 
 import argparse
 import configparser
+import io
 import shutil
 import subprocess
 import sys
@@ -167,6 +168,22 @@ def test_the_command_line_path_uses_the_db_settings(fresh_db, monkeypatch):
 
     with transaction(fresh_db, read_only=True) as conn:
         assert si.ALEMBIC_TABLE in si.public_relations(conn)
+
+
+@pytest.mark.parametrize("revision", [db_schema.BASELINE_REVISION, "head"])
+def test_the_current_revision_can_be_read(fresh_db, monkeypatch, revision):
+    # The restore procedure and the runbooks use `alembic current`.
+    monkeypatch.setenv("DB_NAME", fresh_db.name)
+    command.upgrade(cli_config(fresh_db.name), revision)
+    before = public(fresh_db, ())
+    config = cli_config(fresh_db.name)
+    config.stdout = io.StringIO()  # the default is bound when Config is defined
+
+    command.current(config)
+
+    stamped = db_schema.HEAD_REVISION if revision == "head" else revision
+    assert stamped in config.stdout.getvalue()
+    assert public(fresh_db, ()) == before
 
 
 @pytest.mark.parametrize("expected", [None, "medibridge_test_0000000000000000"])

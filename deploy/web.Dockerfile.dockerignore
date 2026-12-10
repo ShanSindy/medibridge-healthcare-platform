@@ -1,6 +1,10 @@
 # Used instead of the root .dockerignore when building deploy/web.Dockerfile (BuildKit): the web image
-# needs the frontend sources and nothing else.
+# needs the frontend sources and the nginx configuration.
 *
 !frontend/
 frontend/node_modules
 frontend/dist
+# The Dockerfile also copies the proxy configuration.
+!deploy/nginx/
+# Local frontend settings must not be baked into the bundle.
+frontend/.env*

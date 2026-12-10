@@ -98,6 +98,9 @@ def _run(connection, database_name: str) -> None:
     with context.begin_transaction():
         _require_supported_state(connection, database_name)
         context.run_migrations()
+        # Read-only commands (`current`) have no target revision and changed nothing.
+        if "destination_rev" not in context.get_context().opts:
+            return
         # Before anything commits: the result must match the metadata exactly (ADR 0002
         # comparison), whether the baseline was just built or was already there. A version
         # row alone is never taken as proof of the schema.
