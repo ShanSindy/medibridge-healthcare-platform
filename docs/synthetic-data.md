@@ -68,7 +68,7 @@ Use a database created only for this. Never use your normal development database
 ## In the local Compose stack
 
 One command creates a database named `medibridge_synth` inside the stack's own PostgreSQL, applies the migrations,
-creates `demo.admin`, `demo.clinician` and `demo.scheduler`, authorizes the database and loads the dataset:
+creates `demo.admin`, `demo.clinician`, `demo.scheduler` and `demo.viewer`, authorizes the database and loads the dataset:
 
 ```powershell
 python scripts/make_local_secrets.py        # once

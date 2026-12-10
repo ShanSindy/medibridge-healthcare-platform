@@ -8,9 +8,10 @@ Run from the repository root with Docker running and secrets already generated
 (scripts/make_local_secrets.py). It only ever creates or drops the database "medibridge_synth";
 the "medibridge" database is not touched. All data is invented by seed_synthetic_dataset.py.
 
-Three demonstration accounts are created: demo.admin, demo.clinician and demo.scheduler. Each
-gets a random password, written to secrets/demo_<role>_password (git-ignored) and passed to the
-provisioning code on standard input, never on a command line. Nothing prints a password.
+One demonstration account per role is created: demo.admin, demo.clinician, demo.scheduler and
+demo.viewer. Each gets a random password, written to secrets/demo_<role>_password (git-ignored)
+and passed to the provisioning code on standard input, never on a command line. Nothing prints a
+password.
 """
 
 import argparse
@@ -21,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = "medibridge_synth"
-ROLES = ("admin", "clinician", "scheduler")
+ROLES = ("admin", "clinician", "scheduler", "viewer")
 COMPOSE = ["docker", "compose", "--env-file", "deploy/demo.env"]
 
 # provision_user insists on an interactive terminal; here the generated password is handed to

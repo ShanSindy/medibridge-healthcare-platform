@@ -1,7 +1,7 @@
 # API image (target "api") and the one-off migration task (target "migrations").
 # Build from the repository root (Compose does this):
 #   docker build -f deploy/api.Dockerfile --target api -t medibridge-api:local .
-FROM python:3.14-slim AS base
+FROM python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
