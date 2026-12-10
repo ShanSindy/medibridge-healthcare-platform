@@ -1,7 +1,8 @@
-# Load and fault-injection test strategy (proposed)
+# Load and fault-injection testing
 
-Status: **strategy only; no load or fault test has been run.** Use synthetic data only, a
-disposable or staging environment, and never the primary development database.
+Status: **run locally; see the results below.** Two environments were used on one development machine: a plain
+local server against disposable databases (first), and the Compose container stack (later, "Container stack
+results"). Use synthetic data only, a disposable or staging environment, and never the primary development database.
 
 ## Principles
 
@@ -63,7 +64,7 @@ rows. Each figure is one run; nothing here is a guarantee.
 | L3-style soak, 9 windows of 20 s at 8 clients (3 minutes, not the 2 hours of the plan) | requests per second 491 to 533, p95 24.8 to 28.7 ms, first-to-last p95 ratio 0.98, no errors; PostgreSQL connections for the database 9 before and 9 after |
 
 **Not valid:** the process memory sample in this run (about 4 MB) read the launcher process, not the server. A
-separate run below corrected that. The three-minute soak is not the two-hour L3 run, which has not been done.
+separate run below corrected that. The three-minute soak is not the two-hour L3 run, which had not been done then (see the end of this file).
 
 **Twenty-minute soak with a valid memory sample** (same machine and setup, later the same day, 14 rounds of 60 s of
 read mix at 8 clients followed by 30 s of write mix at 4 clients, sampled every 30 s from the process that listens on
@@ -135,10 +136,84 @@ Findings from this run:
    is down; check pool use and blocking sessions (`docs/operations/runbooks.md`, R1).
 3. Recovery after a database restart or killed connections needed no process restart.
 
-F2 (packet drop), F5 (kill the API task in a container) and F6 (failing migration in a pipeline) are unperformed;
-they need container tooling or a network layer that is not available here.
+F2, F5 and F6 were not possible in that environment. They were run later on the container stack, below.
 
 ## Report
 
 For each run: date, commit, environment shape, scenario, raw numbers, objective comparison, and
 anything surprising. Failures are findings, not retries until green.
+
+## Container stack results (2026-12-09)
+
+Environment: the Compose stack on Windows 11 with Docker Desktop (Engine 29.10.1, 20 logical CPUs and 15 GB
+available to the engine), one API process with the default pool, PostgreSQL 18.7 as the restricted application
+role, requests sent from the host through nginx on `127.0.0.1:8080`. Dataset: 1,000 patients, 50 providers, 5,000
+appointments, 10,000 HL7 messages and 15,000 audit events, all synthetic. The load generator ran on the same host.
+
+### Load
+
+With the **default limits** a login burst is refused from the 11th attempt with `Retry-After: 60`. Every client on
+the host shares one bucket, so throughput cannot be measured under the default limits. For the runs below both
+limits were raised to 1,000,000 per minute through a temporary override file and restored afterwards. Each figure is
+one run of about 30 s.
+
+| Scenario | Requests | Per second | p50 | p95 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| Read mix, 8 clients | 11,448 | 381 | 23 ms | 39 ms | 47 ms | 0 |
+| Read mix, 32 clients | 11,127 | 370 | 100 ms | 140 ms | 159 ms | 0 |
+| Write mix, 8 clients | 6,988 | 233 | 33 ms | 47 ms | 54 ms | 0 |
+| Login, successful (100) | 100 | 63 | 63 ms | 72 ms | 83 ms | 0 |
+
+Concurrent writers (16 clients, 10 rounds): every round had exactly one winner and the rest got 409. Paging audit
+events and HL7 messages took 10 to 14 ms at every offset from 0 to 9,900. Peak use seen in samples: API 148% of one
+CPU and 85 MiB, database 81% and 92 MiB, web 56% and 27 MiB; at most 11 database connections.
+
+### Faults
+
+| # | Fault | Observed |
+|---|---|---|
+| F1 | `docker compose stop db` | `/health` 200; `/ready`, reads and writes 503 with `Retry-After: 10` at once; FHIR routes an `OperationOutcome` with code `transient`; recovery about 1 s after start, no API restart; `NotReady` and `WebFailing` alerts fired |
+| F1b | `docker compose pause db` (frozen, connections open) | new connections 503 after 10 s, `/ready` 503 in 2 s. A request holding an already open connection got no answer until nginx returned **504** at 35 s |
+| F2 | Database disconnected from its network | first run: 11 reads 503 and one 504 after 35 s. After TCP keepalives and `tcp_user_timeout` were configured: all 12 reads 503, slowest 15.5 s |
+| F4 | Pool exhausted by reads blocked behind a table lock (40 reads) | 25 got 500 at the lock timeout, 15 got 503 with `Retry-After: 5`; `/ready` 503, `/health` 200; recovery on release |
+| F5 | API process killed | the restart policy started it again (restart count 1; about 1.4 s by container log timestamps); the existing session kept working |
+| F6 | Failing migration on `up` | `up` exited 1; the running API and web containers were not replaced and kept serving |
+| - | `docker compose stop api` | nginx answered 502 (HTML) after about 4 s; liveness, readiness and proxy alerts fired |
+| - | `docker compose stop web` | only the web alerts fired |
+| - | Monitoring probe exporter stopped | `ProbeTargetDown` fired after 2 minutes |
+| - | Invalid settings at start | `TRUSTED_PROXY_IPS`, `MEDIBRIDGE_ENV`, a missing secret file and a negative rate limit were each refused with a message naming the setting and no secret value |
+
+Alerts took about 1 to 3 minutes to fire, according to each rule's `for` duration. They are visible in Prometheus and
+Grafana only: nothing sends a notification. API logs from these runs held no secret values and no SQL.
+
+Findings that changed the code or configuration: a restored database failed schema verification, a partitioned
+database left a request waiting for the proxy timeout, and a rotated secret was not picked up without recreating the
+container. The 504 on a frozen database (F1b) is a known limitation that remains.
+
+## Two-hour soak (2026-12-10)
+
+One run of 120 minutes against the container stack with the monitoring overlay, **default rate limits**, and a paced
+mix of 3 requests per second: about nine reads for each write (patient create, appointment booking and cancellation).
+This looks for growth and drift at a light steady load. It is not a capacity or stress test.
+
+| Measure | Observed |
+|---|---|
+| Requests | 21,134 in 120.06 minutes: 19,719 answered 200, 1,413 answered 201, 2 answered 409 |
+| Latency, whole run | p50 25 ms, p95 34 ms, p99 36 ms, slowest 53 ms |
+| Latency drift (median of the per-minute p95) | 34.4 ms in minutes 1 to 10, 33.5 ms in minutes 111 to 120 |
+| Readiness | 200 in all 120 samples, at most 31 ms |
+| Restarts and out-of-memory kills | none, in any of the seven containers |
+| API memory | median 76.0 MB at the start, 76.6 MB at the end; one peak of 91 MB |
+| Database memory | median 53.1 MB to 54.8 MB while it gained 690 patients and 723 appointments |
+| Database connections | at most 2 in any sample; none left idle in a transaction |
+| Database size | 16.0 MB to 16.6 MB |
+| Logs | API about 2.6 MB and web about 3.3 MB over two hours |
+| Monitoring | five of five targets up in every sample; no alert fired |
+
+The two 409 answers were bookings that collided with two visits left by a two-minute trial run of the same script:
+the overlap rule working. They were the only error lines in the database log during the run, and the API and web
+logs had none.
+
+Limits of this run: one machine, one API process, a synthetic dataset, and a load far below the throughput measured
+above. The repository's test gates ran on the same host for part of the first twenty minutes. Samples are one per
+minute, so a shorter spike in memory or connections could be missed.

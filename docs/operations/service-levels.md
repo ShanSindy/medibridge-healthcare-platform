@@ -1,8 +1,9 @@
 # Service levels and recovery objectives (proposed)
 
-Status: **proposed rehearsal targets for the local Compose deployment (ADR 0005)**; the provider-specific wording below describes the hypothetical AWS reference only, not measured results and not commitments.
-No load test, restore drill or fault-injection run has been performed. Each target becomes a claim
-only when the evidence named in the last column exists. The maintainer must accept or change them.
+Status: **proposed rehearsal targets for the local Compose deployment (ADR 0005)**, not commitments; the AWS wording
+below describes the hypothetical reference only. Load, soak, restore and fault runs exist from one machine on
+2026-12-09 (`load-and-fault-testing.md`). Availability over 7 days has **not** been measured. The maintainer must
+accept or change the targets.
 
 ## Indicators and objectives
 
@@ -24,8 +25,8 @@ be a claim the architecture cannot support (ADR 0004).
 |---|---|---|---|
 | Recovery point (RPO), local stack | the age of the latest manual `pg_dump` backup | no point-in-time recovery locally; take a backup before each schema-changing release and before demonstrations | backup file timestamps |
 | Recovery point (RPO), hypothetical AWS | 15 minutes or better | managed point-in-time recovery; unverified | restore drill |
-| Recovery time (RTO), restore from backup, local stack | 15 minutes | measured: 0.4 s dump and 0.5 s restore for a 26 KB synthetic database, so the figure is dominated by operator steps; says nothing about large databases | `docs/deployment/local-deployment.md` section 7, timed container drill still to do |
-| RTO, bad release | 15 minutes | check out the previous commit and rebuild (schema changes are forward only) | rollback run |
+| Recovery time (RTO), restore from backup, local stack | 15 minutes | measured in containers: 0.6 s dump and 0.7 s restore for a 433 KB synthetic backup, so the figure is dominated by operator steps; says nothing about large databases | `docs/deployment/local-deployment.md` section 7 |
+| RTO, bad release | 15 minutes | check out the previous commit and rebuild (schema changes are forward only); about 20 s in the drill with a warm build cache | `runbooks.md` R8 |
 
 ## Error budget policy
 

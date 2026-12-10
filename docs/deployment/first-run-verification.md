@@ -1,8 +1,8 @@
 # First-run container verification procedure
 
-Status: **a procedure, not a result.** Nothing in this file has been run. Every "Expected" line is what the
-configuration and the code say should happen, written without a container engine. A difference is a finding: record
-it, do not adjust the expectation to match. Prerequisites and installation are in `windows-docker-setup.md`; the
+Status: **run on 2026-12-09 and 2026-12-10; results in section 17.** The "Expected" lines were written without a container engine.
+Where the run showed that a line described the tools wrongly, it was corrected and section 17 says so. In any later
+run a difference is a finding: record it, do not adjust the expectation to match. Prerequisites and installation are in `windows-docker-setup.md`; the
 design is in `local-deployment.md`; the static review that preceded this is `static-review.md`.
 
 Cost: $0. Nothing here needs an account, a card or a cloud service. If any step asks for payment, stop.
@@ -49,8 +49,8 @@ docker compose -f compose.yaml -f compose.observability.yaml config --quiet
 ```
 
 Expected: the script prints `created secrets/<name>` four times on the first run and nothing is overwritten on a
-second run; both `config --quiet` calls exit 0 with no output. The overlay needs `secrets\grafana_admin_password`
-first (see `docs/operations/observability-local.md`); until then only the second command fails, naming that file.
+second run; both `config --quiet` calls exit 0 with no output. `config` does not check that secret files exist, so
+create `secrets\grafana_admin_password` (see `docs/operations/observability-local.md`) before starting the overlay.
 
 ```powershell
 (Get-ChildItem secrets).Name
@@ -85,8 +85,7 @@ docker compose logs migrate
 docker compose logs db --tail 40
 ```
 
-Expected: the migrate log shows Alembic running `0001_baseline`, `0002_credentials_version`, `0003_appointment_version` (or "already at head" on a later start) and no
-traceback; the database log shows the init script creating the two roles, once, on the first start only.
+Expected: the migrate log is empty on success and holds no traceback (step 4 checks the revision); the database log shows the init script creating the two roles, once, on the first start only.
 
 ## 4. Migration checks
 
@@ -356,28 +355,30 @@ backup is usable on a fresh stack), check the counts, drop the scratch database,
 docker compose down
 ```
 
-## 17. Results table (copy into your log; one row per step)
+## 17. Results (2026-12-09; steps 15 and 16 on 2026-12-10)
 
-| Step | Check | Expected | Observed | Pass or finding |
-|---|---|---|---|---|
-| 2 | secrets and config | four files, config exits 0 | | |
-| 2 | no leaks in the api image | grep prints nothing | | |
-| 3 | start | all healthy, migrations exit 0 | | |
-| 4 | migration state and refusal | `0003_appointment_version`; wrong database refused | | |
-| 5 | smoke and first admin | 200, 200, 200, 200, 401; user created | | |
-| 6 | headers | five static headers, no HSTS, no nginx version | | |
-| 7 | roles | `medibridge_app`, no elevated attributes, five refusals | | |
-| 8 | ports and egress | only 127.0.0.1:8080; internal network has no egress | | |
-| 9 | hardening | non-root, read-only root, no capabilities | | |
-| 10 | spoofed forwarded header | 429 after ten attempts | | |
-| 11 | database stopped and started | 503 with `Retry-After`, recovers without restart | | |
-| 12 | overlay | targets up; no Grafana egress; alert fires | | |
-| 13 to 14 | backup and restore | counts, version, owners, privileges match | | |
-| 15 to 16 | down, up, rebuild | data kept; clean rebuild; restore works | | |
+Windows 11 Home, Docker Desktop 4.102.0, Engine 29.10.1, Compose v5.8.1, `linux/amd64`. Run by automation; no person
+observed it. Raw logs are kept outside the repository. "Fixed" means the defect was corrected and the step repeated.
+
+| Step | Check | Observed | Result |
+|---|---|---|---|
+| 2 | secrets and config | four files; `config` exits 0, also for the overlay without its secret | pass; expectation corrected |
+| 2 | builds and image contents | web image did not build (ignore file); API image contained development files | two findings, fixed |
+| 3 | start | database healthy, `migrate` and `post-migrate` exit 0, API and web healthy; `migrate` logs nothing | pass; expectation corrected |
+| 4 | migration state and refusal | `0003_appointment_version`; wrong database name refused; `alembic current` crashed | one finding, fixed |
+| 5 | smoke and accounts | 200, 200, 200, 200, 401; accounts created by `provision_user` code with the password on standard input | pass. **The interactive prompt itself was not run** |
+| 6 | headers | the five headers on pages and assets, API policy on `/api`, `Server: nginx` without version, no HSTS | pass |
+| 7 | roles | `medibridge_app`, no elevated attributes, five refusals; a wrong password was at first accepted over loopback | one finding, fixed |
+| 8 | ports and egress | only `127.0.0.1:8080`; network address refused; API and database have no outbound network; web could reach the database | one finding, fixed |
+| 9 | hardening | API and web non-root, read-only root, no capabilities, `NoNewPrivs`; database container writable and starting as root, by design | pass |
+| 10 | forged forwarded header | 429 after ten attempts | pass |
+| 11 | database stopped and started | 503 with `Retry-After` at once, `/health` 200, recovery in about 1 s without API restart | pass |
+| 12 | monitoring | five targets up; Grafana has no egress and refuses anonymous and default credentials; alerts fired and cleared; data source checked by querying the dashboard panels, not by the "Save & test" button | pass |
+| 13 to 14 | backup and restore | counts, schema version, ownership and privileges match; the application then refused to start on the copy | one finding, fixed |
+| 15 to 16 | down, up, rebuild | after `down` and `up`, the same counts and a successful sign-in; after `down -v`, an empty database at `0003_appointment_version`; the backup restored into a new database with matching counts, ownership and privileges. One volume survived `down -v`: `post-migrate` was leaving an anonymous volume behind | one finding, fixed |
 
 What a pass does and does not show: it shows this configuration starts and behaves as described on one Windows
 machine with one Docker Desktop version. It is not a penetration test, a performance test, or proof of anything
 about a production environment, and it does not change the README's statement that verification is primarily
 automated and AI-assisted rather than independently human-verified.
-After the run, update `local-deployment.md` section 8 and the "Not run" notes in the compose files, one fact at a
-time, with the observed output.
+After a later run, update `local-deployment.md` section 8 with the observed facts.

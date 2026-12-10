@@ -123,10 +123,18 @@ You need Python 3.14, PostgreSQL, Node.js 26 and Git. In short:
 4. Run `python migrate.py`, create a first user, and start `uvicorn main:app`.
 5. In `frontend/`, run `npm ci` and `npm run dev`.
 
-A zero-cost Docker Compose setup for running the whole stack locally is written but has
-**not yet been built or run** (no container tooling on the development machine);
-see [docs/deployment/local-deployment.md](docs/deployment/local-deployment.md) and
-[docs/deployment/windows-docker-setup.md](docs/deployment/windows-docker-setup.md).
+Alternatively, a zero-cost Docker Compose setup runs the whole stack on one machine, bound to
+`127.0.0.1`, with a synthetic demonstration database:
+
+```
+python scripts/make_local_secrets.py
+python scripts/setup_local_demo.py
+```
+
+Then open `http://127.0.0.1:8080`. It was verified on Windows 11 with Docker Desktop and is for local
+demonstration only (no TLS). See [docs/deployment/local-deployment.md](docs/deployment/local-deployment.md),
+the [verification results](docs/deployment/first-run-verification.md) and the
+[demonstration script](docs/portfolio/demo-script.md).
 
 The full procedure for Windows PowerShell and POSIX shells, including creating the
 first user with `provision_user.py` and troubleshooting, is in
@@ -254,9 +262,9 @@ fictional dataset using `seed_synthetic_dataset.py` ([docs/synthetic-data.md](do
 | 4. Healthcare interoperability | HL7 version validation; consistent FHIR content types and errors; absolute Bundle entry URLs (Bundle link URLs stay relative) |
 | 5. Security and audit foundations | Broader audit coverage; login rate limiting and other authentication hardening |
 | 6. Frontend and clinical dashboard | Connect appointments and the integration and audit screens |
-| 7. Local deployment | Zero-cost Docker Compose stack, least-privilege roles, secrets, backup and restore: written, container run pending. No cloud deployment (strict zero-cost budget; the AWS design is a hypothetical reference) |
-| 8. Observability and reliability | Readiness, load and fault-injection runs done locally; probe-based observability and runbooks written, not run; application metrics need an approved dependency |
-| 9. Portfolio presentation | Architecture diagrams, security self-assessment, readiness assessment and demo script written; accessibility checks with real assistive technology not done |
+| 7. Local deployment | Zero-cost Docker Compose stack with least-privilege roles, file secrets, pinned images, backup and restore: built and verified locally. No cloud deployment (strict zero-cost budget; the AWS design is a hypothetical reference) |
+| 8. Observability and reliability | Probe-based monitoring, load and fault-injection runs, a soak and runbook drills done locally; no application metrics (needs an approved dependency) and no alert notification |
+| 9. Portfolio presentation | Demonstration environment and script, browser and automated accessibility checks, self-assessments and diagrams; screen-reader and other human checks not done |
 
 The detailed, current roadmap is [docs/roadmap.md](docs/roadmap.md).
 
