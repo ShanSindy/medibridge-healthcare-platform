@@ -114,28 +114,40 @@ Check row counts, then point the stack at the copy and start it (PowerShell:
 before the API starts. Keep the old database until the restored one is verified, and remove the variable to switch
 back. Backups hold synthetic data only, are not encrypted, and `backups/` is git-ignored.
 
-**Rollback of a bad release.** Check out the previous commit and `docker compose up --build`. Restore a backup if
-the schema changed incompatibly.
+**Rollback of a bad release.** Check out the previous commit and `docker compose up -d --build --wait`. Restore a
+backup if the schema changed incompatibly (`docs/operations/runbooks.md`, R8).
 
 **Abuse and cost.** Nothing is exposed beyond the loopback address, there is no registration endpoint (accounts
 are created by an operator), login is limited to 10 per minute per client address, and nothing can incur a charge.
 
 ## 8. Verified and not verified
 
+Verified on 2026-12-09 on one machine (Windows 11, Docker Desktop with Engine 29.10.1 and Compose v5.8.1,
+`linux/amd64`). The step-by-step results are in [first-run-verification.md](first-run-verification.md).
+
 | Item | State |
 |---|---|
-| `roles.sql` and `post-migrate.sql` on real PostgreSQL 18: roles created, Alembic head runs as the migrator, the application role can read and write rows but cannot create, drop, alter or truncate, cannot change the schema version, cannot create roles, has no elevated attributes; an unrelated role cannot connect | **Verified locally**, 20 of 20 checks, evidence `real-roles-verification` |
-| The real API in production mode as the restricted role: user creation, `/ready`, login, a patient write with its audit event, list | **Verified locally** (same run) |
-| Backup with `pg_dump -Fc` and restore with `pg_restore` into a new database: row counts, schema version, ownership and privileges identical; the API runs against the restored database; elapsed time 0.4 s and 0.5 s for a database of 26 KB | **Verified locally**, 12 of 12 checks, evidence `real-restore-verification`; times are for a tiny synthetic database and say nothing about larger ones |
-| Application production start-up checks, readiness, rate limiting, frontend build separation | **Verified locally** by the existing test suite and earlier runs |
-| `compose.yaml`, `deploy/api.Dockerfile`, `deploy/web.Dockerfile`, nginx configuration, `entrypoint.sh`, `10-roles.sh` | **Not built or run**: no container runtime and no nginx on the development machine. A static review (`static-review.md`) found and fixed three high-severity defects (migration command, database readiness check, line endings); expect more on first run |
-| Network isolation, port binding, read-only filesystems, capability drops, healthchecks | **Not verified** (needs a container engine) |
-| Header scan of the served site | **Not verified** |
+| Images build; the stack starts; migrations and role grants complete | Verified |
+| Only `127.0.0.1:8080` (and `:3000` with monitoring) published; the machine's network address is refused | Verified |
+| API and web run as non-root with read-only root filesystems and no capabilities | Verified |
+| Application role cannot change the schema; password required over TCP | Verified |
+| Response headers, trusted-proxy handling, sign-in rate limit through nginx | Verified |
+| 503 with `Retry-After` while the database is stopped; recovery without an API restart | Verified |
+| Backup, restore into a new database, application running on the copy | Verified, small synthetic database |
+| Monitoring targets, alert rules firing, dashboard data | Verified; no notification channel exists |
+| macOS, Linux hosts and `arm64` | **Not verified** |
+| TLS, access from another machine | **Not provided**: the stack is for loopback use |
+| Vulnerability scan of the images | **Not done** |
 
-## 9. Acceptance criteria for the first real run (maintainer, after installing the tooling)
+The first run found defects that static review had missed: the web image did not build, `alembic current` failed,
+the web container could reach the database network, the database container accepted loopback connections without a
+password, development files were in the API image, a restored database failed schema verification, a rotated secret
+was not picked up without recreating the container, a disconnected database left requests waiting, and
+`post-migrate` left an anonymous volume behind on every stop. All were corrected.
 
-The step-by-step procedure with commands, expected results, security checks, failure behaviour, observability, backup
-and recovery is `first-run-verification.md`; the list below is the short form.
+## 9. Acceptance criteria
+
+Met on the run above; repeat them after any change to the deployment files.
 
 1. `docker compose up --build` completes; all services healthy; the page loads at `http://127.0.0.1:8080`.
 2. `curl -I http://127.0.0.1:8080/` shows the headers in section 4; `curl http://127.0.0.1:8080/api/ready` returns 200.
@@ -144,5 +156,3 @@ and recovery is `first-run-verification.md`; the list below is the short form.
 5. The application role cannot run DDL inside the container (`psql` attempt fails).
 6. A backup and restore round trip passes the checks in section 7.
 7. `docker compose down -v && docker compose up` recreates everything from the repository alone.
-
-Report any deviation as a defect; this file's section 8 is updated with the result.

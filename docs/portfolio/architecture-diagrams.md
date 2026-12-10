@@ -2,8 +2,8 @@
 
 Diagrams are Mermaid text, rendered by GitHub. They were written from the code and the Compose files and have
 **not** been rendered or visually checked in this environment; if one fails to render, the text above it
-still states the facts. The local stack diagram describes `compose.yaml` and has never been run (no container
-tooling on the development machine yet).
+still states the facts. The local stack diagram describes `compose.yaml`, which was built and run locally on
+2026-12-09.
 
 ## 1. System context
 
@@ -35,7 +35,9 @@ flowchart TB
   secrets -.-> db
 ```
 
-Start order: db healthy, then migrate, then post-migrate, then api, then web.
+Start order: db healthy, then migrate, then post-migrate, then api, then web. The optional monitoring overlay
+(`compose.observability.yaml`) adds a probe exporter, Prometheus and Grafana on internal networks, with Grafana
+reachable only through a proxy on `127.0.0.1:3000`; none of them can reach the database.
 
 ## 3. Request path and trust boundaries
 

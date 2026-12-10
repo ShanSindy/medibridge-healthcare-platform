@@ -1,9 +1,24 @@
 # Runbooks for the local stack
 
-Status: **written, not drilled.** The commands follow `docs/deployment/local-deployment.md` and the fault-injection
-observations in `load-and-fault-testing.md`. Container commands have not been run (no container tooling yet); the
-database behaviours they rely on were observed on a private PostgreSQL cluster. Use the template in
-`runbooks-and-incident-templates.md` to record the first real drill of each runbook ("Last exercised: never").
+Status: **each runbook was exercised once on the local container stack on 2026-12-09** by the same automation that
+wrote it, on one Windows machine with Docker Desktop. R7 was exercised only as far as reading disk use; nothing was
+deleted and no disk was filled. No person other than the author has followed these steps. Record later drills with the
+template in `runbooks-and-incident-templates.md`.
+
+With the demonstration database, add `--env-file deploy/demo.env` to every `docker compose` command and use
+`medibridge_synth` where a command names the database `medibridge`.
+
+## Start, stop and status
+
+```
+docker compose up -d --wait        # start, or apply a change
+docker compose ps                  # status
+docker compose logs --tail 100 api # logs of one service
+docker compose stop                # stop, keep containers and data
+docker compose down                # remove containers and networks, keep data
+```
+
+Add `-f compose.yaml -f compose.observability.yaml` to include monitoring. `down -v` also deletes the data volumes.
 
 ## R1. `/ready` returns 503
 
@@ -14,20 +29,32 @@ database behaviours they rely on were observed on a private PostgreSQL cluster. 
    A long-lived `idle in transaction` session is the usual cause; terminating it frees the pool
    (`select pg_terminate_backend(<pid>)`). Observed locally: a held table lock made writes fail at the 5 s lock timeout and made `/ready` 503 once the pool was held.
 4. After the cause is removed `/ready` recovers on its own; no API restart is needed (observed after a database restart and after killed connections).
-5. Credentials changed? The API logs a connection failure; fix the secret and `docker compose up -d api`.
+5. Credentials changed? The API logs a connection failure; fix the secret and `docker compose up -d --force-recreate api`.
+
+To find the session that is blocking the others:
+`select pid, state, left(query,60) from pg_stat_activity where pid in (select unnest(pg_blocking_pids(pid)) from pg_stat_activity)`.
+In the drill a held table lock made `/ready` 503 within about 10 s while `/health` stayed 200; ending the blocker
+restored both. Of 40 reads queued behind it, 30 succeeded and 10 got a 500 at the lock timeout.
+
+**A frozen database** (paused or hung, connections still open) behaves differently from a stopped one: a request that
+already holds an open connection gets no answer until the proxy gives up with **504** after 35 s, while later requests
+get 503 after the 10 s connect timeout. Nothing in the API bounds a read on a live TCP connection.
 
 Expected behaviour to confirm, not to "fix": during a database outage API routes that need the database return **503 with `Retry-After`** (after the connect or pool timeout), and `/health` stays 200. A 500 during an outage points to something else, or to a connection lost during a commit (outcome unknown; check the record before retrying the write). `/ready` also fails while the pool is held, even if PostgreSQL is up: readiness means "can serve requests".
 
 ## R2. API process down or restarting
 
 `docker compose ps api`, `docker compose logs --tail 100 api`. A start-up configuration error (missing secret, bad
-`TRUSTED_PROXY_IPS`, wrong `DB_*`) is printed once and the container exits. Fix the cause, then `docker compose up -d api`.
+`TRUSTED_PROXY_IPS`, wrong `DB_*`) stops the process; the restart policy starts it again, so `ps` shows `Restarting`
+and the same error repeats in the log. The proxy answers 502 meanwhile. Fix the cause, then
+`docker compose up -d --wait api`.
 
 ## R3. Failed migration
 
 `migrate` exits non-zero and the API does not start (by design). `docker compose logs migrate` shows the error.
 Do not edit the schema by hand. Fix forward with a new revision; there is no downgrade. If the cause is a wrong
-`expected_database` argument, the tool refuses to run and changes nothing.
+`expected_database` argument, the tool refuses to run and changes nothing. In the drill a failing `migrate` made
+`up` exit 1 and left the running API and web containers serving as before.
 
 ## R4. Restore a backup
 
@@ -65,9 +92,26 @@ for unexpected access during the exposure window. Exercised in containers on 202
 
 Confirm it is a flood and not one locked-out user: the 429 body is fixed and `Retry-After` is 60. The stack is bound to
 `127.0.0.1`, so an outside source is not expected; check whether a script on this machine is looping. Do not lower the limits.
-If every user shares one bucket, `TRUSTED_PROXY_IPS` does not list the web proxy (`172.28.0.10` or `172.28.0.0/24`).
+In this stack every browser and script on the host reaches nginx from the same Docker gateway address, so they
+**share one login bucket**: during a flood a correct sign-in from this machine is refused too. Signed-in sessions keep
+working. Wait 60 s after the loop stops. (If clients on different addresses also share a bucket, `TRUSTED_PROXY_IPS`
+does not list the web proxy, `172.28.0.10`.)
 
 ## R7. Disk full
 
-`docker system df`; remove unused images and build cache with `docker system prune` (asks first). Never prune volumes
-without a backup: `docker compose down -v` and `docker volume prune` delete the database.
+`docker system df` shows images, containers, volumes and build cache for **everything on this machine**, not only
+MediBridge. Remove only what you recognise: `docker image ls` and `docker image rm <name>` for old MediBridge images.
+Avoid `docker system prune` and `docker volume prune`, which also remove other projects' resources. `docker builder
+prune` clears the shared build cache; the next build is then slower. `docker compose down -v` deletes the database, so
+back up first. Containers use Docker's `local` log driver, which rotates logs by default.
+
+## R8. Roll back a release
+
+1. Note the commit that is running (`git rev-parse HEAD`) and take a backup (R4).
+2. Check out the previous commit, or open it as a separate worktree.
+3. `docker compose up -d --build --wait`.
+4. Confirm `/api/ready` and sign in.
+
+This works only while the schema is compatible: there is no downgrade. If the newer release changed the schema
+incompatibly, restore the backup taken before the upgrade (R4). In the drill, rebuilding the previous build and
+returning took about 20 s each with a warm build cache; a first build takes longer.

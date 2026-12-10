@@ -91,14 +91,14 @@ roles needs default privileges (`ALTER DEFAULT PRIVILEGES ... GRANT ... TO medib
 test that the application works with the restricted role. **That test has not been written or run**;
 it is acceptance criterion A6 below.
 
-## 7. Container build (local files, not built here)
+## 7. Container build
 
 `deploy/api.Dockerfile` has two targets: `api` (runtime dependencies only) and `migrations` (adds
 Alembic, runs `alembic upgrade head`). Properties: a non-root user, no secrets or `.env` in the image
 (`.dockerignore` excludes them), and configuration only from environment variables at start. The base
-image tag is not pinned to a digest; pin one before release. The frontend is a static build
+images are pinned to digests. The frontend is a static build
 (`npm ci && npm run build` with the variables in section 3) uploaded to S3 and needs no image.
-The development machine has no container runtime, so **the Dockerfile has not been built or run**.
+The images were built and run locally on 2026-12-09 with digest-pinned bases (`image-updates.md`); nothing was built for or run on a cloud.
 CI building it is acceptance criterion A1. The `.dockerignore` excludes `tests`, so the image cannot run
 the test suite.
 
@@ -167,7 +167,7 @@ criterion A9); until then the objective is unverified.
 | Production start-up validation (`MEDIBRIDGE_ENV=production` checks) | **Locally verified** by the existing test suite |
 | Frontend API-mode build with same-origin `/api`, contains no demo dataset | **Locally verified** by the existing build-separation test |
 | Rate limiting behind a trusted proxy, single versus multiple instances | **Locally verified** (unit tests of `rate_limit.py`) |
-| Container images | **Untested**: written, not built; no container runtime on the development machine |
+| Container images | **Locally verified** with Docker Compose; not built or run on AWS |
 | Restricted application database role | **Untested** |
 | CloudFront, ALB, ECS, RDS, Secrets Manager, OIDC, WAF, CloudWatch, Budgets | **Untested**: no cloud account has been used |
 | Terraform source | **Not written**: Terraform/OpenTofu is not installed and unvalidated infrastructure code would be unreviewable; to follow once the tool and a staging account are approved |

@@ -8,6 +8,10 @@ of the images. **Nothing here was built or run**: no container runtime, nginx or
 machine. A defect found by reading is real; the absence of a finding is not evidence that something works. Items under
 "Needs a real run" are the ones most likely to hide a problem.
 
+**Later:** the files were built and run on 2026-12-09. That run found further defects; see
+[first-run-verification.md](first-run-verification.md) and [local-deployment.md](local-deployment.md) section 8.
+The rest of this page is the review as it was written.
+
 ## Findings and corrections
 
 | # | Area | Finding | Severity | State |
