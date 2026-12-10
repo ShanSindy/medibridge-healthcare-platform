@@ -13,6 +13,7 @@ other schema prints qualified and shows up as a difference. Error messages name 
 and states only; they never include connection settings or credentials.
 """
 
+import re
 from dataclasses import dataclass
 
 from sqlalchemy.dialects.postgresql import psycopg as pg_dialect
@@ -43,6 +44,20 @@ ALEMBIC_CREDENTIALS = db_schema.CREDENTIALS_REVISION
 ALEMBIC_HEAD = db_schema.HEAD_REVISION
 # The PostgreSQL advisory lock key that serializes migrations (any fixed bigint).
 MIGRATION_LOCK_KEY = 4_812_115_501
+
+
+# PostgreSQL writes an IN (...) check on a varchar column as (ARRAY[...])::text[], but parsing
+# that text again (as restoring a dump does) gives ARRAY[(...)::text, ...]. Same constraint.
+_VARCHAR_ITEM = r"\('(?:[^']|'')*'::character varying\)::text"
+_REPARSED_ARRAY = re.compile(rf"ARRAY\[({_VARCHAR_ITEM}(?:, {_VARCHAR_ITEM})*)\]")
+_ITEM_CAST = re.compile(r"\(('(?:[^']|'')*'::character varying)\)::text")
+
+
+def canonical_definition(definition: str) -> str:
+    """The first of the two spellings above, so a restored database compares equal."""
+    return _REPARSED_ARRAY.sub(
+        lambda found: f"(ARRAY[{_ITEM_CAST.sub(r'\1', found[1])}])::text[]", definition
+    )
 
 
 def rows(conn, query, params=None):
@@ -229,7 +244,7 @@ def snapshot(conn, schema: str, exclude_tables=()) -> dict:
         "tables": tables,
         "columns": [list(r) for r in columns],
         "sequences": [list(r) for r in sequences],
-        "constraints": [list(r) for r in constraints],
+        "constraints": [[*r[:4], canonical_definition(r[4]), *r[5:]] for r in constraints],
         # pg_get_indexdef always schema-qualifies the indexed table; only that one
         # qualifier, of the schema under test, is replaced.
         "indexes": [

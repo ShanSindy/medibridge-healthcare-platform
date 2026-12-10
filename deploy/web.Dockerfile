@@ -1,5 +1,5 @@
 # Frontend: static build served by an unprivileged nginx that also proxies /api to the API.
-# NOT BUILT OR RUN on the development machine (no container runtime). Build from the repository root.
+# Build from the repository root (Compose does this).
 FROM node:26-slim AS build
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./

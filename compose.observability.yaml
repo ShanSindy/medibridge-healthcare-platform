@@ -2,11 +2,8 @@
 #
 #   docker compose -f compose.yaml -f compose.observability.yaml up -d
 #
-# NOT RUN: there is no container tooling on the development machine yet. The image tags below were
-# checked to exist on Docker Hub on 2026-12-09 and are the newest stable releases at that date
-# (docs/operations/observability-local.md records how); they have never been started. Pin the digest you
-# tested after the first run. Nothing here needs an account or payment, and none of it changes the
-# application (no metrics library, no new runtime dependency).
+# Run locally on 2026-12-09 (docs/operations/observability-local.md). Nothing here needs an account or
+# payment, and none of it changes the application (no metrics library, no new runtime dependency).
 #
 # blackbox_exporter probes /ready and /health (and the web page) over the internal network;
 # Prometheus keeps the results on a local volume and evaluates alerts.yml; Grafana shows them.

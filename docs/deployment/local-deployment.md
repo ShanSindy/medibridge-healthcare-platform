@@ -88,23 +88,31 @@ privileges; nothing else). `deploy/db/post-migrate.sql` then removes the applica
 the start before the API runs. There is no downgrade; a schema change must be backward compatible for one
 release (see the appointment migration's note), and a destructive change is split across releases.
 
-**Backup** (custom format; run while the stack is up):
+**Backup** (custom format, while the stack is up; PowerShell or bash). Copy the file out with `docker compose cp`:
+`>` in Windows PowerShell rewrites binary output and corrupts the dump.
 
 ```
-docker compose exec -T db pg_dump -U postgres -Fc medibridge > backups/medibridge-$(date +%Y%m%d-%H%M).dump
+docker compose exec -T db pg_dump -U postgres -Fc medibridge -f /tmp/medibridge.dump
+docker compose cp db:/tmp/medibridge.dump backups/medibridge.dump
+docker compose exec -T db rm /tmp/medibridge.dump
 ```
 
-**Restore** into a new database, never over the live one:
+**Restore** into a new database, never over the live one. The two permission statements are needed: a dump does not
+carry database-level permissions, and without them any role in the cluster may connect to the copy.
 
 ```
-docker compose exec -T db psql -U postgres -c "CREATE DATABASE medibridge_restore OWNER medibridge_migrator"
-docker compose exec -T db pg_restore -U postgres --exit-on-error -d medibridge_restore < backups/<file>.dump
+docker compose cp backups/medibridge.dump db:/tmp/restore.dump
+docker compose exec -T db psql -U postgres -c 'CREATE DATABASE medibridge_restore OWNER medibridge_migrator'
+docker compose exec -T db psql -U postgres -c 'REVOKE ALL ON DATABASE medibridge_restore FROM PUBLIC'
+docker compose exec -T db psql -U postgres -c 'GRANT CONNECT ON DATABASE medibridge_restore TO medibridge_migrator, medibridge_app'
+docker compose exec -T db pg_restore -U postgres --exit-on-error -d medibridge_restore /tmp/restore.dump
+docker compose exec -T db rm /tmp/restore.dump
 ```
 
-Check row counts and `alembic current`, point the API at it by changing `DB_NAME`, and keep the old database until
-the restored one is verified. Backups hold synthetic data only, are not encrypted, and belong outside the repository
-(`backups/` should be git-ignored). The procedure above was exercised with the same `pg_dump` and `pg_restore`
-programs against a local PostgreSQL 18 (section 8); the container commands themselves were not.
+Check row counts, then point the stack at the copy and start it (PowerShell:
+`$env:MEDIBRIDGE_DB='medibridge_restore'; docker compose up -d --wait`). `migrate` verifies the restored schema
+before the API starts. Keep the old database until the restored one is verified, and remove the variable to switch
+back. Backups hold synthetic data only, are not encrypted, and `backups/` is git-ignored.
 
 **Rollback of a bad release.** Check out the previous commit and `docker compose up --build`. Restore a backup if
 the schema changed incompatibly.

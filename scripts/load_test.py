@@ -2,6 +2,8 @@
 
     MEDIBRIDGE_LOAD_PASSWORD=... python scripts/load_test.py --scenario read-mix --username NAME
 
+For the Compose stack add --base-url http://127.0.0.1:8080/api.
+
 Scenarios
   read-mix            concurrent authenticated GETs for --duration seconds; latency percentiles
   login-burst         wrong-password logins until the limiter answers 429; checks Retry-After
@@ -54,6 +56,7 @@ class Client:
         if parts.hostname not in LOOPBACK:
             raise SystemExit("refused: the target must be a loopback address")
         self.host, self.port = parts.hostname, parts.port or 80
+        self.prefix = parts.path.rstrip("/")  # "/api" behind the local proxy
         self.token: str | None = None
         self.conn = http.client.HTTPConnection(self.host, self.port, timeout=30)
 
@@ -69,7 +72,7 @@ class Client:
             headers["Authorization"] = "Bearer " + self.token
         started = time.perf_counter()
         try:
-            self.conn.request(method, path, body=data, headers=headers)
+            self.conn.request(method, self.prefix + path, body=data, headers=headers)
             response = self.conn.getresponse()
             raw = response.read()
             status, retry = response.status, response.getheader("Retry-After")

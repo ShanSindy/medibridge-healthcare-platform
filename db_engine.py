@@ -28,7 +28,8 @@ not a whole transaction of several statements; they are separate from the pool's
 for a free connection and from the connect timeout, and they do not bound a network
 stall between the application and the server. Optional TCP keepalives
 (`DB_KEEPALIVES*`, see keepalive_settings) let the operating system detect a dead peer on
-an idle connection; there is still no read timeout for a statement in progress.
+an idle connection, and `DB_TCP_USER_TIMEOUT_SECONDS` bounds data sent into a vanished
+network; there is still no read timeout for a statement a healthy server is running.
 They need a transaction: under AUTOCOMMIT, which nothing here uses, they do not apply.
 
 All application database access uses this engine. `database.get_connection()`, kept
@@ -160,6 +161,12 @@ def keepalive_settings(environ: Mapping[str, str]) -> dict[str, int]:
     probes); `DB_KEEPALIVES_COUNT` 1-100 (unanswered probes before the connection is
     considered dead; libpq may ignore it on Windows). Setting a
     timing value while `DB_KEEPALIVES=0` is refused as contradictory.
+
+    `DB_TCP_USER_TIMEOUT_SECONDS` (1-600) sets libpq's `tcp_user_timeout`: how long sent
+    data may stay unacknowledged before the connection is dropped. Keepalives only probe
+    an idle connection; this covers a statement sent into a network that has vanished.
+    A slow statement on a healthy network is unaffected. libpq ignores it where the
+    operating system lacks the option, as on Windows.
     """
     params = {}
     for name, (parameter, low, high) in KEEPALIVE_SETTINGS.items():
@@ -170,6 +177,9 @@ def keepalive_settings(environ: Mapping[str, str]) -> dict[str, int]:
         raise DatabaseConfigurationError(
             "DB_KEEPALIVES=0 disables keepalives; remove the other DB_KEEPALIVES_* settings."
         )
+    user_timeout = _optional_whole_number(environ, "DB_TCP_USER_TIMEOUT_SECONDS", 1, 600)
+    if user_timeout is not None:
+        params["tcp_user_timeout"] = user_timeout * 1000
     return params
 
 

@@ -28,3 +28,10 @@ groups:
         labels: { severity: ticket }
         annotations:
           summary: "/ready takes over a second: database slow or the pool is under pressure"
+      # Without this, a dead exporter removes probe_success altogether and nothing above can fire.
+      - alert: ProbeTargetDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Prometheus cannot scrape a target: availability is currently unknown"

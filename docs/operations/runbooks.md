@@ -32,14 +32,34 @@ Do not edit the schema by hand. Fix forward with a new revision; there is no dow
 ## R4. Restore a backup
 
 Follow section 7 of `local-deployment.md` (restore into a **new** database, verify row counts and `alembic current`,
-then switch `DB_NAME`, keep the old database until verified). The same `pg_dump` and `pg_restore` programs were
-verified against a local PostgreSQL 18; the container form was not.
+re-apply the database permissions, then set `MEDIBRIDGE_DB`, keep the old database until verified). Exercised in containers on 2026-12-09, including starting the
+application on the restored copy.
 
 ## R5. Secret exposure or rotation
 
-Delete the file in `secrets/`, run `python scripts/make_local_secrets.py`, then: JWT key - `docker compose up -d api`
-(everyone is signed out); database password - also `ALTER ROLE` inside the database, then restart the API. Review
-`docker compose logs web` for unexpected access during the exposure window.
+Compose does not notice that a secret file changed: `docker compose up -d` leaves the container running with the old
+value. Every rotation therefore ends with `--force-recreate`. (Add `--env-file deploy/demo.env` to each command if the
+demonstration database is in use.)
+
+**JWT signing key** (everyone is signed out):
+
+```powershell
+Remove-Item secrets/jwt_secret_key
+python scripts/make_local_secrets.py
+docker compose up -d --wait --force-recreate api
+```
+
+**A database password** (here the application role; the same for `medibridge_migrator` with its own file):
+
+```powershell
+Remove-Item secrets/db_app_password
+python scripts/make_local_secrets.py
+"ALTER ROLE medibridge_app PASSWORD '$(Get-Content secrets/db_app_password -Raw)';" | docker compose exec -T db psql -U postgres -q
+docker compose up -d --wait --force-recreate api
+```
+
+Verify that an old token is refused (after a JWT rotation) and that sign-in works, then review `docker compose logs web`
+for unexpected access during the exposure window. Exercised in containers on 2026-12-09.
 
 ## R6. Login flood (429 answers on `/auth/login`)
 
