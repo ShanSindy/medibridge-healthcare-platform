@@ -1,33 +1,70 @@
 import re
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 # MSH-12. MediBridge's ADT A04/A08 subset accepts exactly this version (local policy).
 SUPPORTED_HL7_VERSION = "2.5"
 
+# MSH-2. Only the recommended delimiters are supported: component, repetition, escape,
+# subcomponent. The field separator is "|".
+ENCODING_CHARACTERS = "^~\\&"
 
-class HL7VersionError(ValueError):
-    """MSH-12 is missing, empty, malformed or not 2.5. Carries the parsed segments so the
-    router can acknowledge the rejection with the message's control ID."""
+# MSH-9 values accepted, mapped to the form stored and reported. In HL7 v2.5, A04 and A08 both
+# use the ADT_A01 message structure, which a sender may name in the third component.
+MESSAGE_TYPES = {
+    "ADT^A04": "ADT^A04",
+    "ADT^A04^ADT_A01": "ADT^A04",
+    "ADT^A08": "ADT^A08",
+    "ADT^A08^ADT_A01": "ADT^A08",
+}
+
+# The only escape sequences decoded: the five delimiter characters.
+_ESCAPES = {"F": "|", "S": "^", "T": "&", "R": "~", "E": "\\"}
+# HL7 v2 explicit null: "delete the stored value", as opposed to an empty field ("not sent").
+NULL_VALUE = '""'
+
+# Column widths of patients and patient_identifiers.
+_MAX_NAME_LENGTH = 100
+_MAX_MRN_LENGTH = 100
+# Identifier types (CX.5) a lone PID-3 identifier may have and be used as the MRN: none,
+# medical record number, or patient internal identifier.
+_SINGLE_IDENTIFIER_TYPES = frozenset({"", "MR", "PI"})
+# Local limits for the duplicate key, which is indexed (HD is 227 and ST 199 in v2.5).
+_MAX_SENDER_LENGTH = 227
+_MAX_CONTROL_ID_LENGTH = 199
+
+
+class HL7RejectionError(ValueError):
+    """A message rejected after its control ID was read. Carries the parsed segments so the
+    router can acknowledge the rejection with that control ID."""
 
     def __init__(self, message: str, segments: dict):
         super().__init__(message)
         self.segments = segments
 
 
+class HL7VersionError(HL7RejectionError):
+    """MSH-12 is missing, empty, malformed or not 2.5."""
+
+
+def _has_control_characters(value: str) -> bool:
+    return any(ord(character) < 32 or 127 <= ord(character) < 160 for character in value)
+
+
 def parse_hl7_message(message: str) -> dict:
     """
     Parse an HL7 v2 message into a dictionary of segments.
 
-    This initial parser supports pipe-delimited HL7 messages.
-    More advanced validation and field handling will be
-    added in later steps.
+    Segments end with a carriage return (standard) or a line break. The message type in
+    the returned MSH segment is normalized to its two-component form.
     """
     if not message or not message.strip():
         raise ValueError("HL7 message cannot be empty.")
 
     segments = {}
 
-    for line in message.strip().splitlines():
+    # Only CR and LF end a segment: str.splitlines() would also split on characters such as
+    # U+2028 or a vertical tab inside a field.
+    for line in re.split(r"\r\n|\r|\n", message.strip()):
         line = line.strip()
 
         if not line:
@@ -68,11 +105,19 @@ def parse_hl7_message(message: str) -> dict:
     if len(msh_fields) <= 9 or not msh_fields[9].strip():
         raise ValueError("HL7 MSH segment must contain a message control ID.")
 
-    message_type = msh_fields[8]
-    supported_message_types = {"ADT^A04", "ADT^A08"}
+    if msh_fields[1] != ENCODING_CHARACTERS:
+        raise HL7RejectionError(
+            "Unsupported HL7 encoding characters. Expected the standard set.", segments
+        )
 
-    if message_type not in supported_message_types:
-        raise ValueError("Unsupported HL7 message type. Expected ADT^A04 or ADT^A08.")
+    message_type = MESSAGE_TYPES.get(msh_fields[8])
+
+    if message_type is None:
+        raise HL7RejectionError(
+            "Unsupported HL7 message type. Expected ADT^A04 or ADT^A08.", segments
+        )
+
+    msh_fields[8] = message_type
 
     # Exact match: no trimming or normalization, so a value such as " 2.5" is rejected.
     version = msh_fields[11] if len(msh_fields) > 11 else ""
@@ -111,6 +156,14 @@ def extract_hl7_message_metadata(segments: dict) -> dict:
     if not message_control_id:
         raise ValueError("HL7 message control ID cannot be empty.")
 
+    for value, limit in (
+        (sending_application, _MAX_SENDER_LENGTH),
+        (sending_facility, _MAX_SENDER_LENGTH),
+        (message_control_id, _MAX_CONTROL_ID_LENGTH),
+    ):
+        if len(value) > limit or _has_control_characters(value):
+            raise ValueError("HL7 sender or message control ID is too long or malformed.")
+
     return {
         "sending_application": sending_application,
         "sending_facility": sending_facility,
@@ -119,33 +172,94 @@ def extract_hl7_message_metadata(segments: dict) -> dict:
     }
 
 
+def _unescape(value: str) -> str:
+    """Decodes delimiter escape sequences. Other sequences are refused rather than stored
+    as literal text or dropped."""
+    parts = value.split("\\")
+    if len(parts) % 2 == 0:
+        raise ValueError("PID segment contains an unterminated HL7 escape sequence.")
+    for index in range(1, len(parts), 2):
+        if parts[index] not in _ESCAPES:
+            raise ValueError("PID segment contains an unsupported HL7 escape sequence.")
+        parts[index] = _ESCAPES[parts[index]]
+    return "".join(parts)
+
+
+def _value(raw: str, name: str, max_length: int) -> str:
+    """One required text value: decoded, trimmed and within the column width. An explicit
+    null is treated as missing. An unescaped subcomponent separator is refused."""
+    raw = raw.strip()
+    if raw == NULL_VALUE:
+        return ""
+    if "&" in raw:
+        raise ValueError(f"PID {name} must not contain subcomponents.")
+    value = _unescape(raw).strip()
+    if _has_control_characters(value):
+        raise ValueError(f"PID {name} must not contain control characters.")
+    if len(value) > max_length:
+        raise ValueError(f"PID {name} must be at most {max_length} characters.")
+    return value
+
+
+def _medical_record_number(field: str) -> str:
+    """
+    The MRN from PID-3, which may repeat. With one repetition, its ID number is used if its
+    type (CX.5) is empty, MR or PI. With several, exactly one distinct ID number must be typed
+    MR. Anything else is refused: another kind of identifier must not be stored as an MRN.
+    """
+    repetitions = [repetition.split("^") for repetition in field.split("~") if repetition]
+    if len(repetitions) > 1:
+        repetitions = [r for r in repetitions if len(r) > 4 and r[4].strip() == "MR"]
+        if len({r[0].strip() for r in repetitions}) != 1:
+            raise ValueError("PID-3 must identify exactly one medical record number (type MR).")
+    elif repetitions:
+        identifier = repetitions[0]
+        if len(identifier) > 4 and identifier[4].strip() not in _SINGLE_IDENTIFIER_TYPES:
+            raise ValueError("PID-3 does not contain a medical record number.")
+
+    mrn = _value(repetitions[0][0], "MRN", _MAX_MRN_LENGTH) if repetitions else ""
+
+    if not mrn:
+        raise ValueError("PID segment must contain a patient MRN.")
+
+    return mrn
+
+
 def extract_patient_from_pid(segments: dict) -> dict:
     """
     Extract patient demographics from an HL7 PID segment.
 
     Supports basic HL7 v2.5 patient identifiers,
     names, dates of birth, and gender values.
+
+    gender is None when PID-8 is empty or omitted (the sender did not send it) and
+    "unknown" for U, A, N or the explicit null. Any other code is refused.
     """
     if "PID" not in segments or not segments["PID"]:
         raise ValueError("HL7 message must contain a PID segment.")
 
     fields = segments["PID"][0]
 
-    if len(fields) <= 8:
+    if len(fields) <= 7:
         raise ValueError("PID segment is missing required fields.")
 
-    # PID-3: Patient identifier
-    identifier_components = fields[3].split("^")
-    mrn = identifier_components[0].strip()
+    # HL7 lets a sender leave out trailing empty fields.
+    fields = fields + [""] * (9 - len(fields))
 
-    if not mrn:
-        raise ValueError("PID segment must contain a patient MRN.")
+    # PID-3: Patient identifier list
+    mrn = _medical_record_number(fields[3])
 
-    # PID-5: Patient name (family^given)
-    name_components = fields[5].split("^")
+    # PID-5: Patient name (family^given). The first repetition is used; the surname is the
+    # first subcomponent of the family name.
+    name_components = fields[5].split("~")[0].split("^")
 
-    last_name = name_components[0].strip()
-    first_name = name_components[1].strip() if len(name_components) > 1 else ""
+    last_name = _value(name_components[0].split("&")[0], "family name", _MAX_NAME_LENGTH)
+    # Trailing empty subcomponents carry nothing.
+    first_name = (
+        _value(name_components[1].rstrip("&"), "given name", _MAX_NAME_LENGTH)
+        if len(name_components) > 1
+        else ""
+    )
 
     if not first_name or not last_name:
         raise ValueError("PID segment must contain a first and last name.")
@@ -157,22 +271,38 @@ def extract_patient_from_pid(segments: dict) -> dict:
         raise ValueError("PID segment must contain a valid date of birth in YYYYMMDD format.")
 
     try:
-        date_of_birth = datetime.strptime(raw_dob, "%Y%m%d").date().isoformat()
+        date_of_birth = datetime.strptime(raw_dob, "%Y%m%d").date()
     except ValueError:
         raise ValueError(
             "PID segment must contain a valid date of birth in YYYYMMDD format."
         ) from None
 
-    # PID-8: Administrative sex
-    gender_mapping = {"M": "male", "F": "female", "O": "other", "U": "unknown"}
+    # One day of tolerance: the sender's local date can be ahead of UTC.
+    if date_of_birth > datetime.now(UTC).date() + timedelta(days=1):
+        raise ValueError("PID date of birth must not be in the future.")
 
-    gender = gender_mapping.get(fields[8].upper(), "unknown")
+    # PID-8: Administrative sex (HL7 table 0001). A (ambiguous) and N (not applicable) have no
+    # equivalent in the patient record and are stored as unknown.
+    gender_mapping = {
+        "M": "male",
+        "F": "female",
+        "O": "other",
+        "U": "unknown",
+        "A": "unknown",
+        "N": "unknown",
+        NULL_VALUE: "unknown",
+    }
+
+    raw_gender = fields[8].split("^")[0].strip()
+    if raw_gender and raw_gender.upper() not in gender_mapping:
+        raise ValueError("PID-8 is not a recognized administrative sex code.")
+    gender = gender_mapping[raw_gender.upper()] if raw_gender else None
 
     return {
         "mrn": mrn,
         "first_name": first_name,
         "last_name": last_name,
-        "date_of_birth": date_of_birth,
+        "date_of_birth": date_of_birth.isoformat(),
         "gender": gender,
     }
 

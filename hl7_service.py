@@ -102,7 +102,9 @@ def _already_exists(patient_id: int, mrn: str) -> dict:
 
 def _insert_patient_with_mrn(conn, patient: dict) -> int:
     patient_id = conn.execute(
-        insert(PATIENTS).values(_demographics(patient)).returning(PATIENTS.c.id)
+        insert(PATIENTS)
+        .values({"gender": "unknown", **_demographics(patient)})
+        .returning(PATIENTS.c.id)
     ).scalar_one()
 
     conn.execute(
@@ -115,7 +117,9 @@ def _insert_patient_with_mrn(conn, patient: dict) -> int:
 
 
 def _demographics(patient: dict) -> dict:
-    return {name: patient[name] for name in ("first_name", "last_name", "date_of_birth", "gender")}
+    """The values the message carries. A field the sender left empty (None) is omitted."""
+    names = ("first_name", "last_name", "date_of_birth", "gender")
+    return {name: patient[name] for name in names if patient[name] is not None}
 
 
 def _same_demographics(current, demographics: dict) -> bool:
