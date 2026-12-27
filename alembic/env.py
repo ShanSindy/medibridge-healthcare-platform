@@ -2,8 +2,9 @@
 Alembic migration environment (Phase 2 Milestone 6 candidate; ADR 0003).
 
 Supported: upgrading a fresh, empty database to head (the baseline, then revisions 0002 to
-0004), or upgrading a database at the baseline, 0002 or 0003 to head. A database already at
-head is a no-op. Each run verifies the reached revision against its metadata (the
+0004 and 0005), or upgrading a database at the baseline, 0002, 0003 or 0004
+to head. A database already at head is a no-op. Each run verifies the reached
+revision against its metadata (the
 baseline's for revision 0001, then each revision's own). Everything else is refused
 before any change, inside
 the same transaction that would have run the migration:
@@ -53,22 +54,19 @@ def _require_supported_state(connection, database_name: str) -> None:
     if fresh:
         return
     present = schema_inspection.public_relations(raw)
-    # A re-run on a database already at the baseline is a no-op; this checks the relation
-    # names, the version row and the environment only. Full equivalence is checked by
-    # schema_inspection.inspect_migration_state.
-    if present == set(db_schema.metadata.tables) | {
-        schema_inspection.ALEMBIC_TABLE
-    } and not schema_inspection.environment_problems(raw):
+    # A re-run on a database already at a known revision upgrades or is a no-op; this checks
+    # that revision's relation names, the version row and the environment only. Full
+    # equivalence is checked by schema_inspection.inspect_migration_state.
+    if schema_inspection.ALEMBIC_TABLE in present and not schema_inspection.environment_problems(
+        raw
+    ):
         if schema_inspection.alembic_table_problems(raw):
             raise MigrationRefused("alembic_version does not have the expected structure.")
         versions = [r[0] for r in raw.execute("SELECT version_num FROM alembic_version")]
-        if versions in (
-            [schema_inspection.ALEMBIC_BASELINE],
-            [schema_inspection.ALEMBIC_CREDENTIALS],
-            [schema_inspection.ALEMBIC_APPOINTMENT],
-            [schema_inspection.ALEMBIC_HEAD],
-        ):
-            return  # the upgrade runs the remaining revisions, or is a no-op at head
+        if len(versions) == 1 and versions[0] in db_schema.REVISIONS:
+            expected = set(db_schema.build_metadata(versions[0]).tables)
+            if present == expected | {schema_inspection.ALEMBIC_TABLE}:
+                return  # the upgrade runs the remaining revisions, or is a no-op at head
     raise MigrationRefused(
         "The database is not empty and not at the Alembic baseline; adopting an existing "
         "database is not supported."
@@ -81,6 +79,8 @@ def _target_metadata():
     target = context.get_revision_argument()
     if target in (None, "head", db_schema.HEAD_REVISION):
         return db_schema.head_metadata
+    if target == db_schema.DIGEST_REVISION:
+        return db_schema.digest_metadata
     if target == db_schema.APPOINTMENT_REVISION:
         return db_schema.appointment_metadata
     if target == db_schema.CREDENTIALS_REVISION:

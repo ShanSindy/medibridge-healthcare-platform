@@ -141,7 +141,8 @@ def seed_people_and_appointments(database):
 
 def test_revision_0003_follows_0002_and_precedes_the_head():
     assert PREVIOUS == "0002_credentials_version"
-    assert db_schema.REVISIONS == (BASELINE, PREVIOUS, "0003_appointment_version", HEAD)
+    assert db_schema.REVISIONS[:3] == (BASELINE, PREVIOUS, "0003_appointment_version")
+    assert db_schema.REVISIONS[-1] == HEAD
 
 
 def test_a_fresh_database_reaches_head_with_the_version_column(fresh_db, expected_head):

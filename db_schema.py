@@ -42,13 +42,24 @@ TIMESTAMPTZ = TIMESTAMP(timezone=True)
 
 # Alembic revisions. The historical schema (migrations 000-007) is the baseline revision;
 # revision 0002 adds users.credentials_version, revision 0003 adds appointments.version
-# (optimistic concurrency for appointment writes) and revision 0004, the current head, adds
-# hl7_messages.payload_sha256 (conflicting control ID detection).
+# (optimistic concurrency for appointment writes), revision 0004 adds
+# hl7_messages.payload_sha256 (conflicting control ID detection) and revision 0005, the current
+# head, adds the source-scoped identity tables.
 BASELINE_REVISION = "0001_baseline"
 CREDENTIALS_REVISION = "0002_credentials_version"
 APPOINTMENT_REVISION = "0003_appointment_version"
-HEAD_REVISION = "0004_hl7_message_digest"
-REVISIONS = (BASELINE_REVISION, CREDENTIALS_REVISION, APPOINTMENT_REVISION, HEAD_REVISION)
+DIGEST_REVISION = "0004_hl7_message_digest"
+HEAD_REVISION = "0005_source_identity"
+REVISIONS = (
+    BASELINE_REVISION,
+    CREDENTIALS_REVISION,
+    APPOINTMENT_REVISION,
+    DIGEST_REVISION,
+    HEAD_REVISION,
+)
+
+# The one identifier system used before identifiers were scoped to a source.
+UNSCOPED_MRN_SYSTEM = "https://medibridge.example.org/mrn"
 
 
 def _id(kind=Integer):
@@ -90,8 +101,8 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
         UniqueConstraint("system", "value", name="unique_patient_identifier"),
     )
     hl7_digest = []
-    if reached >= REVISIONS.index(HEAD_REVISION):
-        # Revision 0004 only: NULL for messages recorded before it.
+    if reached >= REVISIONS.index(DIGEST_REVISION):
+        # Revision 0004 onwards: NULL for messages recorded before it.
         hl7_digest = [
             Column("payload_sha256", Text),
             CheckConstraint(
@@ -231,11 +242,88 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
         ),
         CheckConstraint("outcome IN ('success', 'failure')", name="audit_logs_outcome_check"),
     )
+    if reached >= REVISIONS.index(HEAD_REVISION):
+        _identity_tables(metadata)
     return metadata
+
+
+def _identity_tables(metadata: MetaData) -> None:
+    """Revision 0005: namespaces, trusted HL7 interfaces and reconciliation history."""
+
+    def created_at() -> Column:
+        return Column(
+            "created_at", TIMESTAMPTZ, nullable=False, server_default=text("CURRENT_TIMESTAMP")
+        )
+
+    Table(
+        "identifier_namespaces",
+        metadata,
+        _id(),
+        Column("code", String(63), nullable=False),
+        Column("system", String(255), nullable=False),
+        created_at(),
+        PrimaryKeyConstraint("id", name="identifier_namespaces_pkey"),
+        UniqueConstraint("code", name="uq_identifier_namespaces_code"),
+        UniqueConstraint("system", name="uq_identifier_namespaces_system"),
+        CheckConstraint("code ~ '^[a-z0-9][a-z0-9_-]*$'", name="identifier_namespaces_code"),
+        CheckConstraint(
+            f"system <> '{UNSCOPED_MRN_SYSTEM}' AND system ~ '^[a-z][a-z0-9+.-]*:'",
+            name="identifier_namespaces_system_scoped",
+        ),
+    )
+    Table(
+        "hl7_interfaces",
+        metadata,
+        _id(),
+        Column("sending_application", String(227), nullable=False),
+        Column("sending_facility", String(227), nullable=False),
+        Column("user_id", Integer, nullable=False),
+        Column("namespace_id", Integer, nullable=False),
+        Column("assigning_authority", String(227)),
+        Column("allow_missing_authority", Boolean, nullable=False, server_default=text("FALSE")),
+        Column("is_active", Boolean, nullable=False, server_default=text("TRUE")),
+        created_at(),
+        PrimaryKeyConstraint("id", name="hl7_interfaces_pkey"),
+        UniqueConstraint(
+            "sending_application", "sending_facility", name="uq_hl7_interfaces_sender"
+        ),
+        ForeignKeyConstraint(
+            ["user_id"], ["users.id"], name="hl7_interfaces_user_id_fkey", ondelete="RESTRICT"
+        ),
+        ForeignKeyConstraint(
+            ["namespace_id"],
+            ["identifier_namespaces.id"],
+            name="hl7_interfaces_namespace_id_fkey",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "assigning_authority IS NOT NULL OR allow_missing_authority",
+            name="hl7_interfaces_authority_rule",
+        ),
+    )
+    Table(
+        "identity_reconciliations",
+        metadata,
+        _id(),
+        Column("identifier_id", Integer, nullable=False),
+        Column("patient_id", Integer, nullable=False),
+        Column("value", String(100), nullable=False),
+        Column("previous_system", String(255), nullable=False),
+        Column("new_system", String(255), nullable=False),
+        Column("actor_user_id", Integer, nullable=False),
+        Column("reason", String(500), nullable=False),
+        created_at(),
+        PrimaryKeyConstraint("id", name="identity_reconciliations_pkey"),
+        CheckConstraint("length(trim(reason)) >= 10", name="identity_reconciliations_reason"),
+        CheckConstraint(
+            "previous_system <> new_system", name="identity_reconciliations_changes_system"
+        ),
+    )
 
 
 # The historical baseline (what migrate.py and revision 0001 build), and the current schema.
 metadata = build_metadata(BASELINE_REVISION)
 credentials_metadata = build_metadata(CREDENTIALS_REVISION)  # the schema at revision 0002
 appointment_metadata = build_metadata(APPOINTMENT_REVISION)  # the schema at revision 0003
+digest_metadata = build_metadata(DIGEST_REVISION)  # the schema at revision 0004
 head_metadata = build_metadata(HEAD_REVISION)

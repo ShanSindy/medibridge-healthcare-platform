@@ -32,6 +32,44 @@ def _reset_rate_limits():
     main.RATE_LIMITER.reset()
 
 
+# Modules that test how HL7 messages are read and applied, using many made-up senders. For them
+# only, source resolution is stood in: every sender is trusted and its identifiers use the
+# unscoped system. Source authorization and namespaces are tested with real configuration in
+# test_identity_*.py and test_interoperability_demo.py.
+_ANY_SENDER_MODULES = frozenset(
+    {
+        "test_api_contract",
+        "test_appointment_schedule",
+        "test_hl7_api",
+        "test_hl7_authorization",
+        "test_hl7_control_id_conflict",
+        "test_hl7_parsing_correctness",
+        "test_hl7_service",
+        "test_hl7_transactions",
+        "test_hl7_version_policy",
+        "test_main",
+        "test_patient_reads",
+        "test_patient_writes",
+        "test_pg_concurrency",
+        "test_pg_hl7_request_limits",
+        "test_pg_write_audit",
+        "test_privacy_minimization",
+        "test_request_limits",
+    }
+)
+
+
+@pytest.fixture(autouse=True)
+def _any_sender(request, monkeypatch):
+    if request.module.__name__.rsplit(".", 1)[-1] not in _ANY_SENDER_MODULES:
+        return
+    import hl7_service
+    from db_schema import UNSCOPED_MRN_SYSTEM
+    from identity_service import Source
+
+    monkeypatch.setattr(hl7_service, "resolve_source", lambda *args: Source(0, UNSCOPED_MRN_SYSTEM))
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config):
     if not getattr(config, ISOLATION_ATTRIBUTE, False):

@@ -138,7 +138,17 @@ forward again:
 Roll forward with `git checkout <newer commit>` and `docker compose up -d --build --wait`. Prefer fixing forward to
 rolling back. Rehearsed on 2026-12-27 in an isolated copy of the stack with synthetic data.
 
-This applies to `0004` only. Check it again for every later migration.
+### Across migration `0005_source_identity`
+
+The migration only adds tables, so the command above also starts the previous API. **Do not let it
+receive HL7 messages.** It knows no namespaces and looks identifiers up as unscoped only, so an
+`ADT^A04` for a patient registered since the upgrade would create a second record. Deactivate the
+accounts your HL7 senders use (`provision_user.py --operation deactivate`) before rolling back, and
+reactivate them after rolling forward.
+
+After upgrading to `0005`, no HL7 message is accepted until each sender is configured (see "Patient
+identity" in `interoperability.md`). This applies to `0004` and `0005` only; check every later
+migration.
 
 ### Restoring a backup
 

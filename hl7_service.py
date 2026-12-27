@@ -1,24 +1,29 @@
-from sqlalchemy import bindparam, insert, select, update
+from contextlib import contextmanager
+
 from sqlalchemy import exc as sa_exc
+from sqlalchemy import insert, select, update
 
 from audit import log_audit_event
 from database import PATIENT_IDENTIFIERS
 from db_engine import write_transaction
 from db_errors import sqlstate, violated_constraint
 from hl7_parser import (
+    extract_assigning_authority,
     extract_hl7_message_metadata,
     message_digest,
     parse_hl7_message,
     process_hl7_adt_message,
 )
 from hl7_tracking import conflicting_message_id, record_hl7_message
+from identity_service import (
+    PATIENT_IDENTIFIER_CONSTRAINT,
+    UNIQUE_VIOLATION,
+    ReconciliationRequired,
+    SourceNotAuthorized,
+    patient_id_for_mrn,
+    resolve_source,
+)
 from patient_service import PATIENTS
-
-HL7_MRN_SYSTEM = "https://medibridge.example.org/mrn"
-
-# UNIQUE (system, value) on patient_identifiers: one patient per MRN in this system.
-PATIENT_IDENTIFIER_CONSTRAINT = "unique_patient_identifier"
-UNIQUE_VIOLATION = "23505"
 
 
 def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
@@ -37,16 +42,19 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
     patient = process_hl7_adt_message(message)
     metadata = extract_hl7_message_metadata(segments)
     metadata["payload_sha256"] = message_digest(message)
+    authority = extract_assigning_authority(segments)
 
     # The duplicate and already_exists results also commit: an already_exists message
-    # stays recorded, so a replay of it is a duplicate.
-    with write_transaction() as conn:
+    # stays recorded, so a replay of it is a duplicate. A refused source or an identity
+    # that needs reconciliation rolls back, so the same message can be sent again.
+    with _refusals_audited(metadata, actor_id), write_transaction() as conn:
+        source = resolve_source(conn, metadata, authority, actor_id)
         is_new_message = record_hl7_message(conn, metadata)
 
         if not is_new_message:
             return _resent(conn, metadata, patient["mrn"], actor_id)
 
-        existing_id = _patient_id_for_mrn(conn, patient["mrn"])
+        existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"])
 
         if existing_id is not None:
             return _already_exists(existing_id, patient["mrn"])
@@ -56,7 +64,7 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
             # only the patient and identifier inserts are undone; the message
             # tracking row and the surrounding transaction stay usable.
             with conn.begin_nested():
-                patient_id = _insert_patient_with_mrn(conn, patient)
+                patient_id = _insert_patient_with_mrn(conn, patient, source.system)
         except sa_exc.IntegrityError as exc:
             if (
                 sqlstate(exc) != UNIQUE_VIOLATION
@@ -67,7 +75,7 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
             # MediBridge): this statement takes a new snapshot that includes the
             # committed winner. Under REPEATABLE READ or SERIALIZABLE the winner may
             # be invisible here, and the violation is then re-raised below.
-            existing_id = _patient_id_for_mrn(conn, patient["mrn"])
+            existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"])
             if existing_id is None:
                 raise
             return _already_exists(existing_id, patient["mrn"])
@@ -83,6 +91,36 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
         )
 
     return {"status": "created", "patient_id": patient_id, "mrn": patient["mrn"]}
+
+
+@contextmanager
+def _refusals_audited(metadata: dict, actor_id: int | None):
+    """
+    Records an identity refusal. The message's transaction has rolled back by then, so the
+    event is written in its own. The sender fields and the MRN are not put in the event.
+    """
+    details = {"source": "hl7", "message_type": metadata["message_type"]}
+    try:
+        yield
+    except SourceNotAuthorized:
+        log_audit_event(
+            action="hl7.source_refused",
+            resource_type="hl7_message",
+            outcome="failure",
+            user_id=actor_id,
+            details=details,
+        )
+        raise
+    except ReconciliationRequired as exc:
+        log_audit_event(
+            action="hl7.reconciliation_required",
+            resource_type="patient",
+            resource_id=str(exc.patient_id),
+            outcome="failure",
+            user_id=actor_id,
+            details=details,
+        )
+        raise
 
 
 def _resent(conn, metadata: dict, mrn: str, actor_id: int | None) -> dict:
@@ -108,20 +146,11 @@ def _resent(conn, metadata: dict, mrn: str, actor_id: int | None) -> dict:
     return {"status": status, "mrn": mrn, "message_control_id": metadata["message_control_id"]}
 
 
-def _patient_id_for_mrn(conn, mrn: str) -> int | None:
-    identifiers = PATIENT_IDENTIFIERS.c
-    query = select(identifiers.patient_id).where(
-        identifiers.system == bindparam("system"), identifiers.value == bindparam("value")
-    )
-    row = conn.execute(query, {"system": HL7_MRN_SYSTEM, "value": mrn}).first()
-    return row[0] if row else None
-
-
 def _already_exists(patient_id: int, mrn: str) -> dict:
     return {"status": "already_exists", "patient_id": patient_id, "mrn": mrn}
 
 
-def _insert_patient_with_mrn(conn, patient: dict) -> int:
+def _insert_patient_with_mrn(conn, patient: dict, system: str) -> int:
     patient_id = conn.execute(
         insert(PATIENTS)
         .values({"gender": "unknown", **_demographics(patient)})
@@ -130,7 +159,7 @@ def _insert_patient_with_mrn(conn, patient: dict) -> int:
 
     conn.execute(
         insert(PATIENT_IDENTIFIERS).values(
-            patient_id=patient_id, system=HL7_MRN_SYSTEM, value=patient["mrn"]
+            patient_id=patient_id, system=system, value=patient["mrn"]
         )
     )
 
@@ -169,15 +198,17 @@ def update_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
     metadata = extract_hl7_message_metadata(segments)
     metadata["payload_sha256"] = message_digest(message)
     demographics = _demographics(patient)
+    authority = extract_assigning_authority(segments)
 
-    with write_transaction() as conn:
+    with _refusals_audited(metadata, actor_id), write_transaction() as conn:
+        source = resolve_source(conn, metadata, authority, actor_id)
         # Record the message before modifying patient data.
         is_new_message = record_hl7_message(conn, metadata)
 
         if not is_new_message:
             return _resent(conn, metadata, patient["mrn"], actor_id)
 
-        patient_id = _patient_id_for_mrn(conn, patient["mrn"])
+        patient_id = patient_id_for_mrn(conn, source.system, patient["mrn"])
 
         if patient_id is None:
             raise ValueError("Cannot update patient: MRN not found.")

@@ -56,6 +56,10 @@ checked before the request body is validated.
 | PATCH | `/appointments/{appointment_id}/cancel` | `appointments:write` | 200 |
 | POST | `/hl7/adt` | `patients:write` (admin, clinician) | 200 |
 | GET | `/hl7/messages` | `integration:read` (admin) | 200 |
+| GET | `/identity/namespaces` | `identity:manage` (admin) | 200 |
+| GET | `/identity/unscoped-identifiers` | `identity:manage` (admin) | 200 |
+| GET | `/identity/reconciliations` | `identity:manage` (admin) | 200 |
+| POST | `/identity/identifiers/{identifier_id}/reconcile` | `identity:manage` (admin) | 200 |
 | GET | `/fhir/metadata` | Public | 200 |
 | GET | `/fhir/Patient`, `/fhir/Patient/{patient_id}` | `patients:read` | 200 |
 | GET | `/fhir/Practitioner`, `/fhir/Practitioner/{practitioner_id}` | `providers:read` | 200 |
@@ -412,7 +416,8 @@ appointments still count; deleting a patient also deletes the patient's identifi
 
 ### HL7 ADT intake
 
-`POST /hl7/adt` accepts one HL7 v2 message as `text/plain`. Save a synthetic message
+`POST /hl7/adt` accepts one HL7 v2 message as `text/plain`, from a sender
+[configured for the signed-in account](interoperability.md#patient-identity). Save a synthetic message
 such as the `ADT^A04` example in
 [interoperability.md](interoperability.md#example-adta04-registration) as `adt-a04.hl7`, then:
 

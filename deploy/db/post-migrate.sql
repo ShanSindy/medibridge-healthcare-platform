@@ -2,3 +2,5 @@
 -- The schema version record is read-only to the application.
 \set ON_ERROR_STOP on
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON alembic_version FROM :"app_role";
+-- Identifier reconciliation history is append-only to the application.
+REVOKE UPDATE, DELETE, TRUNCATE ON identity_reconciliations FROM :"app_role";

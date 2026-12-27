@@ -374,6 +374,50 @@ CONTRACT = [
         ("Dashboard",),
         ["200"],
     ),
+    (
+        "GET",
+        "/identity/namespaces",
+        "namespaces",
+        "namespaces_identity_namespaces_get",
+        ("admin",),
+        "IdentifierNamespaceList",
+        None,
+        ("Patient identity",),
+        ["200"],
+    ),
+    (
+        "GET",
+        "/identity/unscoped-identifiers",
+        "unscoped_identifiers",
+        "unscoped_identifiers_identity_unscoped_identifiers_get",
+        ("admin",),
+        "UnscopedIdentifierList",
+        None,
+        ("Patient identity",),
+        ["200"],
+    ),
+    (
+        "GET",
+        "/identity/reconciliations",
+        "reconciliations",
+        "reconciliations_identity_reconciliations_get",
+        ("admin",),
+        "ReconciliationList",
+        None,
+        ("Patient identity",),
+        ["200"],
+    ),
+    (
+        "POST",
+        "/identity/identifiers/{identifier_id}/reconcile",
+        "reconcile",
+        "reconcile_identity_identifiers__identifier_id__reconcile_post",
+        ("admin",),
+        "ReconciliationRecord",
+        None,
+        ("Patient identity",),
+        ["200"],
+    ),
 ]
 
 # Routes FastAPI adds itself (documentation), kept separate from the API.
@@ -402,6 +446,14 @@ PROBES = {
     ("GET", "/fhir/Patient"): ("/fhir/Patient", {}, 200),
     ("POST", "/hl7/adt"): ("/hl7/adt", {}, 415),
     ("GET", "/hl7/messages"): ("/hl7/messages", {}, 200),
+    ("GET", "/identity/namespaces"): ("/identity/namespaces", {}, 200),
+    ("GET", "/identity/unscoped-identifiers"): ("/identity/unscoped-identifiers", {}, 200),
+    ("GET", "/identity/reconciliations"): ("/identity/reconciliations", {}, 200),
+    ("POST", "/identity/identifiers/{identifier_id}/reconcile"): (
+        "/identity/identifiers/999999/reconcile",
+        {"json": {}},
+        422,
+    ),
     ("POST", "/providers"): ("/providers", {"json": {}}, 422),
     ("GET", "/providers"): ("/providers", {}, 200),
     ("GET", "/providers/{provider_id}"): ("/providers/999999", {}, 404),
@@ -474,8 +526,8 @@ def _contract_id(entry):
 
 def test_contract_table_is_complete_and_unique():
     keys = [(m, p) for m, p, *_ in CONTRACT]
-    assert len(keys) == 33
-    assert len(set(keys)) == 33
+    assert len(keys) == 37
+    assert len(set(keys)) == 37
     assert set(keys) == set(PROBES)
 
 
@@ -487,7 +539,7 @@ def test_framework_routes_are_present_and_separate():
     routes = _effective_routes()
     framework = {(c.path, c.name) for c in routes if not isinstance(c.original_route, APIRoute)}
     assert framework == FRAMEWORK_ROUTES
-    assert len(routes) == 33 + 4
+    assert len(routes) == 37 + 4
 
 
 @pytest.mark.parametrize("entry", CONTRACT, ids=_contract_id)

@@ -35,7 +35,17 @@ from fhir import create_operation_outcome
 from http_policy import http_policy_origins, wrap_with_http_policy
 from rate_limit import RateLimitMiddleware, rate_limiter_from_environ
 from request_limits import RequestBodyLimitMiddleware
-from routers import appointments, audit_logs, auth, dashboard, hl7, patients, providers, system
+from routers import (
+    appointments,
+    audit_logs,
+    auth,
+    dashboard,
+    hl7,
+    identity,
+    patients,
+    providers,
+    system,
+)
 from routers import fhir as fhir_routes
 from runtime_config import validate_runtime_configuration
 
@@ -419,3 +429,4 @@ app.include_router(providers.router)
 app.include_router(appointments.router)
 app.include_router(auth.router)
 app.include_router(dashboard.router)
+app.include_router(identity.router)
