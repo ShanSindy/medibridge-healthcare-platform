@@ -4,3 +4,5 @@
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON alembic_version FROM :"app_role";
 -- Identifier reconciliation history is append-only to the application.
 REVOKE UPDATE, DELETE, TRUNCATE ON identity_reconciliations FROM :"app_role";
+-- A revoked or expired interface credential stays on record.
+REVOKE DELETE, TRUNCATE ON hl7_interface_credentials FROM :"app_role";

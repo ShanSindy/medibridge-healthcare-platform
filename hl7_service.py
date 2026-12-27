@@ -34,7 +34,10 @@ class UnknownPatient(ValueError):
 
 
 def register_patient_from_hl7(
-    message: str, actor_id: int | None = None, inbound_id: int | None = None
+    message: str,
+    actor_id: int | None = None,
+    inbound_id: int | None = None,
+    interface_id: int | None = None,
 ) -> dict:
     """
     Register a patient from an HL7 ADT^A04 message.
@@ -59,7 +62,7 @@ def register_patient_from_hl7(
     # stays recorded, so a replay of it is a duplicate. A refused source or an identity
     # that needs reconciliation rolls back, so the same message can be sent again.
     with _refusals_audited(metadata, actor_id), write_transaction() as conn:
-        source = resolve_source(conn, metadata, authority, actor_id)
+        source = resolve_source(conn, metadata, authority, actor_id, interface_id)
         is_new_message = record_hl7_message(conn, metadata)
 
         if not is_new_message:
@@ -207,7 +210,10 @@ def _same_demographics(current, demographics: dict) -> bool:
 
 
 def update_patient_from_hl7(
-    message: str, actor_id: int | None = None, inbound_id: int | None = None
+    message: str,
+    actor_id: int | None = None,
+    inbound_id: int | None = None,
+    interface_id: int | None = None,
 ) -> dict:
     """
     Update an existing patient from an HL7 ADT^A08 message.
@@ -231,7 +237,7 @@ def update_patient_from_hl7(
     earlier = extract_earlier_mrn_forms(segments)
 
     with _refusals_audited(metadata, actor_id), write_transaction() as conn:
-        source = resolve_source(conn, metadata, authority, actor_id)
+        source = resolve_source(conn, metadata, authority, actor_id, interface_id)
         # Record the message before modifying patient data.
         is_new_message = record_hl7_message(conn, metadata)
 

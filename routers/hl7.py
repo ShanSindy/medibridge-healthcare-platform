@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
+import interface_credentials
 import message_store
 from auth_dependencies import get_current_user, require_permission
 from db_errors import RETRY_AFTER_SECONDS, retryable_unavailability
@@ -23,32 +24,62 @@ ERROR_LOGGER = logging.getLogger("medibridge.errors")
 CONTROL_ID_CONFLICT = "Message control ID was already used for a different message."
 
 
+_ADT_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "text/plain": {"schema": {"type": "string", "description": "Raw HL7 ADT^A04 message"}}
+        },
+    }
+}
+
+
+def interface_principal(request: Request) -> dict:
+    """The interface proven by its own credential. User tokens are not accepted here."""
+    principal = interface_credentials.authenticate(request.headers.get("authorization"))
+    if principal is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing authentication credentials",
+            headers={"WWW-Authenticate": interface_credentials.SCHEME},
+        )
+    return principal
+
+
 @router.post(
     "/hl7/adt",
     tags=["HL7 Integration"],
     dependencies=[Depends(require_permission("patients:write"))],
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {
-                "text/plain": {
-                    "schema": {"type": "string", "description": "Raw HL7 ADT^A04 message"}
-                }
-            },
-        }
-    },
+    openapi_extra=_ADT_BODY,
 )
 async def receive_hl7_adt(
     request: Request,
     current_user: dict = Depends(get_current_user),
 ):
+    return await _receive(request, current_user["id"])
+
+
+@router.post("/hl7/interface/adt", tags=["HL7 Integration"], openapi_extra=_ADT_BODY)
+async def receive_interface_hl7_adt(
+    request: Request,
+    principal: dict = Depends(interface_principal),
+):
+    result = await _receive(request, principal["user_id"], principal["interface_id"])
+    # An interface has no business with internal record numbers.
+    if isinstance(result, dict):
+        result.pop("patient_id", None)
+    return result
+
+
+async def _receive(request: Request, actor_id: int, interface_id: int | None = None):
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
 
     if content_type != "text/plain":
         raise HTTPException(status_code=415, detail="Content-Type must be text/plain.")
 
     body = await request.body()
-    actor_id = current_user["id"]
+    # Passed on only when set, so an account submission calls the service as before.
+    bound = {} if interface_id is None else {"interface_id": interface_id}
     try:
         raw_message = body.decode("utf-8")
     except UnicodeDecodeError:
@@ -71,11 +102,13 @@ async def receive_hl7_adt(
 
         if message_type == "ADT^A04":
             result = register_patient_from_hl7(
-                raw_message, actor_id=actor_id, inbound_id=inbound_id
+                raw_message, actor_id=actor_id, inbound_id=inbound_id, **bound
             )
 
         elif message_type == "ADT^A08":
-            result = update_patient_from_hl7(raw_message, actor_id=actor_id, inbound_id=inbound_id)
+            result = update_patient_from_hl7(
+                raw_message, actor_id=actor_id, inbound_id=inbound_id, **bound
+            )
 
         else:
             raise ValueError("Unsupported HL7 message type.")

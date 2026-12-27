@@ -19,6 +19,7 @@ DEFAULT_BODY_LIMIT = 1024 * 1024
 BODY_LIMITS: dict[tuple[str, str], int] = {
     ("POST", "/auth/login"): 16 * 1024,
     ("POST", "/hl7/adt"): 1024 * 1024,
+    ("POST", "/hl7/interface/adt"): 1024 * 1024,
 }
 
 TOO_LARGE_BODY = b'{"detail":"Request body is too large."}'

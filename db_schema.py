@@ -45,19 +45,22 @@ TIMESTAMPTZ = TIMESTAMP(timezone=True)
 # revision 0002 adds users.credentials_version, revision 0003 adds appointments.version
 # (optimistic concurrency for appointment writes), revision 0004 adds
 # hl7_messages.payload_sha256 (conflicting control ID detection), revision 0005 the source-scoped
-# identity tables and revision 0006, the current head, the inbound message store.
+# identity tables, revision 0006 the inbound message store and revision 0007, the current head,
+# interface credentials.
 BASELINE_REVISION = "0001_baseline"
 CREDENTIALS_REVISION = "0002_credentials_version"
 APPOINTMENT_REVISION = "0003_appointment_version"
 DIGEST_REVISION = "0004_hl7_message_digest"
 IDENTITY_REVISION = "0005_source_identity"
-HEAD_REVISION = "0006_hl7_message_store"
+STORE_REVISION = "0006_hl7_message_store"
+HEAD_REVISION = "0007_interface_credentials"
 REVISIONS = (
     BASELINE_REVISION,
     CREDENTIALS_REVISION,
     APPOINTMENT_REVISION,
     DIGEST_REVISION,
     IDENTITY_REVISION,
+    STORE_REVISION,
     HEAD_REVISION,
 )
 
@@ -247,8 +250,10 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
     )
     if reached >= REVISIONS.index(IDENTITY_REVISION):
         _identity_tables(metadata)
-    if reached >= REVISIONS.index(HEAD_REVISION):
+    if reached >= REVISIONS.index(STORE_REVISION):
         _message_store_tables(metadata)
+    if reached >= REVISIONS.index(HEAD_REVISION):
+        _credential_tables(metadata)
     return metadata
 
 
@@ -399,10 +404,40 @@ def _message_store_tables(metadata: MetaData) -> None:
     )
 
 
+def _credential_tables(metadata: MetaData) -> None:
+    """Revision 0007: interface credentials."""
+    metadata.tables["hl7_interfaces"].append_column(
+        Column("requires_credential", Boolean, nullable=False, server_default=text("FALSE"))
+    )
+    Table(
+        "hl7_interface_credentials",
+        metadata,
+        _id(),
+        Column("interface_id", Integer, nullable=False),
+        Column("key_id", String(16), nullable=False),
+        Column("secret_sha256", Text, nullable=False),
+        Column("created_at", TIMESTAMPTZ, nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+        Column("expires_at", TIMESTAMPTZ, nullable=False),
+        Column("revoked_at", TIMESTAMPTZ),
+        PrimaryKeyConstraint("id", name="hl7_interface_credentials_pkey"),
+        UniqueConstraint("key_id", name="uq_hl7_interface_credentials_key_id"),
+        CheckConstraint(
+            "secret_sha256 ~ '^[0-9a-f]{64}$'", name="hl7_interface_credentials_digest_format"
+        ),
+        ForeignKeyConstraint(
+            ["interface_id"],
+            ["hl7_interfaces.id"],
+            name="hl7_interface_credentials_interface_id_fkey",
+            ondelete="RESTRICT",
+        ),
+    )
+
+
 # The historical baseline (what migrate.py and revision 0001 build), and the current schema.
 metadata = build_metadata(BASELINE_REVISION)
 credentials_metadata = build_metadata(CREDENTIALS_REVISION)  # the schema at revision 0002
 appointment_metadata = build_metadata(APPOINTMENT_REVISION)  # the schema at revision 0003
 digest_metadata = build_metadata(DIGEST_REVISION)  # the schema at revision 0004
 identity_metadata = build_metadata(IDENTITY_REVISION)  # the schema at revision 0005
+store_metadata = build_metadata(STORE_REVISION)  # the schema at revision 0006
 head_metadata = build_metadata(HEAD_REVISION)

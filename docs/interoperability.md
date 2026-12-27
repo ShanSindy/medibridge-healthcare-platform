@@ -167,6 +167,36 @@ same value is held both scoped and unscoped and the request is refused, the MRN 
 someone resolves the records by hand: there is no merge tool. The `409` also tells a sender that the
 value exists unscoped, possibly from another source.
 
+### Interface credentials
+
+An account token proves a user, who can also read patients. A **credential** proves one interface and
+opens one route, `POST /hl7/interface/adt`, which behaves like `/hl7/adt` except that the JSON answer
+carries no `patient_id`. No other route understands it.
+
+```
+Authorization: Interface <key id>.<secret>
+```
+
+An operator issues and revokes it:
+
+```
+python hl7_sources.py --database medibridge issue-credential --application LAB --facility NORTH --days 90
+python hl7_sources.py --database medibridge revoke-credential --key-id <key id>
+python hl7_sources.py --database medibridge require-credential --application LAB --facility NORTH
+```
+
+- The header value is printed once. Only a SHA-256 of the 32-byte random secret is stored.
+- It lasts 1 to 365 days (90 by default). Two may be usable at once, so rotate by issuing the new one,
+  switching the sender, then revoking the old one.
+- It stops working when expired or revoked, or when the interface or its owning account is
+  deactivated. Every failure is the same `401`, not an acknowledgment; nothing is stored.
+- The owning account is used for attribution. An account with a credential has exactly one interface.
+
+**Moving an existing sender:** give it its own account if it shares one; issue a credential; point the
+sender at `/hl7/interface/adt`; then `require-credential`, after which `/hl7/adt` refuses its messages
+from account tokens with `403`. `allow-account-token` undoes that. The owning account's password still
+works for everything its role allows: set it to a long random value and keep it from the sender.
+
 ### Processing and transactions
 
 Validation happens before anything is written. Then one database transaction records

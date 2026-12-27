@@ -186,6 +186,12 @@ Rolling back only this far needs no intake switch: run `git checkout <previous c
 The `0005` steps above apply only when rolling back past `0005`. Rehearsed on 2026-12-27 in an isolated copy
 of the stack, rolling back the API alone.
 
+### Across migration `0007_interface_credentials`
+
+The previous API works on the newer schema, so the `0006` command applies. It has no
+`/hl7/interface/adt` (credential senders get an error and must hold their messages) and it accepts account
+tokens even for interfaces marked `require-credential`.
+
 ### Restoring a backup
 
 Restore only if the data itself is wrong. Take a backup before every upgrade that adds a migration (R4). The

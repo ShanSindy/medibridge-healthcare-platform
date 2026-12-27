@@ -1,4 +1,4 @@
-"""Revision 0005: adds the identity tables and leaves every existing row as it was."""
+"""Upgrades across the identity and interface credential revisions keep every existing row."""
 
 import db_schema
 import schema_inspection as si
@@ -53,3 +53,35 @@ def test_a_0004_database_is_classified_as_upgradable(fresh_db, disposable_databa
         )
 
     assert state == si.MigrationState(si.ALEMBIC_DIGEST_STATE, ())
+
+
+def test_a_0006_database_upgrades_leaving_interfaces_open_to_account_tokens(
+    fresh_db,  # noqa: F811
+    disposable_database,
+):
+    upgrade(fresh_db, db_schema.STORE_REVISION)
+    with verified_connection(fresh_db) as conn:
+        conn.execute(
+            "WITH u AS (INSERT INTO users (username, email, password_hash, role) "
+            "VALUES ('feed', 'feed@example.org', 'x', 'clinician') RETURNING id), "
+            "n AS (INSERT INTO identifier_namespaces (code, system) "
+            "VALUES ('north', 'urn:synthetic:north') RETURNING id) "
+            "INSERT INTO hl7_interfaces (sending_application, sending_facility, user_id, "
+            "namespace_id, allow_missing_authority) SELECT 'APP', 'NORTH', u.id, n.id, TRUE "
+            "FROM u, n"
+        )
+
+    with verified_connection(fresh_db) as conn:
+        state = si.inspect_migration_state(
+            conn,
+            database_name=fresh_db.name,
+            expected=snapshot_of(disposable_database, db_schema.metadata),
+            expected_head=snapshot_of(disposable_database, db_schema.head_metadata),
+            expected_store=snapshot_of(disposable_database, db_schema.store_metadata),
+        )
+    assert state == si.MigrationState(si.ALEMBIC_STORE_STATE, ())
+
+    upgrade(fresh_db, "head")
+
+    assert query(fresh_db, "SELECT requires_credential FROM hl7_interfaces") == [(False,)]
+    assert classify(fresh_db, disposable_database) == si.MigrationState(si.ALEMBIC_HEAD_STATE, ())
