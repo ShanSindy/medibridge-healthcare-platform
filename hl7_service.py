@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from sqlalchemy import exc as sa_exc
 from sqlalchemy import insert, select, update
 
+import message_store
 from audit import log_audit_event
 from database import PATIENT_IDENTIFIERS
 from db_engine import write_transaction
@@ -28,13 +29,20 @@ from identity_service import (
 from patient_service import PATIENTS
 
 
-def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
+class UnknownPatient(ValueError):
+    """An update for an MRN nobody holds in the sender's namespace."""
+
+
+def register_patient_from_hl7(
+    message: str, actor_id: int | None = None, inbound_id: int | None = None
+) -> dict:
     """
     Register a patient from an HL7 ADT^A04 message.
 
     Patient creation, MRN insertion, message tracking and the patient.create audit event occur
     in one db_engine.write_transaction(), committed before this returns. Duplicate and
-    already_exists results record no audit event. actor_id is the authenticated submitter.
+    already_exists results record no audit event. actor_id is the authenticated submitter;
+    inbound_id is the message store record, whose status commits with this transaction.
     """
     segments = parse_hl7_message(message)
 
@@ -55,11 +63,12 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
         is_new_message = record_hl7_message(conn, metadata)
 
         if not is_new_message:
-            return _resent(conn, metadata, patient["mrn"], actor_id)
+            return _resent(conn, metadata, patient["mrn"], actor_id, inbound_id)
 
         existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"], earlier)
 
         if existing_id is not None:
+            _settle(conn, inbound_id, "processed", "already_exists")
             return _already_exists(existing_id, patient["mrn"])
 
         require_legacy_review(conn, source)
@@ -83,6 +92,7 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
             existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"], earlier)
             if existing_id is None:
                 raise
+            _settle(conn, inbound_id, "processed", "already_exists")
             return _already_exists(existing_id, patient["mrn"])
 
         log_audit_event(
@@ -94,6 +104,7 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
             details={"source": "hl7", "message_type": "ADT^A04"},
             connection=conn,
         )
+        _settle(conn, inbound_id, "processed")
 
     return {"status": "created", "patient_id": patient_id, "mrn": patient["mrn"]}
 
@@ -129,7 +140,12 @@ def _refusals_audited(metadata: dict, actor_id: int | None):
         raise
 
 
-def _resent(conn, metadata: dict, mrn: str, actor_id: int | None) -> dict:
+def _settle(conn, inbound_id: int | None, status: str, error_code: str | None = None) -> None:
+    if inbound_id is not None:
+        message_store.mark(conn, inbound_id, status, error_code)
+
+
+def _resent(conn, metadata: dict, mrn: str, actor_id: int | None, inbound_id: int | None) -> dict:
     """
     The result for a sender and control ID already recorded: "duplicate" when the content
     matches, otherwise "conflict", which changes no patient and records an audit event.
@@ -148,6 +164,11 @@ def _resent(conn, metadata: dict, mrn: str, actor_id: int | None) -> dict:
             details={"source": "hl7", "message_type": metadata["message_type"]},
             connection=conn,
         )
+
+    if status == "conflict":
+        _settle(conn, inbound_id, "quarantined", "control_id_conflict")
+    else:
+        _settle(conn, inbound_id, "processed", "duplicate")
 
     return {"status": status, "mrn": mrn, "message_control_id": metadata["message_control_id"]}
 
@@ -185,7 +206,9 @@ def _same_demographics(current, demographics: dict) -> bool:
     return stored == demographics
 
 
-def update_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
+def update_patient_from_hl7(
+    message: str, actor_id: int | None = None, inbound_id: int | None = None
+) -> dict:
     """
     Update an existing patient from an HL7 ADT^A08 message.
 
@@ -213,7 +236,7 @@ def update_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
         is_new_message = record_hl7_message(conn, metadata)
 
         if not is_new_message:
-            return _resent(conn, metadata, patient["mrn"], actor_id)
+            return _resent(conn, metadata, patient["mrn"], actor_id, inbound_id)
 
         # The patient row is locked before the identifier: deleting a patient locks in that
         # order, and the other order can deadlock with it.
@@ -229,7 +252,7 @@ def update_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
         # Read again under the patient lock: it may have been deleted or reconciled meanwhile.
         if current is None or patient_id_for_mrn(*lookup) != patient_id:
             require_legacy_review(conn, source)
-            raise ValueError("Cannot update patient: MRN not found.")
+            raise UnknownPatient("Cannot update patient: MRN not found.")
 
         if not _same_demographics(current, demographics):
             conn.execute(update(PATIENTS).where(PATIENTS.c.id == patient_id).values(demographics))
@@ -242,5 +265,6 @@ def update_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
                 details={"source": "hl7", "message_type": "ADT^A08"},
                 connection=conn,
             )
+        _settle(conn, inbound_id, "processed")
 
     return {"status": "updated", "patient_id": patient_id, "mrn": patient["mrn"]}

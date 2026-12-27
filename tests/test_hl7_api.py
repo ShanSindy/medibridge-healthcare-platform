@@ -1,5 +1,5 @@
 import secrets
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -67,7 +67,7 @@ def test_hl7_adt_endpoint_success():
 
     assert response.status_code == 200
     assert response.json() == expected_result
-    mock_register.assert_called_once_with(message, actor_id=1)
+    mock_register.assert_called_once_with(message, actor_id=1, inbound_id=ANY)
 
 
 def test_hl7_adt_endpoint_invalid_message():
@@ -114,7 +114,7 @@ def test_hl7_adt_endpoint_duplicate_registration():
 
     assert response.status_code == 200
     assert response.json() == expected_result
-    mock_register.assert_called_once_with(message, actor_id=1)
+    mock_register.assert_called_once_with(message, actor_id=1, inbound_id=ANY)
 
 
 def test_hl7_adt_endpoint_a08_update():
@@ -134,7 +134,7 @@ def test_hl7_adt_endpoint_a08_update():
 
     assert response.status_code == 200
     assert response.json() == expected_result
-    mock_update.assert_called_once_with(message, actor_id=1)
+    mock_update.assert_called_once_with(message, actor_id=1, inbound_id=ANY)
 
 
 def test_hl7_adt_endpoint_invalid_content_type():
@@ -338,7 +338,7 @@ def test_hl7_adt_endpoint_returns_application_error_ack(monkeypatch):
         "PID|1||MRN-ERROR-TEST||Doe^Jane||19900101|F\r"
     )
 
-    def simulate_database_failure(_message, actor_id=None):
+    def simulate_database_failure(_message, **_):
         raise RuntimeError("Simulated database failure")
 
     monkeypatch.setattr(hl7_router, "register_patient_from_hl7", simulate_database_failure)
@@ -375,7 +375,7 @@ def test_hl7_adt_endpoint_defaults_to_json(monkeypatch):
         "PID|1||MRN-JSON-TEST||Doe^Jane||19900101|F\r"
     )
 
-    def simulate_registration(_message, actor_id=None):
+    def simulate_registration(_message, **_):
         return {"status": "created", "patient_id": 123, "mrn": "MRN-JSON-TEST"}
 
     monkeypatch.setattr(hl7_router, "register_patient_from_hl7", simulate_registration)

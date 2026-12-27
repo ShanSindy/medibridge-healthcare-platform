@@ -176,8 +176,15 @@ PID-3 repetition, or an escape left undecoded), so also check by hand every pati
 rolled back.
 
 After upgrading to `0005`, no HL7 message is accepted until each sender is configured (see "Patient
-identity" in `interoperability.md`). This applies to `0004` and `0005` only; check every later
-migration.
+identity" in `interoperability.md`). Check every later migration.
+
+### Across migration `0006_hl7_message_store`
+
+The migration only adds tables, so the previous API works on the newer schema and records nothing in them.
+Rolling back only this far needs no intake switch: run `git checkout <previous commit>` and
+`docker compose up -d --build --no-deps --wait api web`. Messages handled while rolled back have no record.
+The `0005` steps above apply only when rolling back past `0005`. Rehearsed on 2026-12-27 in an isolated copy
+of the stack, rolling back the API alone.
 
 ### Restoring a backup
 

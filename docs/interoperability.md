@@ -181,11 +181,12 @@ the patient change. JSON results:
 | New A08, MRN not found (and the sender is not [held](#patient-identity)) | `400 {"detail": "Cannot update patient: MRN not found."}` | Nothing: the transaction is rolled back |
 | Same sender and control ID as an earlier processed message, same content | `{"status": "duplicate", "mrn": …, "message_control_id": …}` | Nothing |
 | Same sender and control ID, different content | `409 {"detail": "Message control ID was already used for a different message."}` | One `hl7.control_id_conflict` audit event; no patient or tracking change |
-| Validation error | `400 {"detail": "<reason>"}` | Nothing |
-| Unexpected processing error | `500` | Nothing: the transaction is rolled back |
+| Validation error | `400 {"detail": "<reason>"}` | No patient change |
+| Unexpected processing error | `500` | No patient change: the transaction is rolled back |
 
-Only successfully processed messages are recorded, so a corrected message can be resent
-with the same control ID after a failure.
+Only successfully processed messages are recorded in `hl7_messages`, so a corrected message can be
+resent with the same control ID after a failure. The table above is about patient data and duplicate
+tracking; what the [message store](#message-store) keeps is described separately.
 
 **Duplicates and conflicts.** "Same content" means the same SHA-256 over the segments,
 ignoring what a sender may change when it rebuilds a message: line endings, MSH-7, EVN-2,
@@ -257,6 +258,75 @@ requested.
 The ACK's MSH segment names MediBridge as the sender, addresses the original sender
 (MSH-3 and MSH-4), carries a new UUID as its control ID and declares version `2.5`
 regardless of the incoming version. MSA-2 echoes the original control ID.
+
+### Message store
+
+Schema revision 0006 keeps a record of what was received, including what was refused. It holds
+**metadata only**: sender fields, control ID, message type, a SHA-256 and size of the body, status, a
+fixed error code, attempt count, times and a correlation ID. The message is never stored.
+
+One record stands for one account, sender, control ID and content. A redelivery counts on the same
+record. The record is committed **before** processing starts.
+
+| Status | Meaning | Sending it again |
+|---|---|---|
+| `received` | The latest delivery has no outcome: processing is running or was interrupted. Not a claim of success | Safe; processes it |
+| `processed` | The patient change (or the decision that none was needed) committed together with this status. Final | Answered as a duplicate, while the sender is still configured |
+| `rejected` | Invalid, unsupported or not allowed | Succeeds only if what it depended on changed |
+| `quarantined` | Needs a person: identity reconciliation, or a reused control ID | Processed after reconciliation; a reused control ID needs a new one |
+| `failed` | Processing did not complete | Safe; processes it |
+
+The store records no delivery to another system, because there is none.
+
+Outcome of each delivery:
+
+| Outcome | HTTP, ACK | Status, error code |
+|---|---|---|
+| Created, updated, already exists, duplicate | 200, `AA` | `processed` (`already_exists`, `duplicate` as error code) |
+| Control ID reused for different content | 409, `AR` | `quarantined`, `control_id_conflict` |
+| Identity needs reconciliation | 409, `AE` | `quarantined`, `reconciliation_required` |
+| Sender not configured or wrong authority | 403, `AR` | `rejected`, `source_not_authorized` |
+| Unknown MRN for A08 | 400, `AR` | `rejected`, `unknown_patient` |
+| MSH-2, message type or version not supported | 400, `AR` (JSON if unparsed) | `rejected`, `unsupported_profile` |
+| Other validation error | 400, `AR` (JSON if unparsed) | `rejected`, `invalid_message` |
+| Body not UTF-8 | 400, JSON | `rejected`, `invalid_encoding` |
+| Database unavailable | 503, `AE` or JSON | `failed`, `database_unavailable`, if it can still be written |
+| Unexpected error | 500, `AE` or plain | `failed`, `processing_error`, if it can still be written |
+
+**What leaves no record:** requests that fail authentication or authorization, have the wrong content
+type, or exceed the size limit, and anything received while the database cannot be written. If the
+record cannot be committed, nothing is applied and no success is answered. Recording a refusal is best
+effort: the sender's answer does not depend on it.
+
+One exception: if the connection is lost while the patient change is committing, the answer can be 500
+although it committed. The record then reads `processed`, and a resend is a duplicate.
+
+**Lost responses.** A sender that gets no answer resends the same message. If the first attempt
+committed, the resend is answered as a duplicate; if not, it is processed. Either way the change is
+applied once.
+
+**Reading it.** `GET /hl7/inbound` (filter `status`) lists records without control ID or digest;
+`GET /hl7/inbound/{id}` adds the control ID and up to 20 attempts. Neither returns the digest. Both are admin only.
+
+**Limits and retention.** Rejected records are capped at 1,000 per account, those refused longest
+ago removed first. The
+other statuses have no cap, so an account that keeps sending distinct messages grows the table.
+Nothing expires by itself; an operator removes old records with
+`python hl7_sources.py --database NAME purge-messages --older-than-days N`, which is audited. It
+removes `processed` and `rejected` records; add `--include-unresolved` for the others. It works in
+batches and skips records in use, so run it again if old ones remain. Duplicate
+detection does not use the store, so purging changes no processing.
+
+**Not provided: replay.** Without the message there is nothing to replay, so recovery is the sender
+resending. Replay would need stored payloads with their own permission, audited reads and a retention
+period (ADR 0006), which is a privacy exposure not yet accepted. A retry (the sender resends the same
+content), reprocessing (MediBridge reapplying a stored message, not built) and a new event (a new
+control ID) are different things.
+
+**Event order.** Messages are applied in arrival order. A late or resent `ADT^A08`, including one that
+waited in `quarantined` or `failed`, can overwrite a newer update. MSH-7 and EVN-6 are not compared:
+no sender contract says which is reliable. After a delayed resend, check the patient against the
+source.
 
 ### Compatibility with the previous release
 
@@ -480,7 +550,8 @@ The test creates and drops its own disposable database. It does not connect to a
 
 **What it does not demonstrate**
 
-- Rejected messages are not stored or reported as processed. No rejection metrics exist.
+- Rejected messages are never reported as processed; only their metadata is kept (see
+  [Message store](#message-store)). No rejection metrics exist.
 - HL7 tracking records processed messages only.
 - Only version 2.5 is accepted, and the message types are ADT A04 and A08 only.
 - The sender application and facility, which are externally supplied and may be sensitive, appear in

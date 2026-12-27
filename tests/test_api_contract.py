@@ -418,6 +418,28 @@ CONTRACT = [
         ("Patient identity",),
         ["200"],
     ),
+    (
+        "GET",
+        "/hl7/inbound",
+        "list_inbound_messages",
+        "list_inbound_messages_hl7_inbound_get",
+        ("admin",),
+        "HL7InboundList",
+        None,
+        ("HL7 Integration",),
+        ["200"],
+    ),
+    (
+        "GET",
+        "/hl7/inbound/{message_id}",
+        "get_inbound_message",
+        "get_inbound_message_hl7_inbound__message_id__get",
+        ("admin",),
+        "HL7InboundDetail",
+        None,
+        ("HL7 Integration",),
+        ["200"],
+    ),
 ]
 
 # Routes FastAPI adds itself (documentation), kept separate from the API.
@@ -446,6 +468,8 @@ PROBES = {
     ("GET", "/fhir/Patient"): ("/fhir/Patient", {}, 200),
     ("POST", "/hl7/adt"): ("/hl7/adt", {}, 415),
     ("GET", "/hl7/messages"): ("/hl7/messages", {}, 200),
+    ("GET", "/hl7/inbound"): ("/hl7/inbound", {}, 200),
+    ("GET", "/hl7/inbound/{message_id}"): ("/hl7/inbound/999999", {}, 404),
     ("GET", "/identity/namespaces"): ("/identity/namespaces", {}, 200),
     ("GET", "/identity/unscoped-identifiers"): ("/identity/unscoped-identifiers", {}, 200),
     ("GET", "/identity/reconciliations"): ("/identity/reconciliations", {}, 200),
@@ -526,8 +550,8 @@ def _contract_id(entry):
 
 def test_contract_table_is_complete_and_unique():
     keys = [(m, p) for m, p, *_ in CONTRACT]
-    assert len(keys) == 37
-    assert len(set(keys)) == 37
+    assert len(keys) == 39
+    assert len(set(keys)) == 39
     assert set(keys) == set(PROBES)
 
 
@@ -539,7 +563,7 @@ def test_framework_routes_are_present_and_separate():
     routes = _effective_routes()
     framework = {(c.path, c.name) for c in routes if not isinstance(c.original_route, APIRoute)}
     assert framework == FRAMEWORK_ROUTES
-    assert len(routes) == 37 + 4
+    assert len(routes) == 39 + 4
 
 
 @pytest.mark.parametrize("entry", CONTRACT, ids=_contract_id)

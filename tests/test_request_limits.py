@@ -298,7 +298,7 @@ def authenticated_hl7(monkeypatch):
 
     calls = []
 
-    def register(message, actor_id=None):
+    def register(message, **_):
         calls.append(message)
         return {"status": "created", "patient_id": 1, "mrn": "MRN-1"}
 

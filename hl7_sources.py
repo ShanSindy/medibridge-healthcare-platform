@@ -1,5 +1,6 @@
 """
-Operator tool: declare identifier namespaces and the HL7 interfaces that may submit.
+Operator tool: declare identifier namespaces and the HL7 interfaces that may submit, and
+remove old message store records.
 
     python hl7_sources.py --database NAME add-namespace --code north \\
         --system https://medibridge.example.org/mrn/north
@@ -7,6 +8,7 @@ Operator tool: declare identifier namespaces and the HL7 interfaces that may sub
         --username north.feed --namespace north --assigning-authority NORTH
     python hl7_sources.py --database NAME deactivate-interface --application LAB --facility NORTH
     python hl7_sources.py --database NAME list
+    python hl7_sources.py --database NAME purge-messages --older-than-days 90 [--include-unresolved]
 
 It connects with the DB_* settings, like the application; --database must equal DB_NAME.
 Anyone who can run it can decide which account speaks for which source, so it is for
@@ -20,6 +22,7 @@ import sys
 from dotenv import load_dotenv
 
 import identity_service
+import message_store
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -59,6 +62,10 @@ def build_parser() -> argparse.ArgumentParser:
         toggle.add_argument("--facility", required=True)
 
     commands.add_parser("list")
+
+    purge = commands.add_parser("purge-messages", help="delete old message store records")
+    purge.add_argument("--older-than-days", type=int, required=True)
+    purge.add_argument("--include-unresolved", action="store_true")
     return parser
 
 
@@ -80,6 +87,16 @@ def main(argv=None) -> int:
                 assigning_authority=args.assigning_authority,
                 allow_missing_authority=args.allow_missing_authority,
             )
+        elif args.command == "purge-messages":
+            if not 1 <= args.older_than_days <= message_store.MAX_PURGE_DAYS:
+                days = message_store.MAX_PURGE_DAYS
+                print(f"refused: keep between 1 and {days} days", file=sys.stderr)
+                return 2
+            removed = message_store.purge(
+                args.older_than_days, include_unresolved=args.include_unresolved
+            )
+            print(f"removed {removed}")
+            return 0
         elif args.command == "confirm-legacy-review":
             identity_service.confirm_legacy_review(args.namespace, args.reason)
         elif args.command == "withdraw-legacy-review":

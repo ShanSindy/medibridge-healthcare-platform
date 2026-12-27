@@ -240,6 +240,12 @@ engineering documentation, not a compliance statement.
   and because no row links to a patient it remains after the patient is deleted.
 - **HL7 tracking** (`hl7_messages`): sending application and facility, message control id, message
   type, status and receipt time. The raw message is not stored there.
+- **HL7 message store** (`hl7_inbound_messages`, `hl7_inbound_attempts`): metadata of authenticated
+  deliveries, including refused ones; never the message. Sender fields and control ID are whatever the
+  sender put there, so they can contain anything it chose. The digest has the same guessing risk as
+  above. Admins read it (`integration:read`); reads are not audited. Removal is the audited
+  `purge-messages` operator command; rejected records are capped per account, other statuses are not,
+  and there is no per-account or HL7-specific rate limit, only the general per-address one.
 
 **Audit retention.** The application does not delete audit events, and it enforces no retention
 period. Rows persist until they are removed through database operations. An operator who needs a
