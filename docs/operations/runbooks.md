@@ -180,9 +180,11 @@ identity" in `interoperability.md`). Check every later migration.
 
 ### Across migration `0006_hl7_message_store`
 
-The migration only adds tables, so the command above starts the previous API, which works and records
-nothing in them. Messages handled while rolled back have no record. The `0005` warning above applies
-only when rolling back past `0005`.
+The migration only adds tables, so the previous API works on the newer schema and records nothing in them.
+Rolling back only this far needs no intake switch: run `git checkout <previous commit>` and
+`docker compose up -d --build --no-deps --wait api web`. Messages handled while rolled back have no record.
+The `0005` steps above apply only when rolling back past `0005`. Rehearsed on 2026-12-27 in an isolated copy
+of the stack, rolling back the API alone.
 
 ### Restoring a backup
 
