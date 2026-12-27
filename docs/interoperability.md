@@ -272,7 +272,7 @@ record cannot be committed, nothing is applied and no success is answered. Recor
 effort: the sender's answer does not depend on it.
 
 One exception: if the connection is lost while the patient change is committing, the answer can be 500
-or 503 although it committed. The record then reads `processed`, and a resend is a duplicate.
+although it committed. The record then reads `processed`, and a resend is a duplicate.
 
 **Lost responses.** A sender that gets no answer resends the same message. If the first attempt
 committed, the resend is answered as a duplicate; if not, it is processed. Either way the change is
@@ -286,7 +286,8 @@ ago removed first. The
 other statuses have no cap, so an account that keeps sending distinct messages grows the table.
 Nothing expires by itself; an operator removes old records with
 `python hl7_sources.py --database NAME purge-messages --older-than-days N`, which is audited. It
-removes `processed` and `rejected` records; add `--include-unresolved` for the others. Duplicate
+removes `processed` and `rejected` records; add `--include-unresolved` for the others. It works in
+batches and skips records in use, so run it again if old ones remain. Duplicate
 detection does not use the store, so purging changes no processing.
 
 **Not provided: replay.** Without the message there is nothing to replay, so recovery is the sender

@@ -23,7 +23,7 @@ connections, if a request ever created the engine.
 | [routers/providers.py](../routers/providers.py) | Provider CRUD and the directory list search (filters and paging, `X-Total-Count`) | `provider_service` (reads and writes on the shared SQLAlchemy engine) |
 | [routers/appointments.py](../routers/appointments.py) | Appointment create, read, list, update, cancel | `appointment_service` (reads and writes on the shared SQLAlchemy engine) |
 | [routers/dashboard.py](../routers/dashboard.py) | `GET /dashboard/summary`, `GET /dashboard/trends` (aggregate counts, per-section visibility, one `as_of` per request) | `dashboard_service` (SQLAlchemy Core aggregation in one `db_engine.read_only_connection()` per request) |
-| [routers/hl7.py](../routers/hl7.py) | `POST /hl7/adt`; `GET /hl7/messages` and `GET /hl7/inbound` (admin metadata) | `hl7_service` (with `hl7_tracking`); the list reads through `hl7_tracking.list_hl7_messages` |
+| [routers/hl7.py](../routers/hl7.py) | `POST /hl7/adt`; `GET /hl7/messages` and `GET /hl7/inbound` (admin metadata) | `hl7_service` (with `hl7_tracking`), `message_store`; the lists read through `hl7_tracking.list_hl7_messages` and `message_store` |
 | [routers/fhir.py](../routers/fhir.py) | CapabilityStatement, Patient, Practitioner, PractitionerRole | `patient_service` reads for Patient, identifier reads in `database.py` (both on the shared SQLAlchemy engine); `provider_service` reads (shared SQLAlchemy engine) for Practitioner and PractitionerRole |
 
 Routers are plain `APIRouter` objects without prefixes or shared dependencies. Each
@@ -229,9 +229,10 @@ flowchart TD
     version -- "no" --> ar
     version -- "yes" --> fields{"PID fields and<br/>sender MSH-3 and MSH-4 valid?"}
     fields -- "no" --> ar["400: JSON, or ACK AR if requested<br/>no patient change, refusal recorded"]
-    fields -- "yes" --> track["Open one transaction<br/>record sender + control ID in hl7_messages"]
+    fields -- "yes" --> receipt["Commit the receipt<br/>to the message store"]
+    receipt --> track["Open one transaction<br/>record sender + control ID in hl7_messages"]
     track -- "recorded, same content" --> dup["status duplicate<br/>nothing new written"]
-    track -- "recorded, different content" --> conflict["409: JSON, or ACK AR if requested<br/>audit event only"]
+    track -- "recorded, different content" --> conflict["409: JSON, or ACK AR if requested<br/>audit event, record quarantined"]
     track -- "new ADT^A04" --> mrn{"MRN already registered?"}
     mrn -- "yes" --> exists["status already_exists<br/>message recorded, patient unchanged"]
     mrn -- "no" --> created["insert patient and MRN identifier<br/>commit, status created"]
