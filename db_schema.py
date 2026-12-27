@@ -23,6 +23,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     PrimaryKeyConstraint,
     String,
@@ -53,7 +54,8 @@ APPOINTMENT_REVISION = "0003_appointment_version"
 DIGEST_REVISION = "0004_hl7_message_digest"
 IDENTITY_REVISION = "0005_source_identity"
 STORE_REVISION = "0006_hl7_message_store"
-HEAD_REVISION = "0007_interface_credentials"
+CREDENTIAL_REVISION = "0007_interface_credentials"
+HEAD_REVISION = "0008_hl7_payload_store"
 REVISIONS = (
     BASELINE_REVISION,
     CREDENTIALS_REVISION,
@@ -61,6 +63,7 @@ REVISIONS = (
     DIGEST_REVISION,
     IDENTITY_REVISION,
     STORE_REVISION,
+    CREDENTIAL_REVISION,
     HEAD_REVISION,
 )
 
@@ -252,8 +255,10 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
         _identity_tables(metadata)
     if reached >= REVISIONS.index(STORE_REVISION):
         _message_store_tables(metadata)
-    if reached >= REVISIONS.index(HEAD_REVISION):
+    if reached >= REVISIONS.index(CREDENTIAL_REVISION):
         _credential_tables(metadata)
+    if reached >= REVISIONS.index(HEAD_REVISION):
+        _payload_tables(metadata)
     return metadata
 
 
@@ -433,6 +438,32 @@ def _credential_tables(metadata: MetaData) -> None:
     )
 
 
+def _payload_tables(metadata: MetaData) -> None:
+    """Revision 0008: message payloads, apart from their metadata."""
+    Table(
+        "hl7_inbound_payloads",
+        metadata,
+        Column("message_id", BigInteger, autoincrement=False, nullable=False),
+        Column("user_id", Integer, nullable=False),
+        Column("body", LargeBinary, nullable=False),
+        # What the payload counts toward the storage limits.
+        Column("size_bytes", Integer, nullable=False),
+        Column("stored_at", TIMESTAMPTZ, nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+        # Both periods are fixed at receipt; expires_at is whichever the status calls for.
+        Column("accepted_until", TIMESTAMPTZ, nullable=False),
+        Column("rejected_until", TIMESTAMPTZ, nullable=False),
+        Column("expires_at", TIMESTAMPTZ, nullable=False),
+        PrimaryKeyConstraint("message_id", name="hl7_inbound_payloads_pkey"),
+        ForeignKeyConstraint(
+            ["message_id"],
+            ["hl7_inbound_messages.id"],
+            name="hl7_inbound_payloads_message_id_fkey",
+            ondelete="CASCADE",
+        ),
+        Index("ix_hl7_inbound_payloads_expires_at", "expires_at"),
+    )
+
+
 # The historical baseline (what migrate.py and revision 0001 build), and the current schema.
 metadata = build_metadata(BASELINE_REVISION)
 credentials_metadata = build_metadata(CREDENTIALS_REVISION)  # the schema at revision 0002
@@ -440,4 +471,5 @@ appointment_metadata = build_metadata(APPOINTMENT_REVISION)  # the schema at rev
 digest_metadata = build_metadata(DIGEST_REVISION)  # the schema at revision 0004
 identity_metadata = build_metadata(IDENTITY_REVISION)  # the schema at revision 0005
 store_metadata = build_metadata(STORE_REVISION)  # the schema at revision 0006
+credential_metadata = build_metadata(CREDENTIAL_REVISION)  # the schema at revision 0007
 head_metadata = build_metadata(HEAD_REVISION)

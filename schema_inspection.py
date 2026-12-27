@@ -45,6 +45,7 @@ ALEMBIC_APPOINTMENT = db_schema.APPOINTMENT_REVISION
 ALEMBIC_DIGEST = db_schema.DIGEST_REVISION
 ALEMBIC_IDENTITY = db_schema.IDENTITY_REVISION
 ALEMBIC_STORE = db_schema.STORE_REVISION
+ALEMBIC_CREDENTIAL = db_schema.CREDENTIAL_REVISION
 ALEMBIC_HEAD = db_schema.HEAD_REVISION
 # The PostgreSQL advisory lock key that serializes migrations (any fixed bigint).
 MIGRATION_LOCK_KEY = 4_812_115_501
@@ -346,6 +347,7 @@ ALEMBIC_APPOINTMENT_STATE = "alembic-0003"  # upgradable to the head
 ALEMBIC_DIGEST_STATE = "alembic-0004"  # upgradable to the head
 ALEMBIC_IDENTITY_STATE = "alembic-0005"  # upgradable to the head
 ALEMBIC_STORE_STATE = "alembic-0006"  # upgradable to the head
+ALEMBIC_CREDENTIAL_STATE = "alembic-0007"  # upgradable to the head
 ALEMBIC_HEAD_STATE = "alembic-head"
 ELIGIBLE = "eligible-for-future-adoption-not-adopted"
 INVALID_LEDGER = "invalid-historical-ledger"
@@ -468,6 +470,7 @@ def inspect_migration_state(
     expected_digest: dict | None = None,
     expected_identity: dict | None = None,
     expected_store: dict | None = None,
+    expected_credential: dict | None = None,
 ) -> MigrationState:
     """
     Classifies the public schema of the connected database. Read-only: it runs SELECTs
@@ -513,6 +516,8 @@ def inspect_migration_state(
             reference, ok_state = expected_identity, ALEMBIC_IDENTITY_STATE
         elif versions == [ALEMBIC_STORE] and expected_store is not None:
             reference, ok_state = expected_store, ALEMBIC_STORE_STATE
+        elif versions == [ALEMBIC_CREDENTIAL] and expected_credential is not None:
+            reference, ok_state = expected_credential, ALEMBIC_CREDENTIAL_STATE
         elif versions == [ALEMBIC_HEAD]:
             reference, ok_state = expected_head, ALEMBIC_HEAD_STATE
         else:

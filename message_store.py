@@ -11,10 +11,9 @@ Lifecycle of one row (one account, sender, control ID and content):
 
 `received` is committed before processing starts, so it is not a claim of success: a row left in
 it means processing is running or was interrupted. A redelivery counts on the same row and puts it
-back to `received`, unless it is `processed`. Only metadata is stored, never the
-payload, so nothing here can be
-replayed. Failures before authentication, over the size limit, or while the database cannot be
-written leave no row.
+back to `received`, unless it is `processed`. These records are metadata; `hl7_payloads` keeps
+the payload apart from them, for a limited time, and nothing replays it. Failures before
+authentication, over the size limit, or while the database cannot be written leave no row.
 """
 
 import hashlib
@@ -25,6 +24,7 @@ from uuid import uuid4
 from sqlalchemy import case, column, delete, func, insert, select, table, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 
+import hl7_payloads
 from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
 from hl7_parser import (
@@ -114,13 +114,14 @@ def receive(user_id: int, raw: str | None, body: bytes) -> int:
     values = {"user_id": user_id, **_description(raw, body)}
     interfaces = INTERFACES.c
     with write_transaction() as conn:
-        values["interface_id"] = conn.execute(
-            select(interfaces.id).where(
+        sender = conn.execute(
+            select(interfaces.id, interfaces.is_active).where(
                 interfaces.sending_application == values["sending_application"],
                 interfaces.sending_facility == values["sending_facility"],
                 interfaces.user_id == user_id,
             )
-        ).scalar_one_or_none()
+        ).first()
+        values["interface_id"] = None if sender is None else sender.id
         statement = upsert(MESSAGES).values(correlation_id=uuid4(), **values)
         done = MESSAGES.c.status == "processed"
         statement = statement.on_conflict_do_update(
@@ -133,8 +134,13 @@ def receive(user_id: int, raw: str | None, body: bytes) -> int:
                 "last_received_at": func.current_timestamp(),
                 "interface_id": statement.excluded.interface_id,
             },
-        ).returning(MESSAGES.c.id)
-        return conn.execute(statement).scalar_one()
+        ).returning(MESSAGES.c.id, MESSAGES.c.attempt_count)
+        message_id, attempt = conn.execute(statement).one()
+        # Only for a sender this account may speak for, and only the first time.
+        if attempt == 1 and sender is not None and sender.is_active:
+            hl7_payloads.keep(conn, message_id, user_id, body)
+    hl7_payloads.expire_some()
+    return message_id
 
 
 def mark(conn, message_id: int, status: str, error_code: str | None = None) -> None:
@@ -144,11 +150,18 @@ def mark(conn, message_id: int, status: str, error_code: str | None = None) -> N
     """
     messages = MESSAGES.c
     found = conn.execute(
-        select(messages.id).where(messages.id == message_id).with_for_update()
+        select(messages.status).where(messages.id == message_id).with_for_update()
     ).first()
     if found is None:
         # Removed meanwhile by the cap or a purge: the message's own outcome still stands.
         return
+    # A processed message keeps its payload whatever a later delivery of it meets.
+    if found.status != "processed":
+        if error_code == "source_not_authorized":
+            # The account may not speak for this sender: nothing of its message is worth keeping.
+            hl7_payloads.discard(conn, message_id)
+        else:
+            hl7_payloads.settle(conn, message_id, status)
     statement = update(MESSAGES).where(messages.id == message_id)
     if status != "processed":
         statement = statement.where(messages.status != "processed")
