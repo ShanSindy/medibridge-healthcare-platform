@@ -7,6 +7,7 @@ top of the session database. The `scratch` fixture removes it afterwards,
 including in the cases where the code under test correctly refuses to.
 """
 
+import contextlib
 import os
 import sys
 import time
@@ -17,7 +18,7 @@ from psycopg import sql
 
 import db_engine
 from tests import db_safety
-from tests.disposable_database import DisposableDatabase, release_application_pool
+from tests.disposable_database import DisposableDatabase, drop_database, release_application_pool
 
 
 def _admin(config) -> psycopg.Connection:
@@ -44,9 +45,8 @@ def scratch(test_database_config):
     assert db_safety.is_disposable_name(database.name)
     assert not db_safety.is_session_database(database.name)
     with _admin(test_database_config) as admin:
-        admin.execute(
-            sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database.name))
-        )
+        with contextlib.suppress(psycopg.errors.InvalidCatalogName):
+            drop_database(admin, database.name)
 
 
 def test_normal_lifecycle_records_identity_marks_and_drops(scratch, test_database_config):
