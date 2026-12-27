@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from sqlalchemy import exc as sa_exc
 from sqlalchemy import insert, select, update
 
+import event_order
 import interface_credentials
 import message_store
 from audit import log_audit_event
@@ -83,6 +84,9 @@ def register_patient_from_hl7(
             # tracking row and the surrounding transaction stay usable.
             with conn.begin_nested():
                 patient_id = _insert_patient_with_mrn(conn, patient, source.system)
+                sent = event_order.message_time(segments["MSH"][0][6])
+                if source.ordered_updates and sent is not None:
+                    event_order.record(conn, source.interface_id, patient_id, sent)
         except sa_exc.IntegrityError as exc:
             if (
                 sqlstate(exc) != UNIQUE_VIOLATION
@@ -134,6 +138,16 @@ def _refusals_audited(metadata: dict, actor_id: int | None):
         log_audit_event(
             action="hl7.source_refused",
             resource_type="hl7_message",
+            outcome="failure",
+            user_id=actor_id,
+            details=details,
+        )
+        raise
+    except event_order.StaleUpdate as exc:
+        log_audit_event(
+            action="hl7.update_held",
+            resource_type="patient",
+            resource_id=str(exc.patient_id),
             outcome="failure",
             user_id=actor_id,
             details=details,
@@ -269,7 +283,11 @@ def update_patient_from_hl7(
             require_legacy_review(conn, source)
             raise UnknownPatient("Cannot update patient: MRN not found.")
 
-        if not _same_demographics(current, demographics):
+        changes = not _same_demographics(current, demographics)
+        if source.ordered_updates:
+            sent = event_order.message_time(segments["MSH"][0][6])
+            event_order.check_update(conn, source.interface_id, patient_id, sent, changes)
+        if changes:
             conn.execute(update(PATIENTS).where(PATIENTS.c.id == patient_id).values(demographics))
             log_audit_event(
                 action="patient.update",

@@ -359,10 +359,27 @@ detection does not use the store, so purging changes no processing.
 content), reprocessing (MediBridge reapplying a stored message, not built) and a new event (a new
 control ID) are different things. A retained payload is for investigation only.
 
-**Event order.** Messages are applied in arrival order. A late or resent `ADT^A08`, including one that
-waited in `quarantined` or `failed`, can overwrite a newer update. MSH-7 and EVN-6 are not compared:
-no sender contract says which is reliable. After a delayed resend, check the patient against the
-source.
+**Event order.** Messages are applied in arrival order. By default a late or resent `ADT^A08`,
+including one that waited in `quarantined` or `failed`, can overwrite a newer update: nothing says a
+sender's clock can be compared. After a delayed resend, check the patient against the source.
+
+For a sender whose MSH-7 has seconds and a UTC offset (`YYYYMMDDHHMMSS+ZZZZ`) and grows with the order
+of its changes, an operator switches on ordering:
+`python hl7_sources.py --database NAME require-event-order --application A --facility F`. Then an
+`ADT^A08` that would change the record is held (`409`, `AE`, `quarantined` as `stale_update`, audit
+`hl7.update_held`) unless its MSH-7 is later than the newest one applied from that interface for that
+patient. It is also held when MSH-7 is missing, lacks seconds or an offset, or is more than 10
+minutes ahead of the server.
+
+- **A retransmission** has the same control ID and content, so it is answered as a duplicate before
+  any time is compared. **A correction** is a new message with a new control ID and a later MSH-7.
+- **Recovery:** nothing releases a held message. Correct it at the source and send it as a new
+  message. After a sender's clock ran ahead, `reset-event-order` forgets its times, and its next
+  update applies whatever its age.
+- **Not covered:** two interfaces sharing a namespace are not compared, so either can overwrite the
+  other; edits made through the API are not ordered; a sender that stamps a new MSH-7 and control ID
+  on an old change looks new; and nothing is known about messages applied before ordering was on, so
+  the first update after it always applies.
 
 ### Payload retention
 

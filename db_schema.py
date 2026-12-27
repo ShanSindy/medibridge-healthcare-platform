@@ -55,7 +55,8 @@ DIGEST_REVISION = "0004_hl7_message_digest"
 IDENTITY_REVISION = "0005_source_identity"
 STORE_REVISION = "0006_hl7_message_store"
 CREDENTIAL_REVISION = "0007_interface_credentials"
-HEAD_REVISION = "0008_hl7_payload_store"
+PAYLOAD_REVISION = "0008_hl7_payload_store"
+HEAD_REVISION = "0009_hl7_event_order"
 REVISIONS = (
     BASELINE_REVISION,
     CREDENTIALS_REVISION,
@@ -64,6 +65,7 @@ REVISIONS = (
     IDENTITY_REVISION,
     STORE_REVISION,
     CREDENTIAL_REVISION,
+    PAYLOAD_REVISION,
     HEAD_REVISION,
 )
 
@@ -257,8 +259,10 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
         _message_store_tables(metadata)
     if reached >= REVISIONS.index(CREDENTIAL_REVISION):
         _credential_tables(metadata)
-    if reached >= REVISIONS.index(HEAD_REVISION):
+    if reached >= REVISIONS.index(PAYLOAD_REVISION):
         _payload_tables(metadata)
+    if reached >= REVISIONS.index(HEAD_REVISION):
+        _event_order_tables(metadata)
     return metadata
 
 
@@ -456,6 +460,33 @@ def _payload_tables(metadata: MetaData) -> None:
     )
 
 
+def _event_order_tables(metadata: MetaData) -> None:
+    """Revision 0009: the newest message time applied, per interface and patient."""
+    metadata.tables["hl7_interfaces"].append_column(
+        Column("ordered_updates", Boolean, nullable=False, server_default=text("FALSE"))
+    )
+    Table(
+        "hl7_event_watermarks",
+        metadata,
+        Column("interface_id", Integer, autoincrement=False, nullable=False),
+        Column("patient_id", Integer, autoincrement=False, nullable=False),
+        Column("message_time", TIMESTAMPTZ, nullable=False),
+        PrimaryKeyConstraint("interface_id", "patient_id", name="hl7_event_watermarks_pkey"),
+        ForeignKeyConstraint(
+            ["interface_id"],
+            ["hl7_interfaces.id"],
+            name="hl7_event_watermarks_interface_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["patient_id"],
+            ["patients.id"],
+            name="hl7_event_watermarks_patient_id_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+
+
 # The historical baseline (what migrate.py and revision 0001 build), and the current schema.
 metadata = build_metadata(BASELINE_REVISION)
 credentials_metadata = build_metadata(CREDENTIALS_REVISION)  # the schema at revision 0002
@@ -464,4 +495,5 @@ digest_metadata = build_metadata(DIGEST_REVISION)  # the schema at revision 0004
 identity_metadata = build_metadata(IDENTITY_REVISION)  # the schema at revision 0005
 store_metadata = build_metadata(STORE_REVISION)  # the schema at revision 0006
 credential_metadata = build_metadata(CREDENTIAL_REVISION)  # the schema at revision 0007
+payload_metadata = build_metadata(PAYLOAD_REVISION)  # the schema at revision 0008
 head_metadata = build_metadata(HEAD_REVISION)

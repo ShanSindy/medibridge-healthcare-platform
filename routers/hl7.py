@@ -11,6 +11,7 @@ import interface_credentials
 import message_store
 from auth_dependencies import get_current_user, require_permission
 from db_errors import RETRY_AFTER_SECONDS, retryable_unavailability
+from event_order import StaleUpdate
 from hl7_ack import generate_hl7_ack
 from hl7_parser import HL7RejectionError, parse_hl7_message
 from hl7_service import UnknownPatient, register_patient_from_hl7, update_patient_from_hl7
@@ -117,6 +118,13 @@ async def _receive(request: Request, actor_id: int, credential: dict | None = No
     except ReconciliationRequired as exc:
         # Nothing was applied: the same message can be sent after reconciliation.
         failed("quarantined", "reconciliation_required")
+        if wants_hl7_ack:
+            ack = generate_hl7_ack(segments, acknowledgment_code="AE", error_message=str(exc))
+            return Response(content=ack, media_type="application/hl7-v2", status_code=409)
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    except StaleUpdate as exc:
+        failed("quarantined", "stale_update")
         if wants_hl7_ack:
             ack = generate_hl7_ack(segments, acknowledgment_code="AE", error_message=str(exc))
             return Response(content=ack, media_type="application/hl7-v2", status_code=409)

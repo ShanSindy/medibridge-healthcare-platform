@@ -106,3 +106,24 @@ def test_a_0007_database_upgrades_to_an_empty_payload_store(
 
     assert query(fresh_db, "SELECT count(*) FROM hl7_inbound_payloads") == [(0,)]
     assert classify(fresh_db, disposable_database) == si.MigrationState(si.ALEMBIC_HEAD_STATE, ())
+
+
+def test_a_0008_database_upgrades_with_ordering_off(
+    fresh_db,  # noqa: F811
+    disposable_database,
+):
+    upgrade(fresh_db, db_schema.PAYLOAD_REVISION)
+    with verified_connection(fresh_db) as conn:
+        state = si.inspect_migration_state(
+            conn,
+            database_name=fresh_db.name,
+            expected=snapshot_of(disposable_database, db_schema.metadata),
+            expected_head=snapshot_of(disposable_database, db_schema.head_metadata),
+            expected_payload=snapshot_of(disposable_database, db_schema.payload_metadata),
+        )
+    assert state == si.MigrationState(si.ALEMBIC_PAYLOAD_STATE, ())
+
+    upgrade(fresh_db, "head")
+
+    assert query(fresh_db, "SELECT count(*) FROM hl7_event_watermarks") == [(0,)]
+    assert classify(fresh_db, disposable_database) == si.MigrationState(si.ALEMBIC_HEAD_STATE, ())

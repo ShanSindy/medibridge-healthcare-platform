@@ -79,6 +79,8 @@ def _target_metadata():
     target = context.get_revision_argument()
     if target in (None, "head", db_schema.HEAD_REVISION):
         return db_schema.head_metadata
+    if target == db_schema.PAYLOAD_REVISION:
+        return db_schema.payload_metadata
     if target == db_schema.CREDENTIAL_REVISION:
         return db_schema.credential_metadata
     if target == db_schema.STORE_REVISION:

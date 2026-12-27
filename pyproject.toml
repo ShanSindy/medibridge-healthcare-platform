@@ -88,6 +88,7 @@ include = [
     "hl7_sources.py",
     "identity_service.py",
     "hl7_payloads.py",
+    "event_order.py",
     "interface_credentials.py",
     "message_store.py",
     "hl7_tracking.py",
@@ -133,6 +134,7 @@ include = [
     "alembic/versions/0006_hl7_message_store.py",
     "alembic/versions/0007_interface_credentials.py",
     "alembic/versions/0008_hl7_payload_store.py",
+    "alembic/versions/0009_hl7_event_order.py",
     # Test-database safety infrastructure
     "conftest.py",
     "tests/conftest.py",

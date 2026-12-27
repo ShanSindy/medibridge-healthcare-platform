@@ -43,6 +43,7 @@ INTERFACES = table(
     column("allow_missing_authority"),
     column("is_active"),
     column("requires_credential"),
+    column("ordered_updates"),
 )
 RECONCILIATIONS = table(
     "identity_reconciliations",
@@ -94,6 +95,8 @@ class Source:
     system: str
     # Highest unscoped identifier id an operator has cleared this namespace of, or None.
     legacy_reviewed_through: int | None
+    # The operator states that this sender's MSH-7 can be compared (event_order).
+    ordered_updates: bool = False
 
 
 def resolve_source(
@@ -116,6 +119,7 @@ def resolve_source(
             interfaces.allow_missing_authority,
             namespaces.system,
             namespaces.legacy_reviewed_through,
+            interfaces.ordered_updates,
         )
         .select_from(INTERFACES.join(NAMESPACES, interfaces.namespace_id == namespaces.id))
         .where(
@@ -143,13 +147,13 @@ def resolve_source(
     if row is None:
         raise SourceNotAuthorized("This sender is not configured for the submitting account.")
 
-    interface_id, expected_authority, allow_missing, system, reviewed_through = row
+    interface_id, expected_authority, allow_missing, system, reviewed_through, ordered = row
     if authority is None:
         if not allow_missing:
             raise SourceNotAuthorized("PID-3 must name the assigning authority of the MRN.")
     elif authority != expected_authority:
         raise SourceNotAuthorized("PID-3 names an assigning authority this sender may not use.")
-    return Source(interface_id, system, reviewed_through)
+    return Source(interface_id, system, reviewed_through, ordered)
 
 
 def require_legacy_review(conn, source: Source) -> None:
@@ -393,6 +397,7 @@ def list_interfaces() -> list[dict]:
             interfaces.allow_missing_authority,
             interfaces.is_active,
             interfaces.requires_credential,
+            interfaces.ordered_updates,
         )
         .select_from(
             INTERFACES.join(NAMESPACES, interfaces.namespace_id == namespaces.id).join(
