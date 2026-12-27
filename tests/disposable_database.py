@@ -24,6 +24,29 @@ def release_application_pool() -> None:
         db_engine.dispose_engine()
 
 
+def drop_database(admin, name: str) -> None:
+    """
+    Plain DROPs where possible: PostgreSQL then stops its own autovacuum workers, whereas
+    WITH (FORCE) fails with "permission denied to terminate process" when one is running and
+    the role is not a superuser. If connections are still open after PostgreSQL's wait, this
+    role's own are ended first; FORCE only for any that remain after that.
+    """
+    statement = sql.SQL("DROP DATABASE {}").format(sql.Identifier(name))
+    try:
+        admin.execute(statement)
+        return
+    except psycopg.errors.ObjectInUse:
+        admin.execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            "WHERE datname = %s AND usename = current_user",
+            (name,),
+        )
+    try:
+        admin.execute(statement)
+    except psycopg.errors.ObjectInUse:
+        admin.execute(statement + sql.SQL(" WITH (FORCE)"))
+
+
 class DisposableDatabase:
     def __init__(self, config: db_safety.TestDatabaseConfig, name: str):
         if not db_safety.is_disposable_name(name):
@@ -174,9 +197,7 @@ class DisposableDatabase:
                     current_role_oid=current_role_oid,
                     require_marker=self.marker_written,
                 )
-                admin.execute(
-                    sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(self.name))
-                )
+                drop_database(admin, self.name)
         except Exception as exc:
             self.drop_error = f"{type(exc).__name__}: {exc}"
             if release_error is not None:
