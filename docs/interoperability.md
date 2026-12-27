@@ -142,11 +142,18 @@ When the client sends `Accept: application/hl7-v2`, the response has content typ
 | `AR` | Application reject | 409 | Control ID already used for different content |
 | `AR` | Application reject | 400 | Rejections of a message whose structure was parsed (encoding characters, message type, MSH-12 version, PID fields, sender fields, unknown MRN for A08), with the reason in MSA-3 |
 | `AE` | Application error | 500 | Unexpected processing errors, with the text `Internal application processing error` |
-| `AE` | Application error | 503 | The database is temporarily unavailable and nothing was committed: `Service temporarily unavailable`, with `Retry-After`. The sender may resend |
+| `AE` | Application error | 503 | The database became temporarily unavailable after the request was authenticated, and nothing was committed: `Service temporarily unavailable`, with `Retry-After`. The sender may resend |
 
 These are original-mode acknowledgments, returned in the HTTP response after processing.
 The use of `AR` and `AE` is this project's own policy. Enhanced mode (commit
 acknowledgments, MSH-15 and MSH-16) is not supported.
+
+Authentication reads the account from the database before the message is looked at. If the
+database is already unavailable then, the response is a JSON `503` with `Retry-After`, **not an
+ACK**. A sender must decide whether to resend from the HTTP status, not from the body.
+
+`AA` means the message was processed as described under `status`, not that every value in it
+was stored: an `ADT^A04` for an existing MRN (`already_exists`) changes nothing.
 
 If the message cannot be parsed at all (not UTF-8, no `MSH` segment, a missing control ID,
 or not exactly one `PID` segment), the response is a JSON `400` even when an ACK was
@@ -155,6 +162,40 @@ requested.
 The ACK's MSH segment names MediBridge as the sender, addresses the original sender
 (MSH-3 and MSH-4), carries a new UUID as its control ID and declares version `2.5`
 regardless of the incoming version. MSA-2 echoes the original control ID.
+
+### Compatibility with the previous release
+
+What changed on 2026-12-26 for a sender of the previous release (`main` at `37f1da6`).
+`tests/test_hl7_compatibility.py` holds an input for most rows, with the outcome observed by
+running the previous parser on it.
+
+| Input | Previous release | Now |
+|---|---|---|
+| `ADT^A04^ADT_A01`, `ADT^A08^ADT_A01` | Refused | Accepted |
+| PID ending at PID-7 | Refused | Accepted; sex not sent |
+| Several PID-3 identifiers | The first was used as MRN | The one distinct `MR` value, or refused |
+| One PID-3 identifier typed other than `MR` or `PI` (for example `SS`) | Used as MRN | Refused |
+| `\F\ \S\ \T\ \R\ \E\` | Stored literally | Decoded |
+| Other or unterminated escape sequences | Stored literally | Refused |
+| Unescaped `&` in the MRN or given name | Stored literally | Refused (trailing `&` in a given name is ignored) |
+| Repeated PID-5; surname with subcomponents | Part of the repeat or the subcomponents stored | First repetition, first surname subcomponent |
+| `""` as MRN, family or given name | Stored as the two characters `""` | Refused |
+| PID-8 empty | Stored `unknown`, also on `A08` | Not sent: `A08` keeps the stored value |
+| PID-8 `""` | Stored `unknown` | Stored `unknown` (explicit null) |
+| PID-8 with components (`F^Female`) or spaces | Stored `unknown` | First component: `female`, `male` and so on |
+| PID-8 unrecognized (`X`, `Female`) | Stored `unknown` | Refused |
+| MSH-2 other than `^~\&` | Accepted | Refused |
+| Date of birth in the future (more than one day) | Accepted | Refused |
+| Name or MRN over 100 characters | Database error | Refused |
+| Sender over 227 or control ID over 199 characters | Accepted or database error | Refused |
+| Control characters in a value | Accepted | Refused |
+| Body that is not UTF-8 | Bad bytes replaced and processed | Refused |
+| U+2028 or a vertical tab inside a field | Split the segment, so refused | Kept as part of the field |
+| Unsupported message type or MSH-2, ACK requested | JSON `400` | `AR` |
+| Database outage after authentication, ACK requested | `AE`, HTTP 500 | `AE`, HTTP 503 |
+
+A missing or empty field never erases a stored value: names, date of birth and MRN are required,
+and an empty PID-8 is not applied.
 
 ### Example: ADT^A04 registration
 
@@ -276,10 +317,8 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
   second patient. To find such rows: `SELECT patient_id, value FROM patient_identifiers WHERE
   system = 'https://medibridge.example.org/mrn' AND (position('~' in value) > 0 OR position(chr(92) in value) > 0 OR position('&' in value) > 0);`
   The rows are candidates: a correctly decoded value can contain these characters too. A value taken from the first of several repetitions cannot be found this way.
-- **Newly refused (2026-12-26).** Senders that were accepted before now receive an error for: a
-  body that is not UTF-8, a lone PID-3 identifier of another type, several identifiers without
-  exactly one `MR`, an unrecognized PID-8 code, other escape sequences, control characters,
-  over-long values and a future date of birth.
+- **Newly refused, accepted or read differently (2026-12-26).** See
+  [Compatibility with the previous release](#compatibility-with-the-previous-release).
 - `GET /hl7/messages` filters accept sender values up to 100 characters; intake accepts 227.
 - MSH-11 (processing ID), MSH-18 (character set), `EVN` and `PV1` are not read. A training
   or test message is applied like a production one, and no visit information is kept.
