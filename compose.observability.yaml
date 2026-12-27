@@ -20,7 +20,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     networks: [backend]
-    restart: unless-stopped
+    restart: on-failure
 
   prometheus:
     image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
@@ -36,7 +36,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     networks: [backend]
     depends_on: [blackbox]
-    restart: unless-stopped
+    restart: on-failure
 
   grafana:
     image: grafana/grafana-oss:13.0.2@sha256:5dad0df181cb644a14e13617b913b261a54f7d4fd4510721dba420929f35bea2
@@ -62,7 +62,7 @@ services:
     # Internal network only: it reaches Prometheus and has no route to the internet and no published port.
     networks: [backend]
     depends_on: [prometheus]
-    restart: unless-stopped
+    restart: on-failure
 
   # The only way in from the host: a static-config nginx that forwards 127.0.0.1:3000 to Grafana. It is the one
   # observability container on "edge" (needed for a published port), and it has no secrets and no data.
@@ -83,7 +83,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     networks: [backend, edge]
     depends_on: [grafana]
-    restart: unless-stopped
+    restart: on-failure
 
 volumes:
   promdata: {}

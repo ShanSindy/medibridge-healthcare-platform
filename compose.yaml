@@ -18,7 +18,7 @@ name: medibridge
 services:
   db:
     image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-    restart: unless-stopped
+    restart: on-failure
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: medibridge
@@ -85,7 +85,7 @@ services:
 
   api:
     build: { context: ., dockerfile: deploy/api.Dockerfile, target: api }
-    restart: unless-stopped
+    restart: on-failure
     environment:
       MEDIBRIDGE_ENV: production
       DB_HOST: db
@@ -126,7 +126,7 @@ services:
 
   web:
     build: { context: ., dockerfile: deploy/web.Dockerfile, target: web }
-    restart: unless-stopped
+    restart: on-failure
     depends_on:
       api: { condition: service_healthy }
     healthcheck:
