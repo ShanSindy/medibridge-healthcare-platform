@@ -7,9 +7,10 @@ duplicate only if its digest matches; otherwise it is refused as a conflict.
 
 The column is nullable without a default, so no row is rewritten and rows recorded before
 this revision keep NULL: their content is unknown and they stay plain duplicates. The
-previous application version ignores the column and keeps working. ALTER TABLE takes an
-ACCESS EXCLUSIVE lock, so lock and statement waits are bounded. Downgrading is not
-supported; restore from a backup instead.
+previous application code ignores the column, but the previous release's migration step
+refuses a database at a revision it does not know, so rolling back the whole stack needs a
+backup taken before the upgrade. ALTER TABLE takes an ACCESS EXCLUSIVE lock, so lock and
+statement waits are bounded. Downgrading is not supported.
 
 Runs only through alembic/env.py, which checks the database state and the result.
 """

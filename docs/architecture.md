@@ -122,8 +122,9 @@ Tests enforce these rules (see
     commit their outcome as before; an A08 for an unknown MRN and any database failure
     roll everything back, the tracking row included, so the same control ID can be sent
     again. A concurrent registration of the same MRN is still recovered inside a
-    savepoint and reported as `already_exists`. A lock, statement or pool timeout rolls
-    everything back and is a 500 or an ACK AE; a failed commit is reported the same way,
+    savepoint and reported as `already_exists`. A lock or statement timeout rolls
+    everything back and is a 500 or an ACK AE; temporary database unavailability,
+    including a pool timeout, is a 503; a failed commit is reported the same way,
     without claiming whether it was applied (the sender can resend the message).
     The processed-message lookup (`hl7_tracking.get_processed_hl7_message`) reads through
     `db_engine.read_only_connection()`.
@@ -163,7 +164,8 @@ Tests enforce these rules (see
   violations remain server errors.
 - **Audit.** Successful REST patient, provider and appointment writes, and successful HL7
   patient registrations and updates, write an audit event in the same transaction as the
-  change. Failed, duplicate and no-op writes, reads, and logins are not audited
+  change. A reused HL7 control ID with different content records a failure event. Other failed,
+  duplicate and no-op writes, reads, and logins are not audited
   ([security.md](security.md#known-limitations)).
 
 ## Authenticated request flow
@@ -221,14 +223,15 @@ flowchart TD
     auth -- "no" --> e401["401 or 403, JSON"]
     auth -- "yes" --> ct{"Content-Type text/plain?"}
     ct -- "no" --> e415["415, JSON"]
-    ct -- "yes" --> parse{"Structure valid?<br/>one MSH and one PID,<br/>type ADT^A04 or ADT^A08,<br/>control ID present"}
+    ct -- "yes" --> parse{"Structure valid?<br/>one MSH and one PID,<br/>control ID present"}
     parse -- "no" --> e400["400, JSON<br/>(no ACK: the message could not be parsed)"]
-    parse -- "yes" --> version{"MSH-12 exactly 2.5?"}
+    parse -- "yes" --> version{"Standard delimiters,<br/>ADT^A04 or ADT^A08,<br/>MSH-12 exactly 2.5?"}
     version -- "no" --> ar
     version -- "yes" --> fields{"PID fields and<br/>sender MSH-3 and MSH-4 valid?"}
     fields -- "no" --> ar["400: JSON, or ACK AR if requested<br/>nothing written"]
     fields -- "yes" --> track["Open one transaction<br/>record sender + control ID in hl7_messages"]
-    track -- "already recorded" --> dup["status duplicate<br/>nothing new written"]
+    track -- "recorded, same content" --> dup["status duplicate<br/>nothing new written"]
+    track -- "recorded, different content" --> conflict["409: JSON, or ACK AR if requested<br/>audit event only"]
     track -- "new ADT^A04" --> mrn{"MRN already registered?"}
     mrn -- "yes" --> exists["status already_exists<br/>message recorded, patient unchanged"]
     mrn -- "no" --> created["insert patient and MRN identifier<br/>commit, status created"]

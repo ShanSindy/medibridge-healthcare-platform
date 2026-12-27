@@ -18,7 +18,8 @@ are untouched. B uses its own small engine (lock and statement timeouts of 20 s 
 values B runs with), and B disposes it when done so its backend is seen to close.
 
 Bounds. Every connection opened during these tests, including B's, gets
-`lock_timeout` and `statement_timeout` from PGOPTIONS (set only for the test).
+`lock_timeout` and `statement_timeout` from hl7_parser import message_digest
+from PGOPTIONS (set only for the test).
 The observer waits at most OBSERVE_SECONDS for the blocking relationship, which
 leaves LOCK_TIMEOUT_MS - OBSERVE_SECONDS of margin to release A before B would
 give up on its own. The worker is joined for at most JOIN_SECONDS, which is
@@ -468,10 +469,9 @@ def test_duplicate_hl7_control_id_waits_and_is_reported_as_duplicate(
 
     def hold(cursor):
         cursor.execute(
-            "INSERT INTO hl7_messages "
-            "(sending_application, sending_facility, message_control_id, message_type) "
-            "VALUES (%s, %s, %s, %s)",
-            ("SYN_CONC", "SYN_FAC", "SYN-CONC-0001", "ADT^A04"),
+            "INSERT INTO hl7_messages (sending_application, sending_facility, "
+            "message_control_id, message_type, payload_sha256) VALUES (%s, %s, %s, %s, %s)",
+            ("SYN_CONC", "SYN_FAC", "SYN-CONC-0001", "ADT^A04", message_digest(MESSAGE)),
         )
         cursor.execute(
             "INSERT INTO patients (first_name, last_name, date_of_birth, gender) "

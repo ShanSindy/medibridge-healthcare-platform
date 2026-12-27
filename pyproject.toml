@@ -120,6 +120,7 @@ include = [
     "alembic/versions/0001_baseline.py",
     "alembic/versions/0002_credentials_version.py",
     "alembic/versions/0003_appointment_version.py",
+    "alembic/versions/0004_hl7_message_digest.py",
     # Test-database safety infrastructure
     "conftest.py",
     "tests/conftest.py",

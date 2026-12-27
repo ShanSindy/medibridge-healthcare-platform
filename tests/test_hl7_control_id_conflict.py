@@ -69,6 +69,19 @@ def test_the_digest_ignores_line_endings_and_the_message_time():
     assert message_digest(adt()) != message_digest(adt(event="A08"))
 
 
+def test_the_digest_ignores_what_a_rebuilt_resend_may_change():
+    def built(recorded, structure="", trailing=""):
+        return (
+            f"MSH|^~\\&|SYN_APP|SYN_FAC|M|M|{recorded}||ADT^A04{structure}|SYN-C-1|P|2.5\r"
+            f"EVN|A04|{recorded}\r"
+            f"PID|1||SYN-200^^^SYN_FAC^MR||Synthetic^Avery||19840315|F{trailing}"
+        )
+
+    first = message_digest(built("20311201120000"))
+
+    assert message_digest(built("20311202000000", "^ADT_A01", "||")) == first
+
+
 def test_a_resend_is_a_duplicate(client):
     assert post(client, adt()).json()["status"] == "created"
 
@@ -117,6 +130,13 @@ def test_concurrent_messages_sharing_a_control_id_apply_exactly_one(disposable_d
 
     assert sorted(result["status"] for result in results) == ["conflict"] * 3 + ["created"]
     assert query(disposable_database, "SELECT COUNT(*) FROM patients") == [(1,)]
+
+
+def test_concurrent_identical_messages_are_one_registration_and_duplicates(disposable_database):
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(register_patient_from_hl7, [adt()] * 4))
+
+    assert sorted(result["status"] for result in results) == ["created"] + ["duplicate"] * 3
 
 
 # --- revision 0004 ----------------------------------------------------------------------

@@ -61,14 +61,18 @@ def _segment_lines(message: str) -> list[str]:
 def message_digest(message: str) -> str:
     """
     SHA-256 of a parsed message's segments, used to tell a resend from a different message
-    that reuses a control ID. Line endings and MSH-7 (date and time of the message), which
-    a sender may change when it resends, are not part of it.
+    that reuses a control ID. Not part of it, because a sender may change them when it
+    rebuilds a message to resend it: line endings, MSH-7 (message date and time), EVN-2
+    (recorded date and time), the message structure in MSH-9 and trailing empty fields.
     """
-    lines = _segment_lines(message)
-    header = lines[0].split("|")
-    if len(header) > 6:
-        header[6] = ""
-    lines[0] = "|".join(header)
+    segments = [line.split("|") for line in _segment_lines(message)]
+    for fields in segments:
+        if fields[0] == "MSH" and len(fields) > 8:
+            fields[6] = ""
+            fields[8] = MESSAGE_TYPES.get(fields[8], fields[8])
+        elif fields[0] == "EVN" and len(fields) > 2:
+            fields[2] = ""
+    lines = ["|".join(fields).rstrip("|") for fields in segments]
     return hashlib.sha256("\r".join(lines).encode("utf-8")).hexdigest()
 
 

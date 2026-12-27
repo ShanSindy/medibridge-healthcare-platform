@@ -91,9 +91,11 @@ Only successfully processed messages are recorded, so a corrected message can be
 with the same control ID after a failure.
 
 **Duplicates and conflicts.** "Same content" means the same SHA-256 over the segments,
-ignoring line endings and MSH-7 (the message date and time). Any other difference is a
-conflict, which the sender must resolve by issuing a new control ID. Rows recorded before
-schema revision 0004 have no digest, so a reused control ID on them is still answered as a
+ignoring what a sender may change when it rebuilds a message: line endings, MSH-7, EVN-2,
+the message structure in MSH-9 and trailing empty fields. Any other difference, including
+one in a segment MediBridge does not read, is a conflict, which the sender must resolve by
+issuing a new control ID. Rows recorded before
+schema revision 0004, and rows written by the synthetic dataset seeder, have no digest, so a reused control ID on them is still answered as a
 duplicate. The digest is stored in `hl7_messages.payload_sha256` and no API returns it; the
 message itself is not stored.
 

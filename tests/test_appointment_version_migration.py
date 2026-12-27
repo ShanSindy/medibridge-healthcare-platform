@@ -327,7 +327,7 @@ def test_a_failing_0003_migration_rolls_everything_back(
 
 
 def test_0003_cannot_be_downgraded_by_this_codebase(fresh_db):
-    upgrade(fresh_db)
+    upgrade(fresh_db, db_schema.APPOINTMENT_REVISION)
     config = Config(str(ROOT / "alembic.ini"))
     with verified_engine(fresh_db, DB_NAME=fresh_db.name) as engine:
         with engine.connect() as connection:

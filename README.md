@@ -34,7 +34,7 @@ HL7 v2 or FHIR conformance.
 | Providers | REST create, read, update, delete and list |
 | Appointments | Create, read, list, update and cancel; overlapping scheduled appointments for a provider are rejected by a database constraint |
 | Security | JWT bearer authentication, Argon2id password hashing, four roles mapped to permissions |
-| Audit | Successful writes to patients (REST and HL7), providers, appointments and operator user-lifecycle changes write an audit event in the same transaction. Reads, sign-ins and failed attempts are not audited ([details](docs/security.md#known-limitations)) |
+| Audit | Successful writes to patients (REST and HL7), providers, appointments and operator user-lifecycle changes write an audit event in the same transaction. Reads, sign-ins and failed attempts are not audited, except a reused HL7 control ID with different content ([details](docs/security.md#known-limitations)) |
 | HL7 v2 | `ADT^A04` registration and `ADT^A08` update over HTTP, message tracking, duplicate detection, optional HL7 ACK responses |
 | FHIR R4 | CapabilityStatement, plus read and search for Patient, Practitioner and PractitionerRole |
 

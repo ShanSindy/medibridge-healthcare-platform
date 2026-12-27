@@ -458,7 +458,8 @@ Other paths are used only where a test needs them:
   receive version 1. Repeated upgrades change nothing.
 - **Revision 0004.** Adds the nullable `hl7_messages.payload_sha256`. A database at 0003 upgrades
   keeping every tracked message with a NULL digest (`test_hl7_control_id_conflict.py`). Deploy
-  the migration first: the previous application ignores the column. There is no downgrade.
+  the migration first: the previous application code ignores the column. The previous release's `migrate`
+  step refuses the newer revision, so see runbook R8 before rolling back. There is no downgrade.
 - **Revision 0003.** A database at 0002 upgrades to 0003 keeping every appointment; existing
   appointments start at version 1 (`test_appointment_version_migration.py`). The upgrade
   bounds its lock and statement waits (5 s and 30 s) and is one transaction. Deploy the
