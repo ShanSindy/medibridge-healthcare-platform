@@ -18,6 +18,8 @@ from models import HL7MessageList
 router = APIRouter()
 ERROR_LOGGER = logging.getLogger("medibridge.errors")
 
+CONTROL_ID_CONFLICT = "Message control ID was already used for a different message."
+
 
 @router.post(
     "/hl7/adt",
@@ -98,6 +100,14 @@ async def receive_hl7_adt(
             )
 
         raise
+
+    if result["status"] == "conflict":
+        if wants_hl7_ack:
+            ack = generate_hl7_ack(
+                segments, acknowledgment_code="AR", error_message=CONTROL_ID_CONFLICT
+            )
+            return Response(content=ack, media_type="application/hl7-v2", status_code=409)
+        raise HTTPException(status_code=409, detail=CONTROL_ID_CONFLICT)
 
     if wants_hl7_ack:
         ack = generate_hl7_ack(segments, acknowledgment_code="AA")

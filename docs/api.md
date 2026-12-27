@@ -512,8 +512,8 @@ exclusive). Naive, malformed, equal or inverted bounds and out-of-range values r
 `422`; the error text never contains stored data. Filter values are bound parameters.
 
 Successful REST patient, provider and appointment writes, and successful HL7 patient
-registrations and updates, write audit events; failed, duplicate and no-op requests write
-none, and logins and reads are not audited. See
+registrations and updates, write audit events, as does a reused HL7 control ID with different
+content (`hl7.control_id_conflict`). Other failed, duplicate and no-op requests write none, and logins and reads are not audited. See
 [security.md](security.md#known-limitations).
 
 ### HL7 messages

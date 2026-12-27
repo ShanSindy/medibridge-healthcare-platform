@@ -1,3 +1,4 @@
+import hashlib
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -50,6 +51,31 @@ def _has_control_characters(value: str) -> bool:
     return any(ord(character) < 32 or 127 <= ord(character) < 160 for character in value)
 
 
+def _segment_lines(message: str) -> list[str]:
+    """The non-empty segments, in order. Only CR and LF end a segment: str.splitlines()
+    would also split on characters such as U+2028 or a vertical tab inside a field."""
+    lines = (line.strip() for line in re.split(r"\r\n|\r|\n", message.strip()))
+    return [line for line in lines if line]
+
+
+def message_digest(message: str) -> str:
+    """
+    SHA-256 of a parsed message's segments, used to tell a resend from a different message
+    that reuses a control ID. Not part of it, because a sender may change them when it
+    rebuilds a message to resend it: line endings, MSH-7 (message date and time), EVN-2
+    (recorded date and time), the message structure in MSH-9 and trailing empty fields.
+    """
+    segments = [line.split("|") for line in _segment_lines(message)]
+    for fields in segments:
+        if fields[0] == "MSH" and len(fields) > 8:
+            fields[6] = ""
+            fields[8] = MESSAGE_TYPES.get(fields[8], fields[8])
+        elif fields[0] == "EVN" and len(fields) > 2:
+            fields[2] = ""
+    lines = ["|".join(fields).rstrip("|") for fields in segments]
+    return hashlib.sha256("\r".join(lines).encode("utf-8")).hexdigest()
+
+
 def parse_hl7_message(message: str) -> dict:
     """
     Parse an HL7 v2 message into a dictionary of segments.
@@ -62,14 +88,7 @@ def parse_hl7_message(message: str) -> dict:
 
     segments = {}
 
-    # Only CR and LF end a segment: str.splitlines() would also split on characters such as
-    # U+2028 or a vertical tab inside a field.
-    for line in re.split(r"\r\n|\r|\n", message.strip()):
-        line = line.strip()
-
-        if not line:
-            continue
-
+    for line in _segment_lines(message):
         fields = line.split("|")
         segment_name = fields[0]
 

@@ -82,12 +82,29 @@ the patient change. JSON results:
 | New A04, MRN already registered | `{"status": "already_exists", "patient_id": …, "mrn": …}` | Message record only; the patient is not changed |
 | New A08, MRN found | `{"status": "updated", "patient_id": …, "mrn": …}` | Message record, patient update |
 | New A08, MRN not found | `400 {"detail": "Cannot update patient: MRN not found."}` | Nothing: the transaction is rolled back |
-| Same sending application, facility and control ID as an earlier processed message | `{"status": "duplicate", "mrn": …, "message_control_id": …}` | Nothing |
+| Same sender and control ID as an earlier processed message, same content | `{"status": "duplicate", "mrn": …, "message_control_id": …}` | Nothing |
+| Same sender and control ID, different content | `409 {"detail": "Message control ID was already used for a different message."}` | One `hl7.control_id_conflict` audit event; no patient or tracking change |
 | Validation error | `400 {"detail": "<reason>"}` | Nothing |
 | Unexpected processing error | `500` | Nothing: the transaction is rolled back |
 
 Only successfully processed messages are recorded, so a corrected message can be resent
-with the same control ID after a failure. A patient created or changed by a message records
+with the same control ID after a failure.
+
+**Duplicates and conflicts.** "Same content" means the same SHA-256 over the segments,
+ignoring what a sender may change when it rebuilds a message: line endings, MSH-7, EVN-2,
+the message structure in MSH-9 and trailing empty fields. Any other difference, including
+one in a segment MediBridge does not read, is a conflict, which the sender must resolve by
+issuing a new control ID. Rows recorded before
+schema revision 0004, and rows written by the synthetic dataset seeder, have no digest, so a reused control ID on them is still answered as a
+duplicate. The digest is stored in `hl7_messages.payload_sha256` and no API returns it; the
+message itself is not stored.
+
+**Delivery guarantee.** A message is applied at most once for each sender and control ID,
+and its tracking row and patient change commit together. A sender that receives no response
+can resend the same message: it is applied if the first attempt did not commit and answered
+as a duplicate if it did. This covers this database only, not delivery to other systems.
+
+A patient created or changed by a message records
 one `patient.create` or `patient.update` audit event in the same transaction.
 
 Patient identity for HL7 is the pair (system, value) in `patient_identifiers`, protected by
@@ -122,6 +139,7 @@ When the client sends `Accept: application/hl7-v2`, the response has content typ
 | Code | Meaning | HTTP status | When |
 |---|---|---|---|
 | `AA` | Application accept | 200 | Created, already exists, updated, or duplicate |
+| `AR` | Application reject | 409 | Control ID already used for different content |
 | `AR` | Application reject | 400 | Rejections of a message whose structure was parsed (encoding characters, message type, MSH-12 version, PID fields, sender fields, unknown MRN for A08), with the reason in MSA-3 |
 | `AE` | Application error | 500 | Unexpected processing errors, with the text `Internal application processing error` |
 | `AE` | Application error | 503 | The database became temporarily unavailable after the request was authenticated, and nothing was committed: `Service temporarily unavailable`, with `Retry-After`. The sender may resend |
@@ -175,6 +193,7 @@ running the previous parser on it.
 | U+2028 or a vertical tab inside a field | Split the segment, so refused | No longer splits it: U+2028 is kept; a vertical tab is refused in the MRN or a name |
 | Unsupported message type or MSH-2, ACK requested | JSON `400` | `AR` |
 | Database outage after authentication, ACK requested | `AE`, HTTP 500 | `AE`, HTTP 503 |
+| Recorded sender and control ID, different content | Answered as a duplicate (success) | Refused: HTTP 409, `AR` |
 
 A missing or empty field never erases a stored value: names, date of birth and MRN are required,
 and an empty PID-8 is not applied.
@@ -305,7 +324,6 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
 - MSH-11 (processing ID), MSH-18 (character set), `EVN` and `PV1` are not read. A training
   or test message is applied like a production one, and no visit information is kept.
 - Messages are applied in arrival order. A late `ADT^A08` can overwrite a newer update.
-- A repeated sender and control ID is answered as a duplicate even if the content differs.
 - MSH-12 must be exactly `2.5` (P4-M2). ACKs always declare version `2.5`.
 - **Compatibility change (P4-M2).** Messages that were previously accepted with another MSH-12
   value, or with none, are now rejected with HTTP 400 and an AR acknowledgement. Senders that

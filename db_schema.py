@@ -41,12 +41,14 @@ REQUIRED_EXTENSIONS = frozenset({"btree_gist"})
 TIMESTAMPTZ = TIMESTAMP(timezone=True)
 
 # Alembic revisions. The historical schema (migrations 000-007) is the baseline revision;
-# revision 0002 adds users.credentials_version and revision 0003, the current head, adds
-# appointments.version (optimistic concurrency for appointment writes).
+# revision 0002 adds users.credentials_version, revision 0003 adds appointments.version
+# (optimistic concurrency for appointment writes) and revision 0004, the current head, adds
+# hl7_messages.payload_sha256 (conflicting control ID detection).
 BASELINE_REVISION = "0001_baseline"
 CREDENTIALS_REVISION = "0002_credentials_version"
-HEAD_REVISION = "0003_appointment_version"
-REVISIONS = (BASELINE_REVISION, CREDENTIALS_REVISION, HEAD_REVISION)
+APPOINTMENT_REVISION = "0003_appointment_version"
+HEAD_REVISION = "0004_hl7_message_digest"
+REVISIONS = (BASELINE_REVISION, CREDENTIALS_REVISION, APPOINTMENT_REVISION, HEAD_REVISION)
 
 
 def _id(kind=Integer):
@@ -87,6 +89,15 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
         ),
         UniqueConstraint("system", "value", name="unique_patient_identifier"),
     )
+    hl7_digest = []
+    if reached >= REVISIONS.index(HEAD_REVISION):
+        # Revision 0004 only: NULL for messages recorded before it.
+        hl7_digest = [
+            Column("payload_sha256", Text),
+            CheckConstraint(
+                "payload_sha256 ~ '^[0-9a-f]{64}$'", name="hl7_messages_payload_sha256_format"
+            ),
+        ]
     Table(  # 002
         "hl7_messages",
         metadata,
@@ -107,6 +118,7 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
             name="uq_hl7_message_source_control",
         ),
         CheckConstraint("status IN ('processed', 'failed')", name="chk_hl7_message_status"),
+        *hl7_digest,
     )
     Table(  # 003
         "providers",
@@ -125,8 +137,8 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
         CheckConstraint("LENGTH(TRIM(specialty)) > 0", name="providers_specialty_not_blank"),
     )
     appointment_version = []
-    if reached >= REVISIONS.index(HEAD_REVISION):
-        # Revision 0003 only: incremented by every write that changes the row.
+    if reached >= REVISIONS.index(APPOINTMENT_REVISION):
+        # Revision 0003 onwards: incremented by every write that changes the row.
         appointment_version = [
             Column("version", Integer, nullable=False, server_default=text("1")),
             CheckConstraint("version >= 1", name="appointments_version_positive"),
@@ -225,4 +237,5 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
 # The historical baseline (what migrate.py and revision 0001 build), and the current schema.
 metadata = build_metadata(BASELINE_REVISION)
 credentials_metadata = build_metadata(CREDENTIALS_REVISION)  # the schema at revision 0002
+appointment_metadata = build_metadata(APPOINTMENT_REVISION)  # the schema at revision 0003
 head_metadata = build_metadata(HEAD_REVISION)
