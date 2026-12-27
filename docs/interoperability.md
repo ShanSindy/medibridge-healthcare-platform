@@ -117,25 +117,29 @@ the value. Send it again after reconciliation.
 **Held senders.** Matching stored text is not enough. An earlier release read the MRN as the first
 component of the whole PID-3 field, so it may have stored another identifier type, several repetitions
 as one text (`AN99~1001`) or an undecoded escape, and the same person's next message need not carry
-that text at all. No rule derives it. So while **any** unscoped identifier remains, a message for an
+that text at all. No rule derives it. So while unscoped identifiers remain, a message for an
 MRN its namespace does not hold (an `ADT^A04` or an `ADT^A08`) gets the same HTTP 409, and nobody is
 created. Known MRNs are processed normally.
 
-The hold ends in one of two ways:
+The hold on a namespace ends in one of two ways:
 
 - every unscoped identifier has been reconciled; or
-- an operator records, per sender, why none of them can have come from it (it is new, or all its
-  patients have been reconciled). This is an assertion MediBridge cannot check: if it is wrong, that
-  sender can register an existing patient a second time.
+- an operator records why **none of the unscoped identifiers held now belongs to a patient of that
+  namespace's register**, whichever sender issued it. The question is about the register, not one
+  sender: every interface of the namespace may then register. MediBridge cannot check the statement:
+  if it is wrong, an existing patient can be registered a second time.
 
 ```
-python hl7_sources.py --database medibridge confirm-legacy-review --application LAB \
-    --facility NORTH --reason "New feed; never sent to MediBridge before."
+python hl7_sources.py --database medibridge confirm-legacy-review --namespace north \\
+    --reason "New register; none of its patients was ever sent to MediBridge."
+python hl7_sources.py --database medibridge withdraw-legacy-review --namespace north
 ```
 
-`add-interface --no-legacy-identifiers "<reason>"` records the same when the sender is added. A new
-installation has no unscoped identifiers and holds nothing. The demonstration seeders write unscoped
-identifiers, so on a seeded database a sender is held until cleared.
+`add-namespace --no-legacy-identifiers "<reason>"` records the same when the namespace is declared. A
+clearance covers only the identifiers that existed when it was recorded; unscoped identifiers written
+later (by an older release during a rollback) hold the namespace again. A held message is audited as
+`hl7.sender_held`. A new installation has no unscoped identifiers and holds nothing. The demonstration
+seeders write unscoped identifiers, so on a seeded database a namespace is held until cleared.
 
 **Reconciliation** (`identity:manage`, administrators):
 

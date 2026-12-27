@@ -89,7 +89,7 @@ def test_a_cleared_sender_registers_and_others_stay_held(north, send, disposable
     found = rows(disposable_database, "SELECT id FROM users WHERE username = 'south.feed'")
     south_user = {"id": found[0][0], "role": "clinician"}
 
-    identity_service.confirm_legacy_review("APP", "NORTH", NOTE)
+    identity_service.confirm_legacy_review("north", NOTE)
 
     assert send(north, message()).json()["status"] == "created"
     held = send(south_user, message(facility="SOUTH", authority="SOUTH"))
@@ -107,7 +107,7 @@ def test_a_cleared_sender_is_still_blocked_by_a_matching_unscoped_value(
     north, send, disposable_database
 ):
     legacy_patient(disposable_database, value="1001")
-    identity_service.confirm_legacy_review("APP", "NORTH", NOTE)
+    identity_service.confirm_legacy_review("north", NOTE)
 
     assert send(north, message()).status_code == 409
 
@@ -121,9 +121,65 @@ def test_a_new_installation_holds_nothing(north, send, disposable_database):
 @pytest.mark.parametrize("note", ["", "too short", "x" * 501, "line\nbreak in the reason"])
 def test_clearing_a_sender_needs_a_reason(north, note):
     with pytest.raises(identity_service.ConfigurationRefused):
-        identity_service.confirm_legacy_review("APP", "NORTH", note)
+        identity_service.confirm_legacy_review("north", note)
 
 
-def test_clearing_an_unknown_sender_is_refused(north):
+def test_clearing_an_unknown_namespace_is_refused(north):
     with pytest.raises(identity_service.ConfigurationRefused):
-        identity_service.confirm_legacy_review("APP", "NOWHERE", NOTE)
+        identity_service.confirm_legacy_review("nowhere", NOTE)
+
+
+def test_a_second_sender_of_an_uncleared_namespace_is_held_too(north, send, disposable_database):
+    legacy_patient(disposable_database, value="AN99")
+    lab = account("lab.feed")
+    identity_service.add_interface(
+        application="NEWLAB",
+        facility="NORTH",
+        username="lab.feed",
+        namespace="north",
+        assigning_authority="NORTH",
+    )
+
+    assert send(lab, message(application="NEWLAB")).status_code == 409
+    assert rows(disposable_database, PATIENTS) == [("Legacy",)]
+
+
+def test_a_clearance_does_not_cover_identifiers_written_after_it(north, send, disposable_database):
+    legacy_patient(disposable_database, value="AN98")
+    identity_service.confirm_legacy_review("north", NOTE)
+    # As an older release would write it while rolled back.
+    legacy_patient(disposable_database, value="AN99", given="Rollback")
+
+    assert send(north, message()).status_code == 409
+
+    identity_service.confirm_legacy_review("north", NOTE)
+    assert send(north, message()).json()["status"] == "created"
+
+
+def test_a_clearance_can_be_withdrawn(north, send, disposable_database):
+    legacy_patient(disposable_database, value="AN99")
+    identity_service.confirm_legacy_review("north", NOTE)
+
+    identity_service.withdraw_legacy_review("north")
+
+    assert send(north, message()).status_code == 409
+    assert rows(
+        disposable_database,
+        "SELECT action FROM audit_logs WHERE action LIKE 'identity.legacy%%' "
+        "OR action = 'hl7.sender_held' ORDER BY id",
+    ) == [("identity.legacy_review",), ("identity.legacy_review_withdraw",), ("hl7.sender_held",)]
+
+
+def test_a_namespace_can_be_declared_already_cleared(north, send, disposable_database):
+    legacy_patient(disposable_database, value="AN99")
+    identity_service.add_namespace("east", "urn:synthetic:east", NOTE)
+    east = account("east.feed")
+    identity_service.add_interface(
+        application="APP",
+        facility="EAST",
+        username="east.feed",
+        namespace="east",
+        assigning_authority="EAST",
+    )
+
+    assert send(east, message(facility="EAST", authority="EAST")).json()["status"] == "created"

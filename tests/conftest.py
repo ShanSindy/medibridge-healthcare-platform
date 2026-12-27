@@ -12,6 +12,7 @@ and also covers --noconftest, which disables this file.
 """
 
 import os
+import sys
 
 import pytest
 
@@ -69,7 +70,7 @@ def _any_sender(request, monkeypatch):
     from identity_service import Source
 
     monkeypatch.setattr(
-        hl7_service, "resolve_source", lambda *args: Source(0, STAND_IN_SYSTEM, True)
+        hl7_service, "resolve_source", lambda *args: Source(0, STAND_IN_SYSTEM, sys.maxsize)
     )
 
 

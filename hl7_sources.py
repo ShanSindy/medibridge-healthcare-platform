@@ -30,6 +30,11 @@ def build_parser() -> argparse.ArgumentParser:
     namespace = commands.add_parser("add-namespace")
     namespace.add_argument("--code", required=True)
     namespace.add_argument("--system", required=True, help="URI reported as Identifier.system")
+    namespace.add_argument(
+        "--no-legacy-identifiers",
+        metavar="REASON",
+        help="why no unscoped identifier can belong to a patient of this register",
+    )
 
     interface = commands.add_parser("add-interface")
     interface.add_argument("--application", required=True, help="exact MSH-3")
@@ -38,18 +43,15 @@ def build_parser() -> argparse.ArgumentParser:
     interface.add_argument("--namespace", required=True, help="namespace code")
     interface.add_argument("--assigning-authority", help="exact PID-3.4 the sender may state")
     interface.add_argument("--allow-missing-authority", action="store_true")
-    interface.add_argument(
-        "--no-legacy-identifiers",
-        metavar="REASON",
-        help="why no unscoped identifier can have come from this sender",
-    )
 
     review = commands.add_parser(
-        "confirm-legacy-review", help="let a sender register despite unscoped identifiers"
+        "confirm-legacy-review",
+        help="let a namespace register despite the unscoped identifiers held now",
     )
-    review.add_argument("--application", required=True)
-    review.add_argument("--facility", required=True)
+    review.add_argument("--namespace", required=True, help="namespace code")
     review.add_argument("--reason", required=True)
+    withdraw = commands.add_parser("withdraw-legacy-review", help="hold the namespace again")
+    withdraw.add_argument("--namespace", required=True, help="namespace code")
 
     for name in ("activate-interface", "deactivate-interface"):
         toggle = commands.add_parser(name)
@@ -68,7 +70,7 @@ def main(argv=None) -> int:
         return 3
     try:
         if args.command == "add-namespace":
-            identity_service.add_namespace(args.code, args.system)
+            identity_service.add_namespace(args.code, args.system, args.no_legacy_identifiers)
         elif args.command == "add-interface":
             identity_service.add_interface(
                 application=args.application,
@@ -77,13 +79,15 @@ def main(argv=None) -> int:
                 namespace=args.namespace,
                 assigning_authority=args.assigning_authority,
                 allow_missing_authority=args.allow_missing_authority,
-                legacy_review_note=args.no_legacy_identifiers,
             )
         elif args.command == "confirm-legacy-review":
-            identity_service.confirm_legacy_review(args.application, args.facility, args.reason)
+            identity_service.confirm_legacy_review(args.namespace, args.reason)
+        elif args.command == "withdraw-legacy-review":
+            identity_service.withdraw_legacy_review(args.namespace)
         elif args.command == "list":
             for row in identity_service.list_namespaces():
-                print(f"namespace {row['code']!r} {row['system']!r}")
+                note = row["legacy_review_note"]
+                print(f"namespace {row['code']!r} {row['system']!r} legacy_review={note!r}")
             for row in identity_service.list_interfaces():
                 print("interface " + " ".join(f"{name}={value!r}" for name, value in row.items()))
             return 0

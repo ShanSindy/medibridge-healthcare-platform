@@ -86,7 +86,7 @@ backend's access-denied responses.
 An HL7 message is applied only when an operator has bound its sending application and facility to
 the submitting account (`hl7_sources.py`); that binding, not the message, chooses the identifier
 namespace. While identifiers from earlier releases are unreconciled, a sender creates no patient
-unless an operator has recorded why none of them came from it. There is no interface authentication beyond the account's bearer token: whoever holds it
+unless an operator has recorded why none of them belongs to its namespace's register. There is no interface authentication beyond the account's bearer token: whoever holds it
 can submit as every sender bound to that account, so give each feed its own account. That account
 needs `patients:write`, which also allows reading patients. Identifier reconciliation requires the
 administrator role.

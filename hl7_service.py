@@ -118,7 +118,8 @@ def _refusals_audited(metadata: dict, actor_id: int | None):
         raise
     except ReconciliationRequired as exc:
         log_audit_event(
-            action="hl7.reconciliation_required",
+            # No patient: the sender is held, not one MRN matched.
+            action="hl7.sender_held" if exc.patient_id is None else "hl7.reconciliation_required",
             resource_type="patient",
             resource_id=None if exc.patient_id is None else str(exc.patient_id),
             outcome="failure",
