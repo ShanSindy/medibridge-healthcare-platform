@@ -26,6 +26,9 @@ NULL_VALUE = '""'
 # Column widths of patients and patient_identifiers.
 _MAX_NAME_LENGTH = 100
 _MAX_MRN_LENGTH = 100
+# Identifier types (CX.5) a lone PID-3 identifier may have and be used as the MRN: none,
+# medical record number, or patient internal identifier.
+_SINGLE_IDENTIFIER_TYPES = frozenset({"", "MR", "PI"})
 # Local limits for the duplicate key, which is indexed (HD is 227 and ST 199 in v2.5).
 _MAX_SENDER_LENGTH = 227
 _MAX_CONTROL_ID_LENGTH = 199
@@ -215,15 +218,19 @@ def _value(raw: str, name: str, max_length: int) -> str:
 
 def _medical_record_number(field: str) -> str:
     """
-    The MRN from PID-3, which may repeat. With one repetition, its ID number is used.
-    With several, exactly one distinct ID number must be typed MR (CX.5); anything else is
-    ambiguous and refused.
+    The MRN from PID-3, which may repeat. With one repetition, its ID number is used if its
+    type (CX.5) is empty, MR or PI. With several, exactly one distinct ID number must be typed
+    MR. Anything else is refused: another kind of identifier must not be stored as an MRN.
     """
     repetitions = [repetition.split("^") for repetition in field.split("~") if repetition]
     if len(repetitions) > 1:
         repetitions = [r for r in repetitions if len(r) > 4 and r[4].strip() == "MR"]
         if len({r[0].strip() for r in repetitions}) != 1:
             raise ValueError("PID-3 must identify exactly one medical record number (type MR).")
+    elif repetitions:
+        identifier = repetitions[0]
+        if len(identifier) > 4 and identifier[4].strip() not in _SINGLE_IDENTIFIER_TYPES:
+            raise ValueError("PID-3 does not contain a medical record number.")
 
     mrn = _value(repetitions[0][0], "MRN", _MAX_MRN_LENGTH) if repetitions else ""
 
@@ -240,16 +247,19 @@ def extract_patient_from_pid(segments: dict) -> dict:
     Supports basic HL7 v2.5 patient identifiers,
     names, dates of birth, and gender values.
 
-    gender is None when PID-8 is empty (the sender did not send it) and "unknown" when it
-    is the explicit null or a code other than M, F, O or U.
+    gender is None when PID-8 is empty or omitted (the sender did not send it) and
+    "unknown" for U, A, N or the explicit null. Any other code is refused.
     """
     if "PID" not in segments or not segments["PID"]:
         raise ValueError("HL7 message must contain a PID segment.")
 
     fields = segments["PID"][0]
 
-    if len(fields) <= 8:
+    if len(fields) <= 7:
         raise ValueError("PID segment is missing required fields.")
+
+    # HL7 lets a sender leave out trailing empty fields.
+    fields = fields + [""] * (9 - len(fields))
 
     # PID-3: Patient identifier list
     mrn = _medical_record_number(fields[3])
@@ -259,8 +269,9 @@ def extract_patient_from_pid(segments: dict) -> dict:
     name_components = fields[5].split("~")[0].split("^")
 
     last_name = _value(name_components[0].split("&")[0], "family name", _MAX_NAME_LENGTH)
+    # Trailing empty subcomponents carry nothing.
     first_name = (
-        _value(name_components[1], "given name", _MAX_NAME_LENGTH)
+        _value(name_components[1].rstrip("&"), "given name", _MAX_NAME_LENGTH)
         if len(name_components) > 1
         else ""
     )
@@ -285,11 +296,22 @@ def extract_patient_from_pid(segments: dict) -> dict:
     if date_of_birth > datetime.now(UTC).date() + timedelta(days=1):
         raise ValueError("PID date of birth must not be in the future.")
 
-    # PID-8: Administrative sex
-    gender_mapping = {"M": "male", "F": "female", "O": "other", "U": "unknown"}
+    # PID-8: Administrative sex (HL7 table 0001). A (ambiguous) and N (not applicable) have no
+    # equivalent in the patient record and are stored as unknown.
+    gender_mapping = {
+        "M": "male",
+        "F": "female",
+        "O": "other",
+        "U": "unknown",
+        "A": "unknown",
+        "N": "unknown",
+        NULL_VALUE: "unknown",
+    }
 
-    raw_gender = fields[8].strip()
-    gender = gender_mapping.get(raw_gender.upper(), "unknown") if raw_gender else None
+    raw_gender = fields[8].split("^")[0].strip()
+    if raw_gender and raw_gender.upper() not in gender_mapping:
+        raise ValueError("PID-8 is not a recognized administrative sex code.")
+    gender = gender_mapping[raw_gender.upper()] if raw_gender else None
 
     return {
         "mrn": mrn,

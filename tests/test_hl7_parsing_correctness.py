@@ -138,7 +138,10 @@ def test_a_future_date_of_birth_is_rejected():
         process_hl7_adt_message(adt(pid(dob="29840315")))
 
 
-@pytest.mark.parametrize(("sex", "gender"), [("", None), ('""', "unknown"), ("U", "unknown")])
+@pytest.mark.parametrize(
+    ("sex", "gender"),
+    [("", None), ('""', "unknown"), ("U", "unknown"), ("A", "unknown"), ("f^Female", "female")],
+)
 def test_an_absent_gender_differs_from_an_unknown_one(sex, gender):
     assert process_hl7_adt_message(adt(pid(sex=sex)))["gender"] == gender
 
@@ -149,6 +152,32 @@ def test_an_absent_gender_differs_from_an_unknown_one(sex, gender):
 def test_an_unusable_control_id_is_rejected(control_id):
     with pytest.raises(ValueError, match="too long or malformed"):
         extract_hl7_message_metadata(parse_hl7_message(adt(control_id=control_id)))
+
+
+def test_an_unrecognized_gender_code_is_rejected():
+    with pytest.raises(ValueError, match="administrative sex"):
+        process_hl7_adt_message(adt(pid(sex="X")))
+
+
+def test_trailing_fields_may_be_omitted():
+    truncated = "PID|1||SYN-100^^^SYN_FAC^MR||Synthetic^Avery||19840315"
+
+    assert process_hl7_adt_message(adt(truncated))["gender"] is None
+
+
+def test_a_trailing_empty_subcomponent_is_ignored():
+    assert process_hl7_adt_message(adt(pid(name="Synthetic^Avery&")))["first_name"] == "Avery"
+
+
+@pytest.mark.parametrize("identifiers", ["123^^^USA^SS", "123^^^USA^SS~", "1^^^X^DL"])
+def test_a_lone_identifier_of_another_type_is_not_used_as_the_mrn(identifiers):
+    with pytest.raises(ValueError, match="does not contain a medical record number"):
+        process_hl7_adt_message(adt(pid(identifiers=identifiers)))
+
+
+@pytest.mark.parametrize("identifiers", ["123", "123^^^SYN_FAC", "123^^^SYN_FAC^PI"])
+def test_a_lone_untyped_or_internal_identifier_is_used(identifiers):
+    assert process_hl7_adt_message(adt(pid(identifiers=identifiers)))["mrn"] == "123"
 
 
 # --- through the endpoint --------------------------------------------------------------------
