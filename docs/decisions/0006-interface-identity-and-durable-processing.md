@@ -32,7 +32,8 @@ transaction, answer. That is simple and atomic, and it has these limits.
    serious open defect.
 2. **Rejected and failed messages leave no record**, so they cannot be investigated or replayed.
 3. **The sender holds the only copy** of a message until it is processed.
-4. **Order is arrival order.** A late update can overwrite a newer one.
+4. **Order is arrival order.** A late update can overwrite a newer one. Revision 0009 adds an opt-in
+   check, per interface, that holds one.
 5. **There is no destination.** Nothing is transformed, routed or delivered onward, so retry, dead-letter
    and delivery states would have nothing to act on.
 

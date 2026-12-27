@@ -6,7 +6,8 @@ Lifecycle of one row (one account, sender, control ID and content):
     received ──> processed     the patient change committed with this status; final
              ├─> rejected      invalid, unsupported or not allowed; sending it unchanged
              │                 succeeds only if what it depended on has changed
-             ├─> quarantined   needs a person: identity reconciliation or a reused control ID
+             ├─> quarantined   needs a person: identity reconciliation, a reused control
+             │                 ID or a held older update
              └─> failed        processing did not complete; the sender may send it again
 
 `received` is committed before processing starts, so it is not a claim of success: a row left in
@@ -24,6 +25,7 @@ from uuid import uuid4
 from sqlalchemy import case, column, delete, func, insert, select, table, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 
+import event_order
 import hl7_payloads
 from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
@@ -48,6 +50,7 @@ MESSAGES = table(
     column("message_type"),
     column("payload_sha256"),
     column("payload_bytes"),
+    column("first_message_time"),
     column("status"),
     column("error_code"),
     column("attempt_count"),
@@ -88,6 +91,7 @@ def _description(raw: str | None, body: bytes) -> dict:
     described = dict.fromkeys((*_SENDER_FIELDS, "message_type"), "")
     described["payload_sha256"] = hashlib.sha256(body).hexdigest()
     described["payload_bytes"] = len(body)
+    described["first_message_time"] = ""
     if raw is None:
         return described
     try:
@@ -101,6 +105,7 @@ def _description(raw: str | None, body: bytes) -> dict:
     except ValueError:
         return described
     described.update({name: metadata[name] for name in _SENDER_FIELDS})
+    described["first_message_time"] = event_order.comparable(segments["MSH"][0][6])
     if metadata["message_type"] in MESSAGE_TYPES.values():
         described["message_type"] = metadata["message_type"]
     return described
@@ -141,6 +146,13 @@ def receive(user_id: int, raw: str | None, body: bytes) -> int:
             hl7_payloads.keep(conn, message_id, user_id, body)
     hl7_payloads.expire_some()
     return message_id
+
+
+def first_message_time(conn, message_id: int) -> str | None:
+    """MSH-7 of the record's first delivery; None if it was recorded before that was kept."""
+    return conn.execute(
+        select(MESSAGES.c.first_message_time).where(MESSAGES.c.id == message_id)
+    ).scalar_one_or_none()
 
 
 def mark(conn, message_id: int, status: str, error_code: str | None = None) -> None:
@@ -253,7 +265,7 @@ def list_messages(limit: int, offset: int, status: str | None = None) -> list[di
 def get_message(message_id: int) -> dict | None:
     """One record with its control ID and attempt history."""
     messages, attempts = MESSAGES.c, ATTEMPTS.c
-    hidden = ("user_id", "payload_sha256")
+    hidden = ("user_id", "payload_sha256", "first_message_time")
     columns = [messages[c.name] for c in MESSAGES.columns if c.name not in hidden]
     with read_only_connection() as conn:
         row = conn.execute(select(*columns).where(messages.id == message_id)).mappings().first()

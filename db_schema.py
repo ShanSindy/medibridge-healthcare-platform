@@ -473,6 +473,8 @@ def _event_order_tables(metadata: MetaData) -> None:
     metadata.tables["hl7_interfaces"].append_column(
         Column("ordered_updates", Boolean, nullable=False, server_default=text("FALSE"))
     )
+    # MSH-7 of the first delivery: a sender that rebuilds a message cannot make it newer.
+    metadata.tables["hl7_inbound_messages"].append_column(Column("first_message_time", String(24)))
     Table(
         "hl7_event_watermarks",
         metadata,

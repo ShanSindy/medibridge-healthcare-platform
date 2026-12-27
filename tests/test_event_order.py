@@ -127,3 +127,40 @@ def test_the_command_line(ordered, disposable_database, monkeypatch):
 def test_an_unknown_interface_is_refused(users):  # noqa: F811
     with pytest.raises(ConfigurationRefused):
         event_order.reset("APP", "NOWHERE")
+
+
+def test_a_held_message_rebuilt_with_a_new_time_stays_held(ordered, disposable_database):
+    assert ordered(adt("C2", "New", "20260301120500+0000")).status_code == 200
+    assert ordered(adt("C3", "Stale", "20260301120100+0000")).status_code == 409
+
+    assert ordered(adt("C3", "Stale", "20260301120600+0000")).status_code == 409
+    assert rows(disposable_database, NAMES) == [("New",)]
+
+
+def test_an_unusable_first_time_cannot_be_replaced(ordered, disposable_database):
+    assert ordered(adt("C2", "Old", "")).status_code == 409
+    assert ordered(adt("C2", "Old", "20260301130000+0000")).status_code == 409
+    assert rows(disposable_database, NAMES) == [("Avery",)]
+
+
+def test_a_repeated_registration_moves_the_time_forward(ordered, disposable_database):
+    again = adt("C2", "Avery", "20260301130000+0000", kind="ADT^A04")
+    assert ordered(again).json()["status"] == "already_exists"
+
+    assert ordered(adt("C3", "Stale", "20260301123000+0000")).status_code == 409
+
+
+def test_times_applied_while_ordering_is_off_are_remembered(ordered, disposable_database):
+    event_order.require_order("APP", "NORTH", False)
+    assert ordered(adt("C2", "Late", "20260301170000+0000")).status_code == 200
+    event_order.require_order("APP", "NORTH", True)
+
+    assert ordered(adt("C3", "Stale", "20260301150000+0000")).status_code == 409
+    assert rows(disposable_database, NAMES) == [("Late",)]
+
+
+def test_a_registration_without_a_usable_time_is_held(send, disposable_database):
+    event_order.require_order("APP", "NORTH", True)
+
+    assert send(adt("C1", "Avery", "20260301120000", kind="ADT^A04")).status_code == 409
+    assert rows(disposable_database, NAMES) == []

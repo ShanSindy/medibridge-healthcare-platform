@@ -74,7 +74,7 @@ backend's access-denied responses.
   successful HL7 patient registration (A04) or update (A08), writes an `audit_logs` row in
   the same transaction as the change: if the audit insert fails, the change is rolled back.
   The actor is the authenticated caller (for HL7, the authenticated submitter), never a
-  guessed identity. Duplicate, unchanged (no-op) and failed writes record no event, except a reused HL7 control ID with different content (`hl7.control_id_conflict`). Event
+  guessed identity. Duplicate, unchanged (no-op) and failed writes record no event, except a reused HL7 control ID with different content (`hl7.control_id_conflict`), an identity refusal or a held update (`hl7.update_held`). Event
   details hold only the source and HL7 message type; no patient demographics, message
   content or credentials are stored. Administrators read events through `GET /audit-logs`.
 - **Secrets.** Configuration comes from `.env`, which is git-ignored; the repository
@@ -267,7 +267,7 @@ engineering judgements, not the result of a formal security assessment.
 
 | Finding | Preliminary priority |
 |---|---|
-| Failed write attempts (rejected, not found, duplicate or constraint-violating requests; an HL7 control ID conflict is the exception) leave no `audit_logs` row; they appear only in operational logs | Medium |
+| Failed write attempts (rejected, not found, duplicate or constraint-violating requests; HL7 control ID conflicts, identity refusals and held updates are the exceptions) leave no `audit_logs` row; they appear only in operational logs | Medium |
 | Reads of patient data (REST and FHIR) are not audited | Medium |
 | The application enforces no audit retention period; removal is an operator procedure (see Personal data in logs, errors, audit events and storage) | Low |
 | Logins, successful and failed, are not audited; a database-backed failure record would add a write to every failed authentication request, so it is deferred | Medium |

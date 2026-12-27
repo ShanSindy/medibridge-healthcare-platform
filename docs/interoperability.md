@@ -311,7 +311,7 @@ record. The record is committed **before** processing starts.
 | `received` | The latest delivery has no outcome: processing is running or was interrupted. Not a claim of success | Safe; processes it |
 | `processed` | The patient change (or the decision that none was needed) committed together with this status. Final | Answered as a duplicate, while the sender is still configured |
 | `rejected` | Invalid, unsupported or not allowed | Succeeds only if what it depended on changed |
-| `quarantined` | Needs a person: identity reconciliation, or a reused control ID | Processed after reconciliation; a reused control ID needs a new one |
+| `quarantined` | Needs a person: identity reconciliation, a reused control ID, or a held older update | Processed after reconciliation; the other two need a new message |
 | `failed` | Processing did not complete | Safe; processes it |
 
 The store records no delivery to another system, because there is none.
@@ -323,6 +323,7 @@ Outcome of each delivery:
 | Created, updated, already exists, duplicate | 200, `AA` | `processed` (`already_exists`, `duplicate` as error code) |
 | Control ID reused for different content | 409, `AR` | `quarantined`, `control_id_conflict` |
 | Identity needs reconciliation | 409, `AE` | `quarantined`, `reconciliation_required` |
+| Update not shown to be newer, ordering on | 409, `AE` | `quarantined`, `stale_update` |
 | Sender not configured or wrong authority | 403, `AR` | `rejected`, `source_not_authorized` |
 | Unknown MRN for A08 | 400, `AR` | `rejected`, `unknown_patient` |
 | MSH-2, message type or version not supported | 400, `AR` (JSON if unparsed) | `rejected`, `unsupported_profile` |
@@ -369,17 +370,27 @@ of its changes, an operator switches on ordering:
 `ADT^A08` that would change the record is held (`409`, `AE`, `quarantined` as `stale_update`, audit
 `hl7.update_held`) unless its MSH-7 is later than the newest one applied from that interface for that
 patient. It is also held when MSH-7 is missing, lacks seconds or an offset, or is more than 10
-minutes ahead of the server.
+minutes ahead of the server, and so is an `ADT^A04` that would create a patient with such an MSH-7.
+The MSH-7 judged is the one the message carried when first received, so resending it rebuilt with a
+new time changes nothing. That memory is its message record: `purge-messages --include-unresolved`
+forgets it.
 
 - **A retransmission** has the same control ID and content, so it is answered as a duplicate before
   any time is compared. **A correction** is a new message with a new control ID and a later MSH-7.
-- **Recovery:** nothing releases a held message. Correct it at the source and send it as a new
-  message. After a sender's clock ran ahead, `reset-event-order` forgets its times, and its next
-  update applies whatever its age.
+- **Recovery:** no command releases a held message. Correct it at the source and send it as a new
+  message. After a sender's clock ran ahead, `reset-event-order` forgets the times of **all** that
+  sender's patients, and each one's next update applies whatever its age, including an unchanged
+  resend of a held one: stop the sender's retry queue first. A message held only for being ahead
+  applies if resent once the server's clock has passed it.
+- **Before switching on:** two changes in the same second cannot be ordered, so the second is held.
+  Order is per patient, not per field: a newer update that left a field empty still holds an older one
+  that fills it. Deleting a patient forgets its times.
 - **Not covered:** two interfaces sharing a namespace are not compared, so either can overwrite the
   other; edits made through the API are not ordered; a sender that stamps a new MSH-7 and control ID
-  on an old change looks new; and nothing is known about messages applied before ordering was on, so
-  the first update after it always applies.
+  on an old change looks new; and nothing is known about messages applied before this revision or by a
+  previous release, so check affected patients after a rollback. Times applied while ordering is off
+  are remembered. A registration answered `already_exists` with different demographics changes neither
+  the record nor its time.
 
 ### Payload retention
 
@@ -587,7 +598,7 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
 - `GET /hl7/messages` filters accept sender values up to 100 characters; intake accepts 227.
 - MSH-11 (processing ID), MSH-18 (character set), `EVN` and `PV1` are not read. A training
   or test message is applied like a production one, and no visit information is kept.
-- Messages are applied in arrival order. A late `ADT^A08` can overwrite a newer update.
+- Messages are applied in arrival order. A late `ADT^A08` can overwrite a newer update unless its interface has [ordering](#message-store) on.
 - MSH-12 must be exactly `2.5` (P4-M2). ACKs always declare version `2.5`.
 - **Compatibility change (P4-M2).** Messages that were previously accepted with another MSH-12
   value, or with none, are now rejected with HTTP 400 and an AR acknowledgement. Senders that
