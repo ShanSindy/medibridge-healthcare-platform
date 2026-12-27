@@ -9,6 +9,7 @@ from db_engine import write_transaction
 from db_errors import sqlstate, violated_constraint
 from hl7_parser import (
     extract_assigning_authority,
+    extract_earlier_mrn_forms,
     extract_hl7_message_metadata,
     message_digest,
     parse_hl7_message,
@@ -43,6 +44,7 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
     metadata = extract_hl7_message_metadata(segments)
     metadata["payload_sha256"] = message_digest(message)
     authority = extract_assigning_authority(segments)
+    earlier = extract_earlier_mrn_forms(segments)
 
     # The duplicate and already_exists results also commit: an already_exists message
     # stays recorded, so a replay of it is a duplicate. A refused source or an identity
@@ -54,7 +56,7 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
         if not is_new_message:
             return _resent(conn, metadata, patient["mrn"], actor_id)
 
-        existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"])
+        existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"], earlier)
 
         if existing_id is not None:
             return _already_exists(existing_id, patient["mrn"])
@@ -75,7 +77,7 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
             # MediBridge): this statement takes a new snapshot that includes the
             # committed winner. Under REPEATABLE READ or SERIALIZABLE the winner may
             # be invisible here, and the violation is then re-raised below.
-            existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"])
+            existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"], earlier)
             if existing_id is None:
                 raise
             return _already_exists(existing_id, patient["mrn"])
@@ -199,6 +201,7 @@ def update_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
     metadata["payload_sha256"] = message_digest(message)
     demographics = _demographics(patient)
     authority = extract_assigning_authority(segments)
+    earlier = extract_earlier_mrn_forms(segments)
 
     with _refusals_audited(metadata, actor_id), write_transaction() as conn:
         source = resolve_source(conn, metadata, authority, actor_id)
@@ -208,16 +211,20 @@ def update_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
         if not is_new_message:
             return _resent(conn, metadata, patient["mrn"], actor_id)
 
-        patient_id = patient_id_for_mrn(conn, source.system, patient["mrn"])
-
-        if patient_id is None:
+        # The patient row is locked before the identifier: deleting a patient locks in that
+        # order, and the other order can deadlock with it.
+        lookup = (conn, source.system, patient["mrn"], earlier)
+        patient_id = patient_id_for_mrn(*lookup, lock=False)
+        current = None
+        if patient_id is not None:
+            current = (
+                conn.execute(select(PATIENTS).where(PATIENTS.c.id == patient_id).with_for_update())
+                .mappings()
+                .first()
+            )
+        # Read again under the patient lock: it may have been deleted or reconciled meanwhile.
+        if current is None or patient_id_for_mrn(*lookup) != patient_id:
             raise ValueError("Cannot update patient: MRN not found.")
-
-        current = (
-            conn.execute(select(PATIENTS).where(PATIENTS.c.id == patient_id).with_for_update())
-            .mappings()
-            .one()
-        )
 
         if not _same_demographics(current, demographics):
             conn.execute(update(PATIENTS).where(PATIENTS.c.id == patient_id).values(demographics))

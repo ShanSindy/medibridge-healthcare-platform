@@ -141,10 +141,19 @@ rolling back. Rehearsed on 2026-12-27 in an isolated copy of the stack with synt
 ### Across migration `0005_source_identity`
 
 The migration only adds tables, so the command above also starts the previous API. **Do not let it
-receive HL7 messages.** It knows no namespaces and looks identifiers up as unscoped only, so an
-`ADT^A04` for a patient registered since the upgrade would create a second record. Deactivate the
-accounts your HL7 senders use (`provision_user.py --operation deactivate`) before rolling back, and
-reactivate them after rolling forward.
+receive any HL7 message.** It knows no namespaces or sender bindings, accepts HL7 from every admin and
+clinician account, and looks identifiers up as unscoped only, so an `ADT^A04` for any patient with a
+scoped identifier (registered or reconciled since the upgrade) creates a second record. Stop every
+HL7 sender and anyone who submits messages by hand before rolling back.
+
+After rolling forward, look for values held both ways; each needs investigation, and HL7 messages for
+it are refused until it is resolved:
+
+```
+SELECT u.value, u.patient_id AS unscoped_patient, s.patient_id AS scoped_patient, s.system
+FROM patient_identifiers u JOIN patient_identifiers s ON s.value = u.value AND s.system <> u.system
+WHERE u.system = 'https://medibridge.example.org/mrn';
+```
 
 After upgrading to `0005`, no HL7 message is accepted until each sender is configured (see "Patient
 identity" in `interoperability.md`). This applies to `0004` and `0005` only; check every later

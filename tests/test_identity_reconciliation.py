@@ -124,6 +124,8 @@ def test_a_namespace_that_already_holds_the_value_is_not_merged_into(
         ({"reason": "too short"}, 422),
         ({"reason": "          x"}, 422),
         ({"patient_id": 5}, 422),
+        ({"namespace": "no\x00rth"}, 422),
+        ({"reason": "a synthetic reason\x00"}, 422),
     ],
 )
 def test_refused_requests_change_nothing(admin, client_for, disposable_database, changes, status):

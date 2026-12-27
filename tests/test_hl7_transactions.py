@@ -30,10 +30,11 @@ import hl7_tracking
 import main
 from auth_dependencies import get_current_user
 from db_errors import sqlstate
+from tests.conftest import STAND_IN_SYSTEM
 from tests.pg_helpers import verified_connection, verified_engine
 from user_service import create_user
 
-MRN_SYSTEM = "https://medibridge.example.org/mrn"
+MRN_SYSTEM = STAND_IN_SYSTEM
 APP, FACILITY = "SYN_M12", "SYN_FAC"
 AE_TEXT = "Internal application processing error"
 

@@ -6,9 +6,9 @@ import pytest
 from sqlalchemy import exc as sa_exc
 
 from database import get_connection
-from db_schema import UNSCOPED_MRN_SYSTEM as HL7_MRN_SYSTEM
 from hl7_service import register_patient_from_hl7, update_patient_from_hl7
 from identity_service import Source
+from tests.conftest import STAND_IN_SYSTEM as HL7_MRN_SYSTEM
 
 
 def test_register_patient_from_hl7():
@@ -379,7 +379,7 @@ def test_register_patient_from_hl7_duplicate_message():
                     WHERE system = %s AND value = %s
                     """,
                     (
-                        "https://medibridge.example.org/mrn",
+                        HL7_MRN_SYSTEM,
                         mrn,
                     ),
                 )
@@ -399,7 +399,7 @@ def test_register_patient_from_hl7_duplicate_message():
                     )
                     """,
                     (
-                        "https://medibridge.example.org/mrn",
+                        HL7_MRN_SYSTEM,
                         mrn,
                     ),
                 )

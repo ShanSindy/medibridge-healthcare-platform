@@ -262,6 +262,20 @@ def extract_assigning_authority(segments: dict) -> str | None:
     return stated.pop() if stated else None
 
 
+def extract_earlier_mrn_forms(segments: dict) -> set[str]:
+    """
+    Other texts under which the MRN of this message may already be stored: releases before the
+    field rules of 2026-12-26 stored the first component of the whole PID-3 field, undecoded.
+    The ID number of each repetition is included. Only for finding unscoped identifiers that
+    could be the same person; never stored.
+    """
+    fields = segments["PID"][0]
+    field = fields[3] if len(fields) > 3 else ""
+    forms = {field.split("^")[0].strip()}
+    forms.update(repetition.split("^")[0].strip() for repetition in field.split("~"))
+    return forms - {""}
+
+
 def extract_patient_from_pid(segments: dict) -> dict:
     """
     Extract patient demographics from an HL7 PID segment.

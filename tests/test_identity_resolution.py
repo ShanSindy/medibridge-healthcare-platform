@@ -5,12 +5,14 @@ and concurrency, with real interface configuration. Synthetic data only.
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from time import sleep
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 import db_schema
+import hl7_service
 import identity_service
 import main
 from auth_dependencies import get_current_user
@@ -276,3 +278,69 @@ def test_the_database_enforces_the_configuration_rules(
         conn.execute(statement)
 
     assert raised.value.diag.constraint_name == constraint
+
+
+@pytest.mark.parametrize("kind", ["ADT^A04", "ADT^A08"])
+def test_an_unscoped_identifier_blocks_even_beside_a_scoped_one(
+    sources, send, disposable_database, kind
+):
+    north_user, _ = sources
+    send(north_user, message(given="Ada"))
+    legacy_patient(disposable_database)  # as the previous release would add after a rollback
+
+    response = send(north_user, message(kind=kind, control_id="C2", given="Bea"))
+
+    assert response.status_code == 409
+    assert sorted(rows(disposable_database, "SELECT first_name FROM patients")) == [
+        ("Ada",),
+        ("Legacy",),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stored", "identifiers"),
+    [
+        ("AN99", "AN99^^^NORTH^AN~1001^^^NORTH^MR"),
+        ("A\\T\\B", "A\\T\\B^^^NORTH^MR"),
+    ],
+)
+def test_an_identifier_stored_in_an_earlier_form_needs_reconciliation(
+    sources, send, disposable_database, stored, identifiers
+):
+    north_user, _ = sources
+    legacy_patient(disposable_database, value=stored)
+    body = message().replace("1001^^^NORTH^MR", identifiers)
+
+    response = send(north_user, body)
+
+    assert response.status_code == 409
+    assert rows(disposable_database, "SELECT count(*) FROM patients") == [(1,)]
+
+
+def test_deleting_a_patient_during_an_update_does_not_deadlock(
+    sources, send, disposable_database, monkeypatch
+):
+    north_user, _ = sources
+    patient_id = send(north_user, message()).json()["patient_id"]
+    real_lookup = hl7_service.patient_id_for_mrn
+    deletions = []
+
+    def delete_patient(target):  # patient first, then its identifiers, as the REST delete does
+        with verified_connection(disposable_database) as conn:
+            return conn.execute("DELETE FROM patients WHERE id = %s", (target,)).rowcount
+
+    with ThreadPoolExecutor(1) as pool:
+
+        def lookup_then_delete(conn, *args, lock=True):
+            found = real_lookup(conn, *args, lock=lock)
+            if lock:  # the patient row is locked now: the delete has to wait for the update
+                deletions.append(pool.submit(delete_patient, patient_id))
+                sleep(0.5)
+            return found
+
+        monkeypatch.setattr(hl7_service, "patient_id_for_mrn", lookup_then_delete)
+        response = send(north_user, message(control_id="C2", kind="ADT^A08", given="Bea"))
+        assert response.json()["status"] == "updated"
+        assert deletions[0].result(timeout=10) == 1
+
+    assert rows(disposable_database, "SELECT count(*) FROM patients") == [(0,)]

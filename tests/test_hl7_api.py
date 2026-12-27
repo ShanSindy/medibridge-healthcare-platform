@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from auth_dependencies import get_current_user
 from main import app
+from tests.conftest import STAND_IN_SYSTEM
 from user_service import create_user
 
 client = TestClient(app)
@@ -186,7 +187,7 @@ def test_hl7_adt_endpoint_returns_ack(real_actor):
                     WHERE system = %s AND value = %s
                     RETURNING patient_id
                     """,
-                    ("https://medibridge.example.org/mrn", mrn),
+                    (STAND_IN_SYSTEM, mrn),
                 )
                 row = cur.fetchone()
 
@@ -275,7 +276,7 @@ def test_hl7_adt_endpoint_duplicate_returns_ack(real_actor):
                     FROM patient_identifiers
                     WHERE system = %s AND value = %s
                     """,
-                    ("https://medibridge.example.org/mrn", mrn),
+                    (STAND_IN_SYSTEM, mrn),
                 )
                 assert cur.fetchone()[0] == 1
 
@@ -300,7 +301,7 @@ def test_hl7_adt_endpoint_duplicate_returns_ack(real_actor):
                     WHERE system = %s AND value = %s
                     RETURNING patient_id
                     """,
-                    ("https://medibridge.example.org/mrn", mrn),
+                    (STAND_IN_SYSTEM, mrn),
                 )
                 row = cur.fetchone()
 

@@ -108,7 +108,8 @@ changed in place; `deactivate-interface` stops a sender.
 
 **Unscoped identifiers.** Identifiers recorded before namespaces have the system
 `https://medibridge.example.org/mrn`. They are never assigned, ignored or merged automatically. A
-message whose MRN exists only unscoped is answered HTTP 409 (`AE`, "Patient identity requires
+message whose MRN exists unscoped, even beside a scoped record with the same value, or in the form
+an earlier release stored it (undecoded, or another PID-3 repetition), is answered HTTP 409 (`AE`, "Patient identity requires
 reconciliation before this can be applied."): no patient is created or changed, the message is not
 recorded as processed, and an `hl7.reconciliation_required` audit event names the patient that holds
 the value. Send it again after reconciliation.
@@ -126,6 +127,14 @@ It moves an identifier, never a patient, and merges nothing. `expected_system` i
 last saw, so two people cannot both move it. If the namespace already holds the value the request is
 refused (409): two records may describe one person, which needs investigation outside this tool.
 The same request corrects an earlier wrong assignment. An A08 cannot change an MRN.
+
+**Before reconciling,** check the patient's audit history and the sender's records. Earlier releases
+treated one MRN from two sources as one patient, so a record may hold another source's demographics;
+moving its identifier does not separate them, and that source's next `ADT^A04` creates a new patient.
+Reconciliation moves a value as stored; it cannot correct one stored in an earlier form. Where the
+same value is held both scoped and unscoped and the request is refused, the MRN stays blocked until
+someone resolves the records by hand: there is no merge tool. The `409` also tells a sender that the
+value exists unscoped, possibly from another source.
 
 ### Processing and transactions
 

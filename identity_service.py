@@ -128,28 +128,32 @@ def resolve_source(conn, metadata: dict, authority: str | None, actor_id: int | 
     return Source(interface_id, system)
 
 
-def patient_id_for_mrn(conn, system: str, value: str) -> int | None:
+def patient_id_for_mrn(
+    conn, system: str, value: str, earlier_forms: set[str] = frozenset(), *, lock: bool = True
+) -> int | None:
     """
-    The patient holding this MRN in the namespace, or None when nobody does in any form that
-    could be this one. Raises ReconciliationRequired when the value exists only unscoped. One
-    statement, so both forms are read from one snapshot, and the rows are locked for share so
-    a concurrent reconciliation cannot move one while the message is applied.
+    The patient holding this MRN in the namespace, or None when nobody does.
+
+    Raises ReconciliationRequired while any unscoped identifier could be this one: the value
+    itself, or one of the earlier_forms an older release may have stored it as. That holds even
+    when the namespace also holds the value, because two records may then describe one person.
+
+    One statement, so both are read from one snapshot. With lock, the rows are locked for
+    share, so a concurrent reconciliation cannot move one while the message is applied.
     """
     identifiers = PATIENT_IDENTIFIERS.c
-    query = (
-        select(identifiers.system, identifiers.patient_id)
-        .where(
-            identifiers.value == bindparam("value"),
-            identifiers.system.in_([system, UNSCOPED_MRN_SYSTEM]),
-        )
-        .with_for_update(read=True)
+    query = select(identifiers.system, identifiers.value, identifiers.patient_id).where(
+        identifiers.system.in_([system, UNSCOPED_MRN_SYSTEM]),
+        identifiers.value.in_(sorted({value, *earlier_forms})),
     )
-    found = dict(conn.execute(query, {"value": value}).all())
-    if system in found:
-        return found[system]
-    if UNSCOPED_MRN_SYSTEM in found:
-        raise ReconciliationRequired(found[UNSCOPED_MRN_SYSTEM])
-    return None
+    if lock:
+        query = query.with_for_update(read=True)
+    found = {(row.system, row.value): row.patient_id for row in conn.execute(query)}
+    unscoped = sorted(key for key in found if key[0] == UNSCOPED_MRN_SYSTEM)
+    if unscoped:
+        exact = (UNSCOPED_MRN_SYSTEM, value)
+        raise ReconciliationRequired(found[exact if exact in found else unscoped[0]])
+    return found.get((system, value))
 
 
 # --- operator configuration ----------------------------------------------------------------
@@ -177,10 +181,19 @@ def add_namespace(code: str, system: str) -> int:
         raise ConfigurationRefused("The code must be lower-case letters, digits, - or _.")
     if not re.fullmatch(r"[a-z][a-z0-9+.-]*:\S+", system) or len(system) > 255:
         raise ConfigurationRefused("The system must be an absolute URI of at most 255 characters.")
-    if system == UNSCOPED_MRN_SYSTEM:
+    if system.rstrip("/").casefold() == UNSCOPED_MRN_SYSTEM.casefold():
         raise ConfigurationRefused("That system is the unscoped one and cannot be a namespace.")
     try:
         with write_transaction() as conn:
+            used = conn.execute(
+                select(PATIENT_IDENTIFIERS.c.id)
+                .where(PATIENT_IDENTIFIERS.c.system == system)
+                .limit(1)
+            ).first()
+            if used is not None:
+                raise ConfigurationRefused(
+                    "Identifiers already use that system; a namespace cannot take them over."
+                )
             namespace_id = conn.execute(
                 insert(NAMESPACES).values(code=code, system=system).returning(NAMESPACES.c.id)
             ).scalar_one()
@@ -338,6 +351,8 @@ def reconcile_identifier(
     may describe one person, which needs investigation.
     """
     reason = reason.strip()
+    if not (namespace.isprintable() and expected_system.isprintable() and reason.isprintable()):
+        raise ReconciliationRefused("Control characters are not accepted.", 422)
     if not MIN_REASON_LENGTH <= len(reason) <= MAX_REASON_LENGTH:
         raise ReconciliationRefused(
             f"A reason of {MIN_REASON_LENGTH} to {MAX_REASON_LENGTH} characters is required.", 422

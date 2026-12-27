@@ -466,8 +466,8 @@ HL7_REGISTRATION = (
 
 
 def test_an_hl7_registration_is_visible_to_the_reads(client, direct):
-    from db_schema import UNSCOPED_MRN_SYSTEM as HL7_MRN_SYSTEM
     from hl7_service import register_patient_from_hl7
+    from tests.conftest import STAND_IN_SYSTEM as HL7_MRN_SYSTEM
 
     registered = register_patient_from_hl7(HL7_REGISTRATION)
     assert registered["status"] == "created"

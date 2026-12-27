@@ -33,9 +33,10 @@ def _reset_rate_limits():
 
 
 # Modules that test how HL7 messages are read and applied, using many made-up senders. For them
-# only, source resolution is stood in: every sender is trusted and its identifiers use the
-# unscoped system. Source authorization and namespaces are tested with real configuration in
-# test_identity_*.py and test_interoperability_demo.py.
+# only, source resolution is stood in: every sender is trusted and its identifiers use one scoped
+# system, so unscoped identifiers still block as they do in production. Source authorization and
+# namespaces are tested with real configuration in test_identity_*.py and the interoperability demo.
+STAND_IN_SYSTEM = "urn:medibridge:test:any-sender"
 _ANY_SENDER_MODULES = frozenset(
     {
         "test_api_contract",
@@ -64,10 +65,9 @@ def _any_sender(request, monkeypatch):
     if request.module.__name__.rsplit(".", 1)[-1] not in _ANY_SENDER_MODULES:
         return
     import hl7_service
-    from db_schema import UNSCOPED_MRN_SYSTEM
     from identity_service import Source
 
-    monkeypatch.setattr(hl7_service, "resolve_source", lambda *args: Source(0, UNSCOPED_MRN_SYSTEM))
+    monkeypatch.setattr(hl7_service, "resolve_source", lambda *args: Source(0, STAND_IN_SYSTEM))
 
 
 @pytest.hookimpl(trylast=True)

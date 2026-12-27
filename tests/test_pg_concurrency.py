@@ -44,6 +44,7 @@ import hl7_service
 from hl7_parser import message_digest
 from models import AppointmentCreate
 from tests import db_safety
+from tests.conftest import STAND_IN_SYSTEM
 from tests.pg_helpers import verified_engine
 
 CONNECT_TIMEOUT_SECONDS = 10
@@ -450,7 +451,7 @@ def observe_hl7_worker(monkeypatch, disposable_database, engine):
     return seen
 
 
-MRN_SYSTEM = "https://medibridge.example.org/mrn"
+MRN_SYSTEM = STAND_IN_SYSTEM
 MESSAGE = (
     "MSH|^~\\&|SYN_CONC|SYN_FAC|MEDIBRIDGE|MEDIBRIDGE|20311106120000||ADT^A04|SYN-CONC-0001|P|2.5\r"
     "EVN|A04|20311106120000\r"

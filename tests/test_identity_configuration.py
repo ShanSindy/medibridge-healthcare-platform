@@ -7,6 +7,7 @@ import pytest
 import hl7_sources
 from identity_service import ConfigurationRefused, add_interface, add_namespace
 from tests.identity_helpers import NORTH, account, rows
+from tests.pg_helpers import verified_connection
 
 
 def run(*arguments):
@@ -63,6 +64,7 @@ def test_the_tool_reports_a_refusal(disposable_database, capsys):
         ("North", NORTH),
         ("north", "not a uri"),
         ("north", "https://medibridge.example.org/mrn"),
+        ("north", "https://MediBridge.example.org/mrn/"),
     ],
 )
 def test_invalid_namespaces_are_refused(disposable_database, code, system):
@@ -103,3 +105,17 @@ def test_invalid_interfaces_are_refused(disposable_database, changes, reason):
 
     with pytest.raises(ConfigurationRefused, match=reason):
         add_interface(**(valid | changes))
+
+
+def test_a_namespace_cannot_take_over_identifiers_already_stored(disposable_database):
+    with verified_connection(disposable_database) as conn:
+        conn.execute(
+            "WITH p AS (INSERT INTO patients (first_name, last_name, date_of_birth, gender) "
+            "VALUES ('Syn', 'Fixture', '1980-01-01', 'female') RETURNING id) "
+            "INSERT INTO patient_identifiers (patient_id, system, value) "
+            "SELECT id, %s, '1' FROM p",
+            (NORTH,),
+        )
+
+    with pytest.raises(ConfigurationRefused, match="already use"):
+        add_namespace("north", NORTH)

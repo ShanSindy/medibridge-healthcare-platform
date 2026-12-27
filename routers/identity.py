@@ -38,6 +38,8 @@ def unscoped_identifiers(
     current_user: dict = Depends(_MANAGE),
 ):
     """Identifiers that no namespace has been assigned to."""
+    if value is not None and not value.isprintable():
+        raise HTTPException(status_code=422, detail="Control characters are not accepted.")
     items = list_unscoped_identifiers(limit, offset, value)
     return {"limit": limit, "offset": offset, "items": items}
 
