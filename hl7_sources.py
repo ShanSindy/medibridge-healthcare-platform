@@ -84,11 +84,25 @@ def build_parser() -> argparse.ArgumentParser:
         payload = commands.add_parser(name, help=text)
         payload.add_argument("--message-id", type=int, required=True)
         payload.add_argument("--reason", required=True, help="audited; no patient data")
-    commands.add_parser("purge-payloads", help="delete every expired payload now")
+        if name == "show-payload":
+            payload.add_argument("--raw", action="store_true", help="the exact bytes")
+    expired = commands.add_parser("purge-payloads", help="delete every expired payload now")
+    expired.add_argument("--all", action="store_true", help="delete every payload, expired or not")
+    expired.add_argument("--reason", required=True, help="audited; no patient data")
     purge = commands.add_parser("purge-messages", help="delete old message store records")
     purge.add_argument("--older-than-days", type=int, required=True)
     purge.add_argument("--include-unresolved", action="store_true")
     return parser
+
+
+def _printable(body: bytes) -> bytes:
+    """One segment per line, and nothing a terminal would act on."""
+    lines = body.decode("utf-8", "backslashreplace").replace("\r\n", "\r").replace("\n", "\r")
+    safe = (
+        "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in line)
+        for line in lines.split("\r")
+    )
+    return ("\n".join(safe) + "\n").encode("utf-8")
 
 
 def main(argv=None) -> int:
@@ -124,15 +138,14 @@ def main(argv=None) -> int:
             if body is None:
                 print("refused: no payload is retained for that message", file=sys.stderr)
                 return 2
-            # Segments end with a carriage return, which a terminal would overwrite.
-            sys.stdout.buffer.write(body.replace(b"\r", b"\n") + b"\n")
+            sys.stdout.buffer.write(body if args.raw else _printable(body))
             return 0
         elif args.command == "delete-payload":
             if not hl7_payloads.delete_payload(args.message_id, args.reason):
                 print("refused: no payload is retained for that message", file=sys.stderr)
                 return 2
         elif args.command == "purge-payloads":
-            print(f"removed {hl7_payloads.purge_expired()}")
+            print(f"removed {hl7_payloads.purge(args.reason, everything=args.all)}")
             return 0
         elif args.command == "confirm-legacy-review":
             identity_service.confirm_legacy_review(args.namespace, args.reason)

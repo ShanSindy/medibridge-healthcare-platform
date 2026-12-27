@@ -4,6 +4,7 @@ import pytest
 
 import hl7_payloads
 import hl7_sources
+import identity_service
 import message_store
 from db_engine import write_transaction
 from http_policy import ConfigurationError
@@ -34,8 +35,12 @@ def send(users, client):  # noqa: F811
 def _age(database, days: int) -> None:
     with verified_connection(database) as conn:
         conn.execute(
-            "UPDATE hl7_inbound_payloads SET stored_at = now() - make_interval(days => %s)",
-            (days,),
+            "UPDATE hl7_inbound_payloads SET "
+            "stored_at = stored_at - make_interval(days => %(days)s), "
+            "accepted_until = accepted_until - make_interval(days => %(days)s), "
+            "rejected_until = rejected_until - make_interval(days => %(days)s), "
+            "expires_at = expires_at - make_interval(days => %(days)s)",
+            {"days": days},
         )
 
 
@@ -95,7 +100,7 @@ def test_a_storage_limit_drops_the_payload_and_not_the_message(
     send(message())
     # The first payload is counted as filling the limit.
     with verified_connection(disposable_database) as conn:
-        conn.execute("UPDATE hl7_inbound_messages SET payload_bytes = 1048576")
+        conn.execute("UPDATE hl7_inbound_payloads SET size_bytes = 1048576")
     monkeypatch.setenv(name, "1")
 
     assert send(message(mrn="MRN-2", control_id="C2")).status_code == 200
@@ -116,9 +121,9 @@ def test_rejected_payloads_expire_sooner(send, disposable_database):
     assert len(rows(disposable_database, PAYLOADS)) == 2
 
     _age(disposable_database, 8)
-    assert hl7_payloads.purge_expired() == 1
+    assert hl7_payloads.purge("synthetic test") == 1
     _age(disposable_database, 31)
-    assert hl7_payloads.purge_expired() == 1
+    assert hl7_payloads.purge("synthetic test") == 1
 
     assert rows(disposable_database, PAYLOADS) == []
     assert ("hl7.payload_expire", "success") in rows(disposable_database, AUDITS)
@@ -134,10 +139,10 @@ def test_an_arriving_message_removes_expired_payloads(send, disposable_database)
 
 
 def test_a_failed_cleanup_does_not_refuse_a_message(send, disposable_database, monkeypatch):
-    def fail(conn, limit):
+    def fail(*args):
         raise RuntimeError("synthetic")
 
-    monkeypatch.setattr(hl7_payloads, "_delete_expired", fail)
+    monkeypatch.setattr(hl7_payloads, "_delete", fail)
 
     assert send(message()).status_code == 200
 
@@ -203,7 +208,97 @@ def test_the_command_line(send, disposable_database, monkeypatch, capfdbinary):
     assert run("show-payload", *target, "synthetic test") == 0
     assert capfdbinary.readouterr().out.startswith(b"MSH|")
     assert run("show-payload", *target, "  ") == 2
-    assert run("purge-payloads") == 0
+    assert run("show-payload", "--raw", *target, "synthetic test") == 0
+    assert b"\r" in capfdbinary.readouterr().out
+    assert run("purge-payloads", "--reason", "synthetic test") == 0
     assert run("delete-payload", *target, "synthetic test") == 0
     assert run("delete-payload", *target, "synthetic test") == 2
     assert run("show-payload", *target, "synthetic test") == 2
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        message(facility="SOUTH", authority="SOUTH", kind="ADT^A01"),
+        message(facility="SOUTH", authority="SOUTH", mrn=""),
+        "not HL7",
+    ],
+    ids=["unsupported-type", "no-mrn", "unreadable"],
+)
+def test_an_invalid_message_naming_no_sender_of_the_account_is_not_kept(
+    send, disposable_database, body
+):
+    assert send(body).status_code == 400
+    assert rows(disposable_database, PAYLOADS) == []
+
+
+def test_a_deactivated_sender_is_not_kept_and_an_accepted_payload_survives(
+    send, disposable_database
+):
+    send(message())
+    identity_service.set_interface_active("APP", "NORTH", False)
+
+    assert send(message()).status_code == 403
+    assert send(message(mrn="2", control_id="C2")).status_code == 403
+
+    assert len(rows(disposable_database, PAYLOADS)) == 1
+
+
+@pytest.mark.parametrize("gone", ["deleted", "expired"])
+def test_a_redelivery_does_not_bring_a_payload_back(send, disposable_database, gone):
+    send(message())
+    [(message_id, _)] = rows(disposable_database, PAYLOADS)
+    if gone == "deleted":
+        hl7_payloads.delete_payload(message_id, "synthetic test")
+    else:
+        _age(disposable_database, 31)
+
+    send(message())
+
+    assert rows(disposable_database, PAYLOADS) == []
+
+
+def test_no_rejected_period_keeps_no_rejected_payload(send, disposable_database, monkeypatch):
+    monkeypatch.setenv("HL7_REJECTED_PAYLOAD_DAYS", "0")
+
+    send(message(kind="ADT^A08"))
+
+    assert rows(disposable_database, PAYLOADS) == []
+
+
+def test_another_processs_settings_change_nothing_stored(send, disposable_database, monkeypatch):
+    send(message())
+    monkeypatch.setenv("HL7_PAYLOAD_DAYS", "0")
+
+    assert hl7_payloads.purge("synthetic test") == 0
+    assert len(rows(disposable_database, PAYLOADS)) == 1
+    assert hl7_payloads.purge("synthetic test", everything=True) == 1
+
+
+def test_a_payload_that_cannot_be_stored_does_not_refuse_the_message(
+    send, disposable_database, monkeypatch
+):
+    def fail(*args):
+        raise RuntimeError("synthetic")
+
+    monkeypatch.setattr(hl7_payloads, "_store", fail)
+
+    assert send(message()).status_code == 200
+    assert rows(disposable_database, PAYLOADS) == []
+    assert rows(disposable_database, PATIENTS) == [(1,)]
+
+
+def test_cleanup_does_not_wait_for_a_row_being_removed(send, disposable_database):
+    send(message())
+    _age(disposable_database, 31)
+
+    with verified_connection(disposable_database) as holder, holder.transaction():
+        holder.execute("SELECT 1 FROM hl7_inbound_payloads FOR UPDATE")
+
+        assert hl7_payloads.purge("synthetic test") == 0
+
+
+def test_the_printed_payload_cannot_drive_a_terminal():
+    printed = hl7_sources._printable(b"MSH|\x1b[2J\rPID|\xff\r\n")
+
+    assert printed == b"MSH|\\x1b[2J\nPID|\\xff\n\n"

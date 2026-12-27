@@ -301,7 +301,7 @@ regardless of the incoming version. MSA-2 echoes the original control ID.
 
 Schema revision 0006 keeps a record of what was received, including what was refused. It holds
 **metadata only**: sender fields, control ID, message type, a SHA-256 and size of the body, status, a
-fixed error code, attempt count, times and a correlation ID. The message is never stored.
+fixed error code, attempt count, times and a correlation ID. The message itself is kept only as [payload retention](#payload-retention) describes.
 
 One record stands for one account, sender, control ID and content. A redelivery counts on the same
 record. The record is committed **before** processing starts.
@@ -366,9 +366,12 @@ source.
 
 ### Payload retention
 
-For synthetic data only. The message of an authenticated delivery is stored as received, in
-`hl7_inbound_payloads`, apart from its record. Nothing is kept for an unauthenticated request, a
-body over the size limit, or an account that may not speak for the named sender.
+For synthetic data only. A message is stored as received, in `hl7_inbound_payloads`, apart from its
+record, when it is first received from an account with an active interface for the sender it names.
+Nothing is kept for an unauthenticated request, a body over the size limit or not UTF-8, an account
+with no such interface, or a redelivery. A payload is removed again if the sender turns out not to be
+allowed (another assigning authority, a required or revoked credential); if recording that fails, it
+stays until it expires.
 
 | Setting | Default outside production | Production default | Allowed |
 |---|---|---|---|
@@ -379,19 +382,25 @@ body over the size limit, or an account that may not speak for the named sender.
 
 The Compose stack runs in production mode, so set `HL7_PAYLOAD_DAYS` there to keep payloads.
 
-- **Age** counts from the first receipt. `rejected` payloads use the shorter period; all others,
-  including `quarantined` and `failed`, use the longer one and then go, resolved or not.
-- **Removal.** Each arriving message removes up to 100 expired payloads; `purge-payloads` removes all
-  of them. An idle system keeps expired rows until one of those happens, but no command returns them.
-  Setting the days to 0 stops storage and expires what is stored.
-- **Limits.** When a storage limit is reached the message is processed and acknowledged as usual and
-  its payload is not kept (a warning is logged).
+- **Age** counts from the first receipt, and both periods are fixed then: changing a setting does not
+  change stored payloads. `rejected` ones use the shorter period (0 removes them at once); all
+  others, including `quarantined` and `failed`, use the longer one and then go, resolved or not.
+- **Removal.** Each arriving message removes up to 100 expired payloads. `purge-payloads --reason`
+  removes all expired ones, and with `--all` every payload. An idle system keeps expired rows until
+  one of those happens, but no command returns them. Removal is not erasure: deleted rows remain on
+  disk until vacuumed, in the write-ahead log and in backups, and a restored backup brings them back.
+- **Limits.** Each payload counts at least 4 KiB. When a limit is reached, or storing fails, the
+  message is processed and acknowledged as usual and its payload is not kept (a warning is logged).
+  Concurrent messages can pass a limit slightly. Each receipt adds up the stored sizes, so a large
+  limit slows intake.
 - **Access.** No route returns a payload. An operator with the application's database settings runs
   `python hl7_sources.py --database NAME show-payload --message-id ID --reason "..."`, which commits
-  an audit event before printing; `delete-payload` takes the same options. The audit event records
-  no operating-system user. Keep patient data out of the reason.
+  an audit event before printing, with control characters escaped (`--raw` prints the exact bytes);
+  `delete-payload` takes the ID and reason. The audit event records no operating-system user. Keep
+  patient data out of the reason.
 - **Deleting** a payload, or its expiry, changes no processing: duplicate detection and the records
-  stay. `purge-messages` removes a record and its payload together.
+  stay. A deleted payload is not stored again by a redelivery. `purge-messages` and the cap on
+  rejected records remove a record and its payload together.
 
 ### Compatibility with the previous release
 
