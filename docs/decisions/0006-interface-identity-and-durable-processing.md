@@ -80,7 +80,8 @@ attempt count, error class and timestamps, with one history row per status chang
 - Processing stays synchronous at first, so `AA` still means the change committed.
 - Replay needs the original bytes. Raw payloads would go in a separate table with their own permission,
   audited reads, no logging, and a fixed retention period. Storing them is a new privacy exposure; with
-  only metadata, investigation works but replay does not.
+  only metadata, investigation works but replay does not. Revision 0008 adds that restricted store for
+  synthetic data; replay is not built.
 - Replay runs the same idempotent path as a first delivery and cannot edit the payload.
 
 ## Decision 3: a synthetic destination before retries

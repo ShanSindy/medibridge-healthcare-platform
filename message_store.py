@@ -11,10 +11,9 @@ Lifecycle of one row (one account, sender, control ID and content):
 
 `received` is committed before processing starts, so it is not a claim of success: a row left in
 it means processing is running or was interrupted. A redelivery counts on the same row and puts it
-back to `received`, unless it is `processed`. Only metadata is stored, never the
-payload, so nothing here can be
-replayed. Failures before authentication, over the size limit, or while the database cannot be
-written leave no row.
+back to `received`, unless it is `processed`. These records are metadata; `hl7_payloads` keeps
+the payload apart from them, for a limited time, and nothing replays it. Failures before
+authentication, over the size limit, or while the database cannot be written leave no row.
 """
 
 import hashlib
@@ -25,6 +24,7 @@ from uuid import uuid4
 from sqlalchemy import case, column, delete, func, insert, select, table, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 
+import hl7_payloads
 from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
 from hl7_parser import (
@@ -113,6 +113,7 @@ def receive(user_id: int, raw: str | None, body: bytes) -> int:
     """
     values = {"user_id": user_id, **_description(raw, body)}
     interfaces = INTERFACES.c
+    hl7_payloads.expire_some()
     with write_transaction() as conn:
         values["interface_id"] = conn.execute(
             select(interfaces.id).where(
@@ -134,7 +135,9 @@ def receive(user_id: int, raw: str | None, body: bytes) -> int:
                 "interface_id": statement.excluded.interface_id,
             },
         ).returning(MESSAGES.c.id)
-        return conn.execute(statement).scalar_one()
+        message_id = conn.execute(statement).scalar_one()
+        hl7_payloads.keep(conn, message_id, user_id, body)
+        return message_id
 
 
 def mark(conn, message_id: int, status: str, error_code: str | None = None) -> None:
@@ -149,6 +152,9 @@ def mark(conn, message_id: int, status: str, error_code: str | None = None) -> N
     if found is None:
         # Removed meanwhile by the cap or a purge: the message's own outcome still stands.
         return
+    if error_code == "source_not_authorized":
+        # The account may not speak for this sender: nothing of its message is worth keeping.
+        hl7_payloads.discard(conn, message_id)
     statement = update(MESSAGES).where(messages.id == message_id)
     if status != "processed":
         statement = statement.where(messages.status != "processed")

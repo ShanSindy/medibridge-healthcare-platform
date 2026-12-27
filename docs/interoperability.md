@@ -232,8 +232,8 @@ the message structure in MSH-9 and trailing empty fields. Any other difference, 
 one in a segment MediBridge does not read, is a conflict, which the sender must resolve by
 issuing a new control ID. Rows recorded before
 schema revision 0004, and rows written by the synthetic dataset seeder, have no digest, so a reused control ID on them is still answered as a
-duplicate. The digest is stored in `hl7_messages.payload_sha256` and no API returns it; the
-message itself is not stored.
+duplicate. The digest is stored in `hl7_messages.payload_sha256` and no API returns it. The
+message itself is kept only as described under [payload retention](#payload-retention).
 
 **Delivery guarantee.** A message is applied at most once for each sender and control ID,
 and its tracking row and patient change commit together. A sender that receives no response
@@ -355,16 +355,43 @@ removes `processed` and `rejected` records; add `--include-unresolved` for the o
 batches and skips records in use, so run it again if old ones remain. Duplicate
 detection does not use the store, so purging changes no processing.
 
-**Not provided: replay.** Without the message there is nothing to replay, so recovery is the sender
-resending. Replay would need stored payloads with their own permission, audited reads and a retention
-period (ADR 0006), which is a privacy exposure not yet accepted. A retry (the sender resends the same
+**Not provided: replay.** Recovery is the sender resending. A retry (the sender resends the same
 content), reprocessing (MediBridge reapplying a stored message, not built) and a new event (a new
-control ID) are different things.
+control ID) are different things. A retained payload is for investigation only.
 
 **Event order.** Messages are applied in arrival order. A late or resent `ADT^A08`, including one that
 waited in `quarantined` or `failed`, can overwrite a newer update. MSH-7 and EVN-6 are not compared:
 no sender contract says which is reliable. After a delayed resend, check the patient against the
 source.
+
+### Payload retention
+
+For synthetic data only. The message of an authenticated delivery is stored as received, in
+`hl7_inbound_payloads`, apart from its record. Nothing is kept for an unauthenticated request, a
+body over the size limit, or an account that may not speak for the named sender.
+
+| Setting | Default outside production | Production default | Allowed |
+|---|---|---|---|
+| `HL7_PAYLOAD_DAYS` | 30 | 0 (keep nothing) | 0 to 90 |
+| `HL7_REJECTED_PAYLOAD_DAYS` | 7 | 0 | 0 to 7, never longer than the above |
+| `HL7_PAYLOAD_STORAGE_MB` | 256 | 256 | 1 to 10240 |
+| `HL7_PAYLOAD_ACCOUNT_MB` | 64 | 64 | 1 to 10240 |
+
+The Compose stack runs in production mode, so set `HL7_PAYLOAD_DAYS` there to keep payloads.
+
+- **Age** counts from the first receipt. `rejected` payloads use the shorter period; all others,
+  including `quarantined` and `failed`, use the longer one and then go, resolved or not.
+- **Removal.** Each arriving message removes up to 100 expired payloads; `purge-payloads` removes all
+  of them. An idle system keeps expired rows until one of those happens, but no command returns them.
+  Setting the days to 0 stops storage and expires what is stored.
+- **Limits.** When a storage limit is reached the message is processed and acknowledged as usual and
+  its payload is not kept (a warning is logged).
+- **Access.** No route returns a payload. An operator with the application's database settings runs
+  `python hl7_sources.py --database NAME show-payload --message-id ID --reason "..."`, which commits
+  an audit event before printing; `delete-payload` takes the same options. The audit event records
+  no operating-system user. Keep patient data out of the reason.
+- **Deleting** a payload, or its expiry, changes no processing: duplicate detection and the records
+  stay. `purge-messages` removes a record and its payload together.
 
 ### Compatibility with the previous release
 

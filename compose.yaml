@@ -104,6 +104,11 @@ services:
       DB_TCP_USER_TIMEOUT_SECONDS: "15"
       # Only the web proxy (fixed address below) may supply the client address.
       TRUSTED_PROXY_IPS: 172.28.0.10
+      # HL7 payload retention, for synthetic data only. Unset keeps no payload in production.
+      HL7_PAYLOAD_DAYS: ${HL7_PAYLOAD_DAYS:-}
+      HL7_REJECTED_PAYLOAD_DAYS: ${HL7_REJECTED_PAYLOAD_DAYS:-}
+      HL7_PAYLOAD_STORAGE_MB: ${HL7_PAYLOAD_STORAGE_MB:-}
+      HL7_PAYLOAD_ACCOUNT_MB: ${HL7_PAYLOAD_ACCOUNT_MB:-}
     secrets: [db_app_password, jwt_secret_key]
     stop_grace_period: 25s   # uvicorn --timeout-graceful-shutdown is 20 s
     depends_on:

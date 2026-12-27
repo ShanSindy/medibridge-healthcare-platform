@@ -21,9 +21,11 @@ import sys
 
 from dotenv import load_dotenv
 
+import hl7_payloads
 import identity_service
 import interface_credentials
 import message_store
+from http_policy import ConfigurationError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -75,6 +77,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("list")
 
+    for name, text in (
+        ("show-payload", "print one retained message; audited"),
+        ("delete-payload", "delete one retained message; audited"),
+    ):
+        payload = commands.add_parser(name, help=text)
+        payload.add_argument("--message-id", type=int, required=True)
+        payload.add_argument("--reason", required=True, help="audited; no patient data")
+    commands.add_parser("purge-payloads", help="delete every expired payload now")
     purge = commands.add_parser("purge-messages", help="delete old message store records")
     purge.add_argument("--older-than-days", type=int, required=True)
     purge.add_argument("--include-unresolved", action="store_true")
@@ -109,6 +119,21 @@ def main(argv=None) -> int:
             )
             print(f"removed {removed}")
             return 0
+        elif args.command == "show-payload":
+            body = hl7_payloads.read_payload(args.message_id, args.reason)
+            if body is None:
+                print("refused: no payload is retained for that message", file=sys.stderr)
+                return 2
+            # Segments end with a carriage return, which a terminal would overwrite.
+            sys.stdout.buffer.write(body.replace(b"\r", b"\n") + b"\n")
+            return 0
+        elif args.command == "delete-payload":
+            if not hl7_payloads.delete_payload(args.message_id, args.reason):
+                print("refused: no payload is retained for that message", file=sys.stderr)
+                return 2
+        elif args.command == "purge-payloads":
+            print(f"removed {hl7_payloads.purge_expired()}")
+            return 0
         elif args.command == "confirm-legacy-review":
             identity_service.confirm_legacy_review(args.namespace, args.reason)
         elif args.command == "withdraw-legacy-review":
@@ -139,7 +164,7 @@ def main(argv=None) -> int:
             identity_service.set_interface_active(
                 args.application, args.facility, args.command == "activate-interface"
             )
-    except identity_service.ConfigurationRefused as exc:
+    except (identity_service.ConfigurationRefused, ConfigurationError, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
     print("done")

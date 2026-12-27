@@ -244,11 +244,16 @@ engineering documentation, not a compliance statement.
 - **HL7 tracking** (`hl7_messages`): sending application and facility, message control id, message
   type, status and receipt time. The raw message is not stored there.
 - **HL7 message store** (`hl7_inbound_messages`, `hl7_inbound_attempts`): metadata of authenticated
-  deliveries, including refused ones; never the message. Sender fields and control ID are whatever the
+  deliveries, including refused ones; not the message. Sender fields and control ID are whatever the
   sender put there, so they can contain anything it chose. The digest has the same guessing risk as
   above. Admins read it (`integration:read`); reads are not audited. Removal is the audited
   `purge-messages` operator command; rejected records are capped per account, other statuses are not,
   and there is no per-account or HL7-specific rate limit, only the general per-address one.
+- **HL7 payloads** (`hl7_inbound_payloads`): whole messages, so demographics, when
+  [retention](interoperability.md#payload-retention) is on. Not encrypted by the application and not
+  logged. The application database role can read them without leaving an audit event, as can a
+  database administrator, and database backups contain them until the backups are deleted. Any
+  encryption at rest is whatever the disk or database host provides; this project configures none.
 
 **Audit retention.** The application does not delete audit events, and it enforces no retention
 period. Rows persist until they are removed through database operations. An operator who needs a
