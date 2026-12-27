@@ -116,6 +116,7 @@ const KNOWN_ACTIONS: Readonly<Record<string, string>> = {
   'appointment.create': 'Appointment created',
   'appointment.update': 'Appointment updated',
   'appointment.cancel': 'Appointment cancelled',
+  'hl7.control_id_conflict': 'HL7 control ID conflict',
 }
 
 /** A friendlier label for a known action, or null: unknown actions are shown verbatim only. */

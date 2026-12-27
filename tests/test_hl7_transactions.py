@@ -35,7 +35,6 @@ from user_service import create_user
 
 MRN_SYSTEM = "https://medibridge.example.org/mrn"
 APP, FACILITY = "SYN_M12", "SYN_FAC"
-LONG = "X" * 101  # one more than the VARCHAR(100) name and identifier columns
 AE_TEXT = "Internal application processing error"
 
 
@@ -183,7 +182,7 @@ def test_a_replayed_a04_is_a_duplicate_and_changes_nothing(client, direct, ack):
     first = post(client, adt("A04", "SYN-4")).json()
     before = state(direct)
 
-    replay = post(client, adt("A04", "SYN-4", last="Different"), ack=ack)
+    replay = post(client, adt("A04", "SYN-4"), ack=ack)
 
     assert replay.status_code == 200
     if ack:
@@ -230,7 +229,7 @@ def test_an_a04_for_a_registered_mrn_reports_the_patient_and_tracks_the_message(
         [tracked("SYN-6", "A04")],  # committed: a replay of SYN-6 is a duplicate
         0,
     )
-    assert post(client, adt("A04", "SYN-6")).json()["status"] == "duplicate"
+    assert post(client, adt("A04", "SYN-6", last="Ignored")).json()["status"] == "duplicate"
 
 
 # --- contract: a rejected A08 leaves nothing behind ------------------------------------------
@@ -265,43 +264,65 @@ def test_an_invalid_message_is_rejected_before_any_database_work(client, direct)
 
 # --- contract: real database failures roll everything back ----------------------------------
 
+# Each failure is injected by a trigger that raises in PostgreSQL: the parser refuses values the
+# columns could not hold, so no message content can reach the database and fail there.
 FAILURES = {
-    # The first statement (the tracking insert) fails: psycopg refuses NUL in text.
-    "tracking": ("A04", {"control_id": "SYN-9\x00"}),
-    # The patient insert fails after the tracking insert: the name is too long.
-    "patient-insert": ("A04", {"last": LONG}),
-    # The identifier insert fails after the patient insert: the MRN is too long.
-    "identifier-insert": ("A04", {"mrn": "SYN-" + LONG}),
+    # The first statement (the tracking insert) fails.
+    "tracking": ("A04", "INSERT", "hl7_messages"),
+    # The patient insert fails after the tracking insert.
+    "patient-insert": ("A04", "INSERT", "patients"),
+    # The identifier insert fails after the patient insert.
+    "identifier-insert": ("A04", "INSERT", "patient_identifiers"),
     # The patient update fails after the tracking insert.
-    "patient-update": ("A08", {"last": LONG}),
+    "patient-update": ("A08", "UPDATE", "patients"),
 }
+
+
+@contextmanager
+def failing_statement(direct, disposable_database, operation, table_name):
+    direct.execute(f"""
+        CREATE FUNCTION syn_m12_fail() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            RAISE EXCEPTION 'synthetic failure';
+        END $$;
+        CREATE TRIGGER syn_m12_fail BEFORE {operation} ON {table_name}
+            FOR EACH ROW EXECUTE FUNCTION syn_m12_fail();
+    """)
+    try:
+        yield
+    finally:
+        with verified_connection(disposable_database) as cleanup:
+            cleanup.execute(f"DROP TRIGGER IF EXISTS syn_m12_fail ON {table_name}")
+            cleanup.execute("DROP FUNCTION IF EXISTS syn_m12_fail()")
 
 
 @pytest.mark.parametrize("ack", [False, True])
 @pytest.mark.parametrize("failure", list(FAILURES))
 def test_a_database_failure_rolls_back_everything_and_is_an_application_error(
-    client, direct, failure, ack
+    client, direct, disposable_database, failure, ack
 ):
-    event, overrides = FAILURES[failure][0], dict(FAILURES[failure][1])
-    control_id = overrides.pop("control_id", "SYN-9")
+    event, operation, table_name = FAILURES[failure]
+    overrides = {}
     if event == "A08":
         seed(direct)
+        overrides = {"last": "Changed"}
     before = state(direct)
 
-    response = post(client, adt(event, control_id, **overrides), ack=ack)
+    with failing_statement(direct, disposable_database, operation, table_name):
+        response = post(client, adt(event, "SYN-9", **overrides), ack=ack)
 
     assert response.status_code == 500
     if ack:
-        assert msa(response) == f"MSA|AE|{control_id}|{AE_TEXT}"
+        assert msa(response) == f"MSA|AE|SYN-9|{AE_TEXT}"
     else:
         assert response.text == "Internal Server Error"
     assert "SYN-M12" not in response.text  # no MRN
-    assert "XXXX" not in response.text  # no patient data
+    assert "Changed" not in response.text  # no patient data
     assert state(direct) == before  # the tracking row too
 
-    if failure != "tracking":  # the same control ID, sent again with valid data, is processed
-        retry = post(client, adt(event, control_id)).json()
-        assert retry["status"] == ("created" if event == "A04" else "updated")
+    # The same control ID, sent again once the fault is gone, is processed.
+    retry = post(client, adt(event, "SYN-9", **overrides)).json()
+    assert retry["status"] == ("created" if event == "A04" else "updated")
 
 
 DEFERRED_FAILURE = """

@@ -41,6 +41,7 @@ from sqlalchemy import exc as sa_exc
 import appointment_service
 import db_engine
 import hl7_service
+from hl7_parser import message_digest
 from models import AppointmentCreate
 from tests import db_safety
 from tests.pg_helpers import verified_engine
@@ -468,10 +469,9 @@ def test_duplicate_hl7_control_id_waits_and_is_reported_as_duplicate(
 
     def hold(cursor):
         cursor.execute(
-            "INSERT INTO hl7_messages "
-            "(sending_application, sending_facility, message_control_id, message_type) "
-            "VALUES (%s, %s, %s, %s)",
-            ("SYN_CONC", "SYN_FAC", "SYN-CONC-0001", "ADT^A04"),
+            "INSERT INTO hl7_messages (sending_application, sending_facility, "
+            "message_control_id, message_type, payload_sha256) VALUES (%s, %s, %s, %s, %s)",
+            ("SYN_CONC", "SYN_FAC", "SYN-CONC-0001", "ADT^A04", message_digest(MESSAGE)),
         )
         cursor.execute(
             "INSERT INTO patients (first_name, last_name, date_of_birth, gender) "

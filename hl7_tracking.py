@@ -20,6 +20,7 @@ HL7_MESSAGES = table(
     column("message_type"),
     column("status"),
     column("received_at"),
+    column("payload_sha256"),
 )
 _SOURCE_AND_CONTROL_ID = ("sending_application", "sending_facility", "message_control_id")
 
@@ -153,6 +154,22 @@ def get_processed_hl7_message(metadata: dict) -> dict | None:
     }
 
 
+def conflicting_message_id(conn, metadata: dict) -> int | None:
+    """
+    For a message record_hl7_message() did not insert: the id of the recorded message if
+    its content differs from this one, else None. A record without a digest (recorded
+    before revision 0004) cannot be compared and is not a conflict.
+    """
+    messages = HL7_MESSAGES.c
+    query = select(messages.id, messages.payload_sha256).where(
+        *(messages[name] == bindparam(name) for name in _SOURCE_AND_CONTROL_ID)
+    )
+    row = conn.execute(query, {name: metadata[name] for name in _SOURCE_AND_CONTROL_ID}).one()
+    if row[1] is None or row[1] == metadata["payload_sha256"]:
+        return None
+    return row[0]
+
+
 def record_hl7_message(conn, metadata: dict) -> bool:
     """
     Record an HL7 message on the caller's connection, inside its transaction
@@ -170,6 +187,7 @@ def record_hl7_message(conn, metadata: dict) -> bool:
             {
                 **{name: metadata[name] for name in (*_SOURCE_AND_CONTROL_ID, "message_type")},
                 "status": "processed",
+                "payload_sha256": metadata.get("payload_sha256"),
             }
         )
         .on_conflict_do_nothing(index_elements=list(_SOURCE_AND_CONTROL_ID))
