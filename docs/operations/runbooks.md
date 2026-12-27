@@ -115,5 +115,6 @@ back up first. Containers use Docker's `local` log driver, which rotates logs by
 This works only while both releases have the same schema head: there is no downgrade, and the older release's
 `migrate` step refuses a database at a revision it does not know, so the API does not start. If the newer release
 added a migration (for example `0004_hl7_message_digest`), take a backup before upgrading (R4) and restore that
-backup to roll back. In the drill, rebuilding the previous build and
+backup to roll back, before step 3 (`up` fails until then). Restoring discards everything written since the
+backup, including tracked control IDs, so a message from that period that is sent again is applied as new. In the drill, rebuilding the previous build and
 returning took about 20 s each with a warm build cache; a first build takes longer.

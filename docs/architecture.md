@@ -124,7 +124,7 @@ Tests enforce these rules (see
     again. A concurrent registration of the same MRN is still recovered inside a
     savepoint and reported as `already_exists`. A lock or statement timeout rolls
     everything back and is a 500 or an ACK AE; temporary database unavailability,
-    including a pool timeout, is a 503; a failed commit is reported the same way,
+    including a pool timeout, is a 503. A failed commit is a 500 or an ACK AE,
     without claiming whether it was applied (the sender can resend the message).
     The processed-message lookup (`hl7_tracking.get_processed_hl7_message`) reads through
     `db_engine.read_only_connection()`.
