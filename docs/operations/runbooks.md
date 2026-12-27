@@ -206,8 +206,8 @@ returning took about 20 s each with a warm build cache; a first build takes long
 ### Across migration `0008_hl7_payload_store`
 
 The change adds one empty table. The previous release runs on the new schema and stores no payload,
-and nothing expires the stored ones while it runs. If they should not outlive the rollback, set
-`HL7_PAYLOAD_DAYS=0` and restart the API, then before rolling back run
+and nothing expires the stored ones while it runs. If they should not outlive the rollback, run
+`HL7_PAYLOAD_DAYS=0 docker compose up -d --no-deps --wait api`, then before rolling back
 `docker compose run --rm api python hl7_sources.py --database medibridge purge-payloads --all --reason "rollback"`.
 Backups taken after the upgrade, including the one taken for the rollback, can contain payloads.
 Not rehearsed in the Compose stack.
