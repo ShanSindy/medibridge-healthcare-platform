@@ -408,6 +408,7 @@ The Compose stack runs in production mode, so set `HL7_PAYLOAD_DAYS` there to ke
   disk until vacuumed, in the write-ahead log and in backups, and a restored backup brings them back.
 - **Limits.** Each payload counts at least 4 KiB. When a limit is reached, or storing fails, the
   message is processed and acknowledged as usual and its payload is not kept (a warning is logged).
+  A failure to shorten a rejected payload's period likewise leaves it until the longer one.
   Concurrent messages can pass a limit slightly. Each receipt adds up the stored sizes, so a large
   limit slows intake.
 - **Access.** No route returns a payload. An operator with the application's database settings runs
@@ -416,7 +417,8 @@ The Compose stack runs in production mode, so set `HL7_PAYLOAD_DAYS` there to ke
   `delete-payload` takes the ID and reason. The audit event records no operating-system user. Keep
   patient data out of the reason.
 - **Deleting** a payload, or its expiry, changes no processing: duplicate detection and the records
-  stay. A deleted payload is not stored again by a redelivery. `purge-messages` and the cap on
+  stay. A deleted payload is not stored again while its record exists; after the record is purged, a resent
+  message is new to the store. `purge-messages` and the cap on
   rejected records remove a record and its payload together.
 
 ### Compatibility with the previous release

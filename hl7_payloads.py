@@ -16,12 +16,14 @@ replayed: one may also be absent because a storage limit was reached.
 
 import logging
 import os
+from contextlib import contextmanager
 from datetime import timedelta
 
-from sqlalchemy import column, delete, func, insert, select, table, update
+from sqlalchemy import column, delete, func, insert, select, table, text, update
 
 from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
+from db_errors import retryable_unavailability, sqlstate
 from http_policy import ConfigurationError, environment_name
 
 PAYLOADS = table(
@@ -47,6 +49,7 @@ MINIMUM_COUNTED_BYTES = 4096
 # Expired payloads removed as each new message arrives; `purge` removes the rest.
 ARRIVAL_PURGE = 100
 PURGE_BATCH = 1000
+LOCK_NOT_AVAILABLE = "55P03"
 LOGGER = logging.getLogger("medibridge.hl7")
 
 
@@ -75,11 +78,26 @@ def keep(conn, message_id: int, user_id: int, body: bytes) -> None:
     if not days:
         return
     rejected_days = min(days, setting("HL7_REJECTED_PAYLOAD_DAYS"))
+    with _optional(conn, "payload not retained"):
+        _store(conn, message_id, user_id, body, days, rejected_days)
+
+
+@contextmanager
+def _optional(conn, warning: str):
+    """
+    Payload bookkeeping inside the message's transaction: undone and logged if it fails, without
+    waiting long for a locked row. A lost or unavailable database is still raised.
+    """
     try:
         with conn.begin_nested():
-            _store(conn, message_id, user_id, body, days, rejected_days)
+            conn.execute(select(func.set_config("lock_timeout", "500ms", True)))
+            yield
+            conn.execute(text("SET LOCAL lock_timeout TO DEFAULT"))
     except Exception as exc:
-        LOGGER.warning("payload not retained reason=%s", type(exc).__name__)
+        unavailable = retryable_unavailability(exc)
+        if conn.invalidated or (unavailable is not None and sqlstate(exc) != LOCK_NOT_AVAILABLE):
+            raise
+        LOGGER.warning("%s reason=%s", warning, type(exc).__name__)
 
 
 def _store(conn, message_id, user_id, body, days: int, rejected_days: int) -> None:
@@ -117,8 +135,9 @@ def settle(conn, message_id: int, status: str) -> None:
     payload = PAYLOADS.c
     period = payload.rejected_until if status == "rejected" else payload.accepted_until
     mine = payload.message_id == message_id
-    conn.execute(update(PAYLOADS).where(mine).values(expires_at=period))
-    conn.execute(delete(PAYLOADS).where(mine, payload.expires_at <= func.now()))
+    with _optional(conn, "payload expiry not updated"):
+        conn.execute(update(PAYLOADS).where(mine).values(expires_at=period))
+        conn.execute(delete(PAYLOADS).where(mine, payload.expires_at <= func.now()))
 
 
 def discard(conn, message_id: int) -> None:

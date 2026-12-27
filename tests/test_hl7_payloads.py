@@ -302,3 +302,13 @@ def test_the_printed_payload_cannot_drive_a_terminal():
     printed = hl7_sources._printable(b"MSH|\x1b[2J\rPID|\xff\r\n")
 
     assert printed == b"MSH|\\x1b[2J\nPID|\\xff\n\n"
+
+
+def test_a_locked_payload_row_does_not_refuse_its_message(send, disposable_database):
+    send(message(kind="ADT^A08"))
+
+    with verified_connection(disposable_database) as holder, holder.transaction():
+        holder.execute("SELECT 1 FROM hl7_inbound_payloads FOR UPDATE")
+        response = send(message(kind="ADT^A08"))
+
+    assert response.status_code == 400
