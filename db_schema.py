@@ -448,8 +448,15 @@ def _payload_tables(metadata: MetaData) -> None:
         "hl7_inbound_payloads",
         metadata,
         Column("message_id", BigInteger, autoincrement=False, nullable=False),
+        Column("user_id", Integer, nullable=False),
         Column("body", LargeBinary, nullable=False),
+        # What the payload counts toward the storage limits.
+        Column("size_bytes", Integer, nullable=False),
         Column("stored_at", TIMESTAMPTZ, nullable=False, server_default=text("CURRENT_TIMESTAMP")),
+        # Both periods are fixed at receipt; expires_at is whichever the status calls for.
+        Column("accepted_until", TIMESTAMPTZ, nullable=False),
+        Column("rejected_until", TIMESTAMPTZ, nullable=False),
+        Column("expires_at", TIMESTAMPTZ, nullable=False),
         PrimaryKeyConstraint("message_id", name="hl7_inbound_payloads_pkey"),
         ForeignKeyConstraint(
             ["message_id"],
@@ -457,6 +464,7 @@ def _payload_tables(metadata: MetaData) -> None:
             name="hl7_inbound_payloads_message_id_fkey",
             ondelete="CASCADE",
         ),
+        Index("ix_hl7_inbound_payloads_expires_at", "expires_at"),
     )
 
 
