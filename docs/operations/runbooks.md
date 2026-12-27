@@ -146,16 +146,21 @@ identifiers up as unscoped only, so an `ADT^A04` for any patient with a scoped i
 reconciled since the upgrade) creates a second record. Switching off feed accounts is not enough,
 because any clinician can submit. Switch intake off at the proxy **first**, and roll back the API alone:
 
+Stay on the current checkout: the running proxy mounts a file from it, and checking out an older commit
+over it stops the proxy from restarting. Put the previous release in a second worktree and build only the
+API from it (bash; in PowerShell set `$env:PREVIOUS_RELEASE` first):
+
 ```
+git worktree add ../medibridge-previous <previous commit>
 docker compose -f compose.yaml -f compose.hl7-off.yaml up -d --no-deps --wait web
-git checkout <previous commit>
-docker compose up -d --build --no-deps --wait api
+PREVIOUS_RELEASE=../medibridge-previous docker compose -f compose.yaml -f compose.hl7-off.yaml \
+    -f compose.rollback.yaml up -d --build --no-deps --wait api
 ```
 
-Check that `POST /api/hl7/adt` answers 503 before and after. Do not recreate `web` while rolled back: a
-plain `up` would replace it with a proxy that lets intake through. Senders must keep their messages and
-send them again after roll-forward. Roll forward with `git checkout <newer commit>`, `docker compose up
--d --build --wait`, which also switches intake back on.
+Check that `POST /api/hl7/adt` answers 503 before and after. Do not run a plain `up` while rolled back: it
+would let intake through to a release that must not receive it. Senders keep their messages and send them
+again after roll-forward, which is `docker compose up -d --build --wait` from the current checkout; that
+also switches intake back on.
 
 After rolling forward, look for values held both ways; each needs investigation, and HL7 messages for
 it are refused until it is resolved:

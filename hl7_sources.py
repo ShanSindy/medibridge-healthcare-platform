@@ -86,8 +86,11 @@ def main(argv=None) -> int:
             identity_service.withdraw_legacy_review(args.namespace)
         elif args.command == "list":
             for row in identity_service.list_namespaces():
-                note = row["legacy_review_note"]
-                print(f"namespace {row['code']!r} {row['system']!r} legacy_review={note!r}")
+                note, through = row["legacy_review_note"], row["legacy_reviewed_through"]
+                print(
+                    f"namespace {row['code']!r} {row['system']!r} "
+                    f"legacy_review={note!r} through_identifier={through}"
+                )
             for row in identity_service.list_interfaces():
                 print("interface " + " ".join(f"{name}={value!r}" for name, value in row.items()))
             return 0

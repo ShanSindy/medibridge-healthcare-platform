@@ -1,0 +1,5 @@
+# Builds the API from another checkout while everything else stays on this one
+# (docs/operations/runbooks.md, R8). PREVIOUS_RELEASE is the path of that checkout.
+services:
+  api:
+    build: { context: "${PREVIOUS_RELEASE:?set it to the checkout of the previous release}" }

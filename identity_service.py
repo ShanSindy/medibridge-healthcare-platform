@@ -404,9 +404,12 @@ def list_unscoped_identifiers(limit: int, offset: int, value: str | None = None)
 
 def list_namespaces() -> list[dict]:
     namespaces = NAMESPACES.c
-    query = select(namespaces.code, namespaces.system, namespaces.legacy_review_note).order_by(
-        namespaces.code
-    )
+    query = select(
+        namespaces.code,
+        namespaces.system,
+        namespaces.legacy_review_note,
+        namespaces.legacy_reviewed_through,
+    ).order_by(namespaces.code)
     with read_only_connection() as conn:
         return [dict(row) for row in conn.execute(query).mappings()]
 

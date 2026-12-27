@@ -130,7 +130,7 @@ The hold on a namespace ends in one of two ways:
   if it is wrong, an existing patient can be registered a second time.
 
 ```
-python hl7_sources.py --database medibridge confirm-legacy-review --namespace north \\
+python hl7_sources.py --database medibridge confirm-legacy-review --namespace north \
     --reason "New register; none of its patients was ever sent to MediBridge."
 python hl7_sources.py --database medibridge withdraw-legacy-review --namespace north
 ```
