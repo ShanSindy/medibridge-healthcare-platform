@@ -44,20 +44,31 @@ Any other message type is rejected.
 
 ### Validation and field mapping
 
-The message must start with an `MSH` segment and contain exactly one `MSH` and one `PID`
-segment. Every segment name must be an upper-case letter followed by two upper-case
-letters or digits.
+The body must be valid UTF-8. The message must start with an `MSH` segment and contain
+exactly one `MSH` and one `PID` segment. Segments end with a carriage return or a line
+break. Every segment name must be an upper-case letter followed by two upper-case
+letters or digits. Segments other than `MSH` and `PID` are not read.
 
 | Field | Used for | Rule |
 |---|---|---|
-| MSH-3, MSH-4 | Sending application and facility | Required; part of the duplicate key |
-| MSH-9 | Message type | `ADT^A04` or `ADT^A08` |
-| MSH-10 | Message control ID | Required; part of the duplicate key |
+| MSH-2 | Encoding characters | Must be `^~\&`; the field separator is `\|` |
+| MSH-3, MSH-4 | Sending application and facility | Required, at most 227 characters; part of the duplicate key |
+| MSH-9 | Message type | `ADT^A04` or `ADT^A08`, optionally followed by the message structure `^ADT_A01` |
+| MSH-10 | Message control ID | Required, at most 199 characters; part of the duplicate key |
 | MSH-12 | Version | **Checked**: must be exactly `2.5`. Missing, empty, malformed or any other version is rejected with AR (P4-M2). |
-| PID-3 | MRN | First component, required. Stored with system `https://medibridge.example.org/mrn`; the assigning authority is ignored |
-| PID-5 | Name | `family^given`, both required |
-| PID-7 | Date of birth | Exactly `YYYYMMDD` and a real date (no time component) |
-| PID-8 | Gender | `M`, `F`, `O`, `U` (case-insensitive) → `male`, `female`, `other`, `unknown`; any other value becomes `unknown` |
+| PID-3 | MRN | Required, at most 100 characters. With one repetition, its ID number is used; with several, exactly one distinct ID number must have type `MR` (CX.5), otherwise the message is rejected. Stored with system `https://medibridge.example.org/mrn`; the assigning authority is ignored and other identifiers are not stored |
+| PID-5 | Name | `family^given` of the first repetition, both required, at most 100 characters each. The surname is the first subcomponent of `family`; later components are not stored |
+| PID-7 | Date of birth | Exactly `YYYYMMDD`, a real date (no time component) and not in the future |
+| PID-8 | Gender | `M`, `F`, `O`, `U` (case-insensitive) → `male`, `female`, `other`, `unknown`; any other value and `""` become `unknown`. Empty: see below |
+
+**Escape sequences.** In the MRN and name, `\F\`, `\S\`, `\T\`, `\R\` and `\E\` are decoded.
+Any other or unterminated escape sequence, an unescaped subcomponent separator in the MRN
+or given name, and control characters are rejected rather than stored altered.
+
+**Empty and null values.** An empty field means "not sent"; `""` means "delete". An
+`ADT^A08` with an empty PID-8 keeps the stored gender, and one with `""` sets it to
+`unknown`. An `ADT^A04` with an empty PID-8 stores `unknown`. `""` in a required field is
+treated as missing.
 
 ### Processing and transactions
 
@@ -76,7 +87,8 @@ the patient change. JSON results:
 | Unexpected processing error | `500` | Nothing: the transaction is rolled back |
 
 Only successfully processed messages are recorded, so a corrected message can be resent
-with the same control ID after a failure. No audit event is written for HL7 processing.
+with the same control ID after a failure. A patient created or changed by a message records
+one `patient.create` or `patient.update` audit event in the same transaction.
 
 Patient identity for HL7 is the pair (system, value) in `patient_identifiers`, protected by
 the `unique_patient_identifier` constraint. The system is always the constant
@@ -110,12 +122,17 @@ When the client sends `Accept: application/hl7-v2`, the response has content typ
 | Code | Meaning | HTTP status | When |
 |---|---|---|---|
 | `AA` | Application accept | 200 | Created, already exists, updated, or duplicate |
-| `AR` | Application reject | 400 | Validation errors found after the message structure was parsed (PID fields, sender fields, MSH-12 version, unknown MRN for A08), with the reason in MSA-3 |
+| `AR` | Application reject | 400 | Rejections of a message whose structure was parsed (encoding characters, message type, MSH-12 version, PID fields, sender fields, unknown MRN for A08), with the reason in MSA-3 |
 | `AE` | Application error | 500 | Unexpected processing errors, with the text `Internal application processing error` |
+| `AE` | Application error | 503 | The database is temporarily unavailable and nothing was committed: `Service temporarily unavailable`, with `Retry-After`. The sender may resend |
 
-If the message cannot be parsed at all (for example no `MSH` segment, or an unsupported
-message type), there is nothing to acknowledge and the response is a JSON `400` even when
-an ACK was requested.
+These are original-mode acknowledgments, returned in the HTTP response after processing.
+The use of `AR` and `AE` is this project's own policy. Enhanced mode (commit
+acknowledgments, MSH-15 and MSH-16) is not supported.
+
+If the message cannot be parsed at all (not UTF-8, no `MSH` segment, a missing control ID,
+or not exactly one `PID` segment), the response is a JSON `400` even when an ACK was
+requested.
 
 The ACK's MSH segment names MediBridge as the sender, addresses the original sender
 (MSH-3 and MSH-4), carries a new UUID as its control ID and declares version `2.5`
@@ -235,6 +252,10 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
 
 - HL7 messages are accepted over HTTP only; there is no MLLP transport.
 - Only `ADT^A04` and `ADT^A08`; other ADT events and message types are rejected.
+- MSH-11 (processing ID), MSH-18 (character set), `EVN` and `PV1` are not read. A training
+  or test message is applied like a production one, and no visit information is kept.
+- Messages are applied in arrival order. A late `ADT^A08` can overwrite a newer update.
+- A repeated sender and control ID is answered as a duplicate even if the content differs.
 - MSH-12 must be exactly `2.5` (P4-M2). ACKs always declare version `2.5`.
 - **Compatibility change (P4-M2).** Messages that were previously accepted with another MSH-12
   value, or with none, are now rejected with HTTP 400 and an AR acknowledgement. Senders that
@@ -246,7 +267,6 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
   every field. A trailing space at the end of the MSH line is therefore removed before the check.
   Leading whitespace is rejected.
 - This is a local version policy for the implemented ADT A04/A08 subset, not HL7 v2 conformance.
-- HL7 patient writes do not create audit events.
 - FHIR is JSON only, read and search only, for three resource types.
 
 - Bundle `link` URLs are relative.

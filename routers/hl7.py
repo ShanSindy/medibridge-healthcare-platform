@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from auth_dependencies import get_current_user, require_permission
+from db_errors import retryable_unavailability
 from hl7_ack import generate_hl7_ack
 from hl7_parser import parse_hl7_message
 from hl7_service import register_patient_from_hl7, update_patient_from_hl7
@@ -40,7 +41,11 @@ async def receive_hl7_adt(
     if content_type != "text/plain":
         raise HTTPException(status_code=415, detail="Content-Type must be text/plain.")
 
-    raw_message = (await request.body()).decode("utf-8", errors="replace")
+    try:
+        raw_message = (await request.body()).decode("utf-8")
+    except UnicodeDecodeError:
+        # Replacing undecodable bytes would silently alter names and identifiers.
+        raise HTTPException(status_code=400, detail="HL7 message must be valid UTF-8.") from None
 
     wants_hl7_ack = "application/hl7-v2" in request.headers.get("accept", "").lower()
 
@@ -69,14 +74,21 @@ async def receive_hl7_adt(
 
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    except Exception:
+    except Exception as exc:
         if wants_hl7_ack and "segments" in locals():
-            ack = generate_hl7_ack(
-                segments,
-                acknowledgment_code="AE",
-                error_message="Internal application processing error",
+            status_code, headers = 500, None
+            error_message = "Internal application processing error"
+            # Nothing was committed and the sender may resend: say so as the JSON path does.
+            if retryable_unavailability(exc) is not None:
+                status_code, headers = 503, {"Retry-After": "10"}
+                error_message = "Service temporarily unavailable"
+            ack = generate_hl7_ack(segments, acknowledgment_code="AE", error_message=error_message)
+            return Response(
+                content=ack,
+                media_type="application/hl7-v2",
+                status_code=status_code,
+                headers=headers,
             )
-            return Response(content=ack, media_type="application/hl7-v2", status_code=500)
 
         raise
 
