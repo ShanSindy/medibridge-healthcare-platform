@@ -1,7 +1,16 @@
 # ADR 0006: Source-scoped patient identity and durable message processing
 
-**Status:** proposed (2026-12-26). Nothing in this record is implemented. It reopens application feature
-work that the roadmap froze on 2026-12-10, so accepting it is also a decision to lift that freeze.
+**Status:** accepted as an architecture direction (maintainer decision, 2026-12-27). Nothing in this record
+is implemented by it, and the details marked "to be validated" are proposals until the implementing change
+has been reviewed.
+
+| Accepted | To be validated during implementation |
+|---|---|
+| The 2026-12-10 feature freeze is lifted for controlled, staged development | How trusted interface configuration names an assigning authority and namespace |
+| Patient identifiers are scoped to a source | Schema, constraints and migration for identity and reconciliation |
+| Unscoped identifiers are not assigned a source automatically, ignored or merged | Message statuses, retention periods and payload access |
+| An ambiguous identifier stops patient creation and change until reconciled | The ordering rule for late updates |
+| PostgreSQL first: scoped identity, then a message store, then an outbox; no new broker | Outbox leases, retry schedule and dead-letter handling |
 
 ## Context
 
@@ -19,30 +28,35 @@ transaction, answer. That is simple and atomic, and it has these limits.
 5. **There is no destination.** Nothing is transformed, routed or delivered onward, so retry, dead-letter
    and delivery states would have nothing to act on.
 
-## Decision 1: scope identifiers by assigning authority
+## Decision 1: scope identifiers to a trusted source
 
-Recommended:
+Accepted:
 
-- The authority is PID-3.4 (namespace ID, else universal ID) of the chosen identifier; when PID-3.4 is
-  empty, the sending facility (MSH-4). Values are compared exactly.
-- The identifier system becomes `https://medibridge.example.org/mrn/<percent-encoded authority>`.
-- No automatic matching or merging on name or date of birth.
+- An identifier is a value within a namespace. Identical values in different namespaces are different
+  identifiers.
+- No automatic matching or merging on name, date of birth or matching identifier text.
+- Identifiers already stored without a source stay as they are. A message whose value exists only unscoped
+  is not applied, and no second patient is created for it, until an authorized person reconciles the
+  identifier, with the previous state, actor, time and reason recorded.
 
-Open question: what to do with identifiers already stored without an authority.
+To be validated:
 
-| Option | Effect | Risk |
-|---|---|---|
-| **A. Refuse and investigate** (recommended) | A scoped message whose value exists only unscoped is rejected | Previously registered patients cannot be updated over HL7 until someone assigns their authority, which needs a reconciliation tool |
-| B. Backfill with one configured authority | Existing rows are moved to that authority by a migration | Wrong wherever more than one facility already contributed |
-| C. Ignore unscoped rows | A scoped `ADT^A04` creates a new patient | Duplicate patient records |
+- The namespace comes from configuration an operator controls, bound to the authenticated sender. Message
+  fields (MSH-3, MSH-4, PID-3.4) are claims checked against that configuration; they do not by themselves
+  choose a namespace. A sending application or facility is not assumed to be an assigning authority.
+- Each namespace has its own identifier system URI, which is what FHIR `Patient.identifier.system` reports.
 
-A duplicate or a rejection can be repaired; an update applied to the wrong patient may not be noticed.
-This changes the FHIR `Patient.identifier.system` value and the synthetic data generators, so it needs
-approval before work starts.
+| Alternative for unscoped identifiers | Why not |
+|---|---|
+| Backfill them with one configured source | Wrong wherever more than one source already contributed |
+| Ignore them | A scoped `ADT^A04` creates a duplicate patient |
+
+A rejection can be repaired; an update applied to the wrong patient may not be noticed. The cost is that
+previously registered patients cannot be updated over HL7 until reconciled.
 
 ## Decision 2: an inbound message store in PostgreSQL
 
-Record every authenticated message before processing it: source, control ID, type, digest, status,
+Proposed: record authenticated, size-bounded messages before processing them: source, control ID, type, digest, status,
 attempt count, error class and timestamps, with one history row per status change.
 
 | Status | Meaning | Next |
