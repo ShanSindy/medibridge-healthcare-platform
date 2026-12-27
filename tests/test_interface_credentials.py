@@ -12,11 +12,13 @@ import hl7_sources
 import identity_service
 import interface_credentials
 import main
+import message_store
 import token_service
 import user_service
 from identity_service import ConfigurationRefused
 from tests.identity_helpers import account, message, rows, two_sources
 from tests.pg_helpers import verified_connection
+from tests.test_api_contract import CONTRACT, INTERFACE, PROBES, PUBLIC
 
 PATIENTS = "SELECT count(*) FROM patients"
 PATH = "/hl7/interface/adt"
@@ -158,6 +160,69 @@ def test_the_secret_of_one_key_does_not_work_with_another(users):
     assert interface_credentials.authenticate(f"Interface {first}") is not None
 
 
+def _change_role(disposable_database):
+    with verified_connection(disposable_database) as conn:
+        conn.execute("UPDATE users SET role = 'viewer' WHERE username = 'north.feed'")
+
+
+@pytest.mark.parametrize(
+    "stop",
+    [
+        lambda _: interface_credentials.revoke(
+            interface_credentials.list_credentials()[0]["key_id"]
+        ),
+        _expire,
+        _deactivate_account,
+        _change_role,
+    ],
+    ids=["revoked", "expired", "account-deactivated", "role-removed"],
+)
+def test_a_request_already_authenticated_is_refused_if_the_credential_stops(
+    users, client, disposable_database, monkeypatch, stop
+):
+    credential = interface_credentials.issue("APP", "NORTH")
+    receive = message_store.receive
+
+    def stop_then_receive(*args):
+        # After authentication, as while a slow body is still arriving.
+        stop(disposable_database)
+        return receive(*args)
+
+    monkeypatch.setattr(message_store, "receive", stop_then_receive)
+
+    response = client.post(PATH, content=message(), headers=header(credential))
+
+    assert response.status_code == 403
+    assert rows(disposable_database, PATIENTS) == [(0,)]
+
+
+def test_a_removed_role_stops_the_credential_at_authentication(users, disposable_database):
+    credential = interface_credentials.issue("APP", "NORTH")
+    _change_role(disposable_database)
+
+    assert interface_credentials.authenticate(f"Interface {credential}") is None
+
+
+def test_every_other_protected_route_refuses_it(users, client):
+    credential = interface_credentials.issue("APP", "NORTH")
+    checked = 0
+    for method, path, _, _, access, *_ in CONTRACT:
+        if access in (PUBLIC, INTERFACE):
+            continue
+        url, kwargs, _ = PROBES[(method, path)]
+        for scheme in ("Interface", "Bearer"):
+            headers = {"Authorization": f"{scheme} {credential}"}
+            response = client.request(
+                method,
+                url,
+                headers=headers,
+                **{name: value for name, value in kwargs.items() if name != "headers"},
+            )
+            assert response.status_code == 401, (method, path, scheme)
+        checked += 1
+    assert checked > 25
+
+
 def test_rotation_keeps_at_most_two_usable(users):
     interface_credentials.issue("APP", "NORTH")
     interface_credentials.issue("APP", "NORTH")
@@ -171,10 +236,12 @@ def test_rotation_keeps_at_most_two_usable(users):
 
 def test_requiring_the_credential_refuses_the_account_token(users, client, disposable_database):
     north = users[0]
+    with pytest.raises(ConfigurationRefused, match="locked out"):
+        interface_credentials.require_credential("APP", "NORTH", True)
+    credential = interface_credentials.issue("APP", "NORTH")
     interface_credentials.require_credential("APP", "NORTH", True)
 
     assert client.post("/hl7/adt", content=message(), headers=user_header(north)).status_code == 403
-    credential = interface_credentials.issue("APP", "NORTH")
     assert client.post(PATH, content=message(), headers=header(credential)).status_code == 200
 
     interface_credentials.require_credential("APP", "NORTH", False)

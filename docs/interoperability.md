@@ -189,8 +189,16 @@ python hl7_sources.py --database medibridge require-credential --application LAB
 - It lasts 1 to 365 days (90 by default). Two may be usable at once, so rotate by issuing the new one,
   switching the sender, then revoking the old one.
 - It stops working when expired or revoked, or when the interface or its owning account is
-  deactivated. Every failure is the same `401`, not an acknowledgment; nothing is stored.
-- The owning account is used for attribution. An account with a credential has exactly one interface.
+  deactivated or the account loses `patients:write`. Every failure to authenticate is the same `401`,
+  not an acknowledgment, and nothing is stored. A request already being received is checked again
+  before anything is applied, and refused with `403`.
+- **Revoke a leaked credential.** Deactivating its account or interface only pauses it: reactivating
+  brings it back.
+- The owning account is used for attribution, and audit events do not say whether a message came with
+  a credential or an account token. An account that has ever had a credential takes no second interface.
+- It reads nothing, but answers still tell the sender whether an MRN is known (`already_exists`, "MRN
+  not found", `409`). Identity is per namespace: an interface sharing a namespace with another can
+  update that one's patients.
 
 **Moving an existing sender:** give it its own account if it shares one; issue a credential; point the
 sender at `/hl7/interface/adt`; then `require-credential`, after which `/hl7/adt` refuses its messages

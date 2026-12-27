@@ -64,14 +64,14 @@ async def receive_interface_hl7_adt(
     request: Request,
     principal: dict = Depends(interface_principal),
 ):
-    result = await _receive(request, principal["user_id"], principal["interface_id"])
+    result = await _receive(request, principal["user_id"], principal)
     # An interface has no business with internal record numbers.
     if isinstance(result, dict):
         result.pop("patient_id", None)
     return result
 
 
-async def _receive(request: Request, actor_id: int, interface_id: int | None = None):
+async def _receive(request: Request, actor_id: int, credential: dict | None = None):
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
 
     if content_type != "text/plain":
@@ -79,7 +79,8 @@ async def _receive(request: Request, actor_id: int, interface_id: int | None = N
 
     body = await request.body()
     # Passed on only when set, so an account submission calls the service as before.
-    bound = {} if interface_id is None else {"interface_id": interface_id}
+    bound = {} if credential is None else {"credential": credential}
+    route = "/hl7/adt" if credential is None else "/hl7/interface/adt"
     try:
         raw_message = body.decode("utf-8")
     except UnicodeDecodeError:
@@ -158,7 +159,7 @@ async def _receive(request: Request, actor_id: int, interface_id: int | None = N
             reason = retryable_unavailability(exc)
             if reason is not None:
                 ERROR_LOGGER.warning(
-                    "database unavailable reason=%s method=POST route=/hl7/adt", reason
+                    "database unavailable reason=%s method=POST route=%s", reason, route
                 )
                 status_code = 503
                 headers = {"Retry-After": str(RETRY_AFTER_SECONDS[reason])}

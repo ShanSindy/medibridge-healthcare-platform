@@ -15,7 +15,8 @@ from sqlalchemy import column, func, insert, select, table, update
 
 from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
-from identity_service import INTERFACES, USERS, ConfigurationRefused
+from identity_service import INTERFACES, USERS, ConfigurationRefused, SourceNotAuthorized
+from permissions import get_allowed_roles
 
 SCHEME = "Interface"
 DEFAULT_DAYS = 90
@@ -42,7 +43,11 @@ def _digest(secret: str) -> str:
 
 
 def _usable():
-    return (CREDENTIALS.c.revoked_at.is_(None), CREDENTIALS.c.expires_at > func.now())
+    return (CREDENTIALS.c.revoked_at.is_(None), CREDENTIALS.c.expires_at > func.clock_timestamp())
+
+
+def _owner_may_send():
+    return (USERS.c.is_active, USERS.c.role.in_(get_allowed_roles("patients:write")))
 
 
 def authenticate(authorization: str | None) -> dict | None:
@@ -59,20 +64,43 @@ def authenticate(authorization: str | None) -> dict | None:
         return None
     credentials, interfaces = CREDENTIALS.c, INTERFACES.c
     query = (
-        select(credentials.secret_sha256, interfaces.id, interfaces.user_id)
+        select(
+            credentials.secret_sha256,
+            credentials.id.label("credential_id"),
+            interfaces.id,
+            interfaces.user_id,
+        )
         .select_from(
             CREDENTIALS.join(INTERFACES, credentials.interface_id == interfaces.id).join(
                 USERS, interfaces.user_id == USERS.c.id
             )
         )
-        .where(credentials.key_id == key_id, *_usable(), interfaces.is_active, USERS.c.is_active)
+        .where(credentials.key_id == key_id, *_usable(), interfaces.is_active, *_owner_may_send())
     )
     with read_only_connection() as conn:
         found = conn.execute(query).first()
     expected = found.secret_sha256 if found else "0" * 64
     if not hmac.compare_digest(_digest(secret), expected) or found is None:
         return None
-    return {"interface_id": found.id, "user_id": found.user_id}
+    return {
+        "interface_id": found.id,
+        "user_id": found.user_id,
+        "credential_id": found.credential_id,
+    }
+
+
+def confirm(conn, principal: dict) -> None:
+    """
+    Checks the credential again on the message's own transaction, and holds its row and the
+    account's until that commits. Authentication happened before the body was read, so it may
+    have been revoked, expired or its account deactivated since: then SourceNotAuthorized.
+    """
+    for statement in (
+        select(CREDENTIALS.c.id).where(CREDENTIALS.c.id == principal["credential_id"], *_usable()),
+        select(USERS.c.id).where(USERS.c.id == principal["user_id"], *_owner_may_send()),
+    ):
+        if conn.execute(statement.with_for_update(read=True)).first() is None:
+            raise SourceNotAuthorized("This sender is not configured for the submitting account.")
 
 
 def _interface(conn, application: str, facility: str):
@@ -161,6 +189,11 @@ def require_credential(application: str, facility: str, required: bool) -> None:
     """Whether the interface's messages are refused from account tokens."""
     with write_transaction() as conn:
         interface = _interface(conn, application, facility)
+        usable = select(CREDENTIALS.c.id).where(
+            CREDENTIALS.c.interface_id == interface.id, *_usable()
+        )
+        if required and conn.execute(usable.limit(1)).first() is None:
+            raise ConfigurationRefused("Issue a credential first: the sender would be locked out.")
         conn.execute(
             update(INTERFACES)
             .where(INTERFACES.c.id == interface.id)
@@ -177,6 +210,7 @@ def list_credentials() -> list[dict]:
         select(
             interfaces.sending_application,
             interfaces.sending_facility,
+            credentials.id,
             credentials.key_id,
             credentials.expires_at,
             credentials.revoked_at,
