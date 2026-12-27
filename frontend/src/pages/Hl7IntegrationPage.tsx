@@ -111,7 +111,7 @@ function Hl7Examples() {
           description="Synthetic example for illustration — not a real patient."
           className="lg:col-span-3"
         >
-          <CodeBlock label="HL7 v2.5.1 (pipe-delimited, educational example)" code={HL7_EXAMPLE_MESSAGE} />
+          <CodeBlock label="HL7 v2.5 (pipe-delimited, educational example)" code={HL7_EXAMPLE_MESSAGE} />
           <SegmentBreakdown message={HL7_EXAMPLE_MESSAGE} />
         </Card>
       </div>

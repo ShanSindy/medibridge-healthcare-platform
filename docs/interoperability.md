@@ -56,17 +56,17 @@ letters or digits. Segments other than `MSH` and `PID` are not read.
 | MSH-9 | Message type | `ADT^A04` or `ADT^A08`, optionally followed by the message structure `^ADT_A01` |
 | MSH-10 | Message control ID | Required, at most 199 characters; part of the duplicate key |
 | MSH-12 | Version | **Checked**: must be exactly `2.5`. Missing, empty, malformed or any other version is rejected with AR (P4-M2). |
-| PID-3 | MRN | Required, at most 100 characters. With one repetition, its ID number is used; with several, exactly one distinct ID number must have type `MR` (CX.5), otherwise the message is rejected. Stored with system `https://medibridge.example.org/mrn`; the assigning authority is ignored and other identifiers are not stored |
+| PID-3 | MRN | Required, at most 100 characters. With one repetition, its ID number is used if its type (CX.5) is empty, `MR` or `PI`; with several, exactly one distinct ID number must have type `MR` (CX.5), otherwise the message is rejected. Stored with system `https://medibridge.example.org/mrn`; the assigning authority is ignored and other identifiers are not stored |
 | PID-5 | Name | `family^given` of the first repetition, both required, at most 100 characters each. The surname is the first subcomponent of `family`; later components are not stored |
 | PID-7 | Date of birth | Exactly `YYYYMMDD`, a real date (no time component) and not in the future |
-| PID-8 | Gender | `M`, `F`, `O`, `U` (case-insensitive) → `male`, `female`, `other`, `unknown`; any other value and `""` become `unknown`. Empty: see below |
+| PID-8 | Gender | First component. `M`, `F`, `O` → `male`, `female`, `other`; `U`, `A`, `N` and `""` → `unknown` (case-insensitive); any other value is rejected. Empty or omitted: see below |
 
 **Escape sequences.** In the MRN and name, `\F\`, `\S\`, `\T\`, `\R\` and `\E\` are decoded.
 Any other or unterminated escape sequence, an unescaped subcomponent separator in the MRN
 or given name, and control characters are rejected rather than stored altered.
 
 **Empty and null values.** An empty field means "not sent"; `""` means "delete". An
-`ADT^A08` with an empty PID-8 keeps the stored gender, and one with `""` sets it to
+`ADT^A08` with an empty or omitted PID-8 keeps the stored gender, and one with `""` sets it to
 `unknown`. An `ADT^A04` with an empty PID-8 stores `unknown`. `""` in a required field is
 treated as missing.
 
@@ -92,7 +92,7 @@ one `patient.create` or `patient.update` audit event in the same transaction.
 
 Patient identity for HL7 is the pair (system, value) in `patient_identifiers`, protected by
 the `unique_patient_identifier` constraint. The system is always the constant
-`https://medibridge.example.org/mrn` and the value is the first component of PID-3; the
+`https://medibridge.example.org/mrn` and the value is the MRN chosen from PID-3 as above; the
 assigning authority is not part of the identity, so the same MRN from two authorities is
 treated as one patient.
 
@@ -252,6 +252,13 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
 
 - HL7 messages are accepted over HTTP only; there is no MLLP transport.
 - Only `ADT^A04` and `ADT^A08`; other ADT events and message types are rejected.
+- **Compatibility change (2026-12-26).** The MRN is now read by identifier type and with escapes
+  decoded. A patient registered earlier from a repeating PID-3 or an escaped MRN may be stored
+  under a different value; an `ADT^A08` then reports the MRN as not found and an `ADT^A04` creates a
+  second patient. To find such rows: `SELECT patient_id, value FROM patient_identifiers WHERE
+  system = 'https://medibridge.example.org/mrn' AND (position('~' in value) > 0 OR position(chr(92) in value) > 0);`
+  A value taken from the first of several repetitions cannot be found this way.
+- `GET /hl7/messages` filters accept sender values up to 100 characters; intake accepts 227.
 - MSH-11 (processing ID), MSH-18 (character set), `EVN` and `PV1` are not read. A training
   or test message is applied like a production one, and no visit information is kept.
 - Messages are applied in arrival order. A late `ADT^A08` can overwrite a newer update.

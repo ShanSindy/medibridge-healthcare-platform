@@ -115,6 +115,10 @@ def mark_commit_attempted(exc: BaseException) -> None:
         setattr(native, _COMMIT_ATTEMPTED, True)
 
 
+# Seconds a client is asked to wait, by the reason retryable_unavailability() returns.
+RETRY_AFTER_SECONDS = {"pool_exhausted": 5, "database_unreachable": 10}
+
+
 def retryable_unavailability(exc: BaseException) -> str | None:
     """
     "pool_exhausted" or "database_unreachable" when `exc` is an established temporary

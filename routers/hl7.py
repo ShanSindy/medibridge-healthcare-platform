@@ -1,5 +1,6 @@
 """HL7 v2 ADT message intake (A04 registration, A08 update) with optional HL7 ACK responses."""
 
+import logging
 from datetime import datetime
 from typing import Literal
 
@@ -7,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from auth_dependencies import get_current_user, require_permission
-from db_errors import retryable_unavailability
+from db_errors import RETRY_AFTER_SECONDS, retryable_unavailability
 from hl7_ack import generate_hl7_ack
 from hl7_parser import parse_hl7_message
 from hl7_service import register_patient_from_hl7, update_patient_from_hl7
@@ -15,6 +16,7 @@ from hl7_tracking import list_hl7_messages
 from models import HL7MessageList
 
 router = APIRouter()
+ERROR_LOGGER = logging.getLogger("medibridge.errors")
 
 
 @router.post(
@@ -79,8 +81,13 @@ async def receive_hl7_adt(
             status_code, headers = 500, None
             error_message = "Internal application processing error"
             # Nothing was committed and the sender may resend: say so as the JSON path does.
-            if retryable_unavailability(exc) is not None:
-                status_code, headers = 503, {"Retry-After": "10"}
+            reason = retryable_unavailability(exc)
+            if reason is not None:
+                ERROR_LOGGER.warning(
+                    "database unavailable reason=%s method=POST route=/hl7/adt", reason
+                )
+                status_code = 503
+                headers = {"Retry-After": str(RETRY_AFTER_SECONDS[reason])}
                 error_message = "Service temporarily unavailable"
             ack = generate_hl7_ack(segments, acknowledgment_code="AE", error_message=error_message)
             return Response(
