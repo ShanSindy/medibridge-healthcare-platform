@@ -36,6 +36,7 @@ def _reset_rate_limits():
 # only, source resolution is stood in: every sender is trusted and its identifiers use one scoped
 # system, so unscoped identifiers still block as they do in production. Source authorization and
 # namespaces are tested with real configuration in test_identity_*.py and the interoperability demo.
+# The stand-in is cleared of the legacy hold, which test_identity_legacy_hold.py covers.
 STAND_IN_SYSTEM = "urn:medibridge:test:any-sender"
 _ANY_SENDER_MODULES = frozenset(
     {
@@ -67,7 +68,9 @@ def _any_sender(request, monkeypatch):
     import hl7_service
     from identity_service import Source
 
-    monkeypatch.setattr(hl7_service, "resolve_source", lambda *args: Source(0, STAND_IN_SYSTEM))
+    monkeypatch.setattr(
+        hl7_service, "resolve_source", lambda *args: Source(0, STAND_IN_SYSTEM, True)
+    )
 
 
 @pytest.hookimpl(trylast=True)

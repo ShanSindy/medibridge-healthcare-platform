@@ -114,6 +114,29 @@ reconciliation before this can be applied."): no patient is created or changed, 
 recorded as processed, and an `hl7.reconciliation_required` audit event names the patient that holds
 the value. Send it again after reconciliation.
 
+**Held senders.** Matching stored text is not enough. An earlier release read the MRN as the first
+component of the whole PID-3 field, so it may have stored another identifier type, several repetitions
+as one text (`AN99~1001`) or an undecoded escape, and the same person's next message need not carry
+that text at all. No rule derives it. So while **any** unscoped identifier remains, a message for an
+MRN its namespace does not hold (an `ADT^A04` or an `ADT^A08`) gets the same HTTP 409, and nobody is
+created. Known MRNs are processed normally.
+
+The hold ends in one of two ways:
+
+- every unscoped identifier has been reconciled; or
+- an operator records, per sender, why none of them can have come from it (it is new, or all its
+  patients have been reconciled). This is an assertion MediBridge cannot check: if it is wrong, that
+  sender can register an existing patient a second time.
+
+```
+python hl7_sources.py --database medibridge confirm-legacy-review --application LAB \
+    --facility NORTH --reason "New feed; never sent to MediBridge before."
+```
+
+`add-interface --no-legacy-identifiers "<reason>"` records the same when the sender is added. A new
+installation has no unscoped identifiers and holds nothing. The demonstration seeders write unscoped
+identifiers, so on a seeded database a sender is held until cleared.
+
 **Reconciliation** (`identity:manage`, administrators):
 
 | Request | Purpose |
@@ -151,7 +174,7 @@ the patient change. JSON results:
 | New A04, MRN not yet known | `{"status": "created", "patient_id": …, "mrn": …}` | Message record, patient, MRN identifier |
 | New A04, MRN already registered | `{"status": "already_exists", "patient_id": …, "mrn": …}` | Message record only; the patient is not changed |
 | New A08, MRN found | `{"status": "updated", "patient_id": …, "mrn": …}` | Message record, patient update |
-| New A08, MRN not found | `400 {"detail": "Cannot update patient: MRN not found."}` | Nothing: the transaction is rolled back |
+| New A08, MRN not found (and the sender is not [held](#patient-identity)) | `400 {"detail": "Cannot update patient: MRN not found."}` | Nothing: the transaction is rolled back |
 | Same sender and control ID as an earlier processed message, same content | `{"status": "duplicate", "mrn": …, "message_control_id": …}` | Nothing |
 | Same sender and control ID, different content | `409 {"detail": "Message control ID was already used for a different message."}` | One `hl7.control_id_conflict` audit event; no patient or tracking change |
 | Validation error | `400 {"detail": "<reason>"}` | Nothing |
@@ -387,8 +410,9 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
 - Only `ADT^A04` and `ADT^A08`; other ADT events and message types are rejected.
 - **Compatibility change (2026-12-26).** The MRN is now read by identifier type and with escapes
   decoded. A patient registered earlier from a repeating PID-3 or an escaped MRN may be stored
-  under a different value; an `ADT^A08` then reports the MRN as not found and an `ADT^A04` creates a
-  second patient. To find such rows: `SELECT patient_id, value FROM patient_identifiers WHERE
+  under a different value. Since the identity change that does not register a second patient: a sender
+  is [held](#patient-identity) until those identifiers are reconciled or an operator clears it. To find
+  rows that need care: `SELECT patient_id, value FROM patient_identifiers WHERE
   system = 'https://medibridge.example.org/mrn' AND (position('~' in value) > 0 OR position(chr(92) in value) > 0 OR position('&' in value) > 0);`
   The rows are candidates: a correctly decoded value can contain these characters too. A value taken from the first of several repetitions cannot be found this way.
 - **Newly refused, accepted or read differently (2026-12-26).** See

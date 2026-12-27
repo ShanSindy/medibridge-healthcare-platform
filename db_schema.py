@@ -282,6 +282,7 @@ def _identity_tables(metadata: MetaData) -> None:
         Column("assigning_authority", String(227)),
         Column("allow_missing_authority", Boolean, nullable=False, server_default=text("FALSE")),
         Column("is_active", Boolean, nullable=False, server_default=text("TRUE")),
+        Column("legacy_review_note", String(500)),
         created_at(),
         PrimaryKeyConstraint("id", name="hl7_interfaces_pkey"),
         UniqueConstraint(

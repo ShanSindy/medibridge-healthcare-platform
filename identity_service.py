@@ -36,6 +36,7 @@ INTERFACES = table(
     column("assigning_authority"),
     column("allow_missing_authority"),
     column("is_active"),
+    column("legacy_review_note"),
 )
 RECONCILIATIONS = table(
     "identity_reconciliations",
@@ -65,9 +66,10 @@ class SourceNotAuthorized(ValueError):
 
 
 class ReconciliationRequired(Exception):
-    """The MRN exists only unscoped: whose it is cannot be decided automatically."""
+    """Whose record this is cannot be decided automatically. `patient_id` is the record the
+    message's MRN may belong to, or None when no particular one can be named."""
 
-    def __init__(self, patient_id: int):
+    def __init__(self, patient_id: int | None = None):
         super().__init__("Patient identity requires reconciliation before this can be applied.")
         self.patient_id = patient_id
 
@@ -84,6 +86,7 @@ class ReconciliationRefused(Exception):
 class Source:
     interface_id: int
     system: str
+    legacy_reviewed: bool
 
 
 def resolve_source(conn, metadata: dict, authority: str | None, actor_id: int | None) -> Source:
@@ -99,6 +102,7 @@ def resolve_source(conn, metadata: dict, authority: str | None, actor_id: int | 
             interfaces.assigning_authority,
             interfaces.allow_missing_authority,
             namespaces.system,
+            interfaces.legacy_review_note,
         )
         .select_from(INTERFACES.join(NAMESPACES, interfaces.namespace_id == namespaces.id))
         .where(
@@ -120,13 +124,32 @@ def resolve_source(conn, metadata: dict, authority: str | None, actor_id: int | 
     if row is None:
         raise SourceNotAuthorized("This sender is not configured for the submitting account.")
 
-    interface_id, expected_authority, allow_missing, system = row
+    interface_id, expected_authority, allow_missing, system, review_note = row
     if authority is None:
         if not allow_missing:
             raise SourceNotAuthorized("PID-3 must name the assigning authority of the MRN.")
     elif authority != expected_authority:
         raise SourceNotAuthorized("PID-3 names an assigning authority this sender may not use.")
-    return Source(interface_id, system)
+    return Source(interface_id, system, review_note is not None)
+
+
+def require_legacy_review(conn, source: Source) -> None:
+    """
+    For a message whose MRN the namespace does not hold. An earlier release may have stored
+    the same person under another text (another PID-3 repetition, or a message shaped
+    differently then), which no rule can derive from this message. So while any unscoped
+    identifier remains, a sender is taken as possibly behind one of them, until an operator
+    records that it is not.
+    """
+    if source.legacy_reviewed:
+        return
+    unscoped = conn.execute(
+        select(PATIENT_IDENTIFIERS.c.id)
+        .where(PATIENT_IDENTIFIERS.c.system == UNSCOPED_MRN_SYSTEM)
+        .limit(1)
+    ).first()
+    if unscoped is not None:
+        raise ReconciliationRequired()
 
 
 def patient_id_for_mrn(
@@ -216,8 +239,11 @@ def add_interface(
     namespace: str,
     assigning_authority: str | None = None,
     allow_missing_authority: bool = False,
+    legacy_review_note: str | None = None,
 ) -> int:
     """Binds a sender to the account that submits for it and to the namespace of its MRNs."""
+    if legacy_review_note is not None:
+        legacy_review_note = _review_note(legacy_review_note)
     for value in (application, facility, assigning_authority):
         if value is not None and (not value or value != value.strip() or len(value) > 227):
             raise ConfigurationRefused("Sender values must be 1 to 227 characters, untrimmed.")
@@ -248,6 +274,7 @@ def add_interface(
                     namespace_id=namespace_id,
                     assigning_authority=assigning_authority,
                     allow_missing_authority=allow_missing_authority,
+                    legacy_review_note=legacy_review_note,
                 )
                 .returning(INTERFACES.c.id)
             ).scalar_one()
@@ -257,6 +284,34 @@ def add_interface(
             raise
         raise ConfigurationRefused("That sending application and facility exist already.") from None
     return interface_id
+
+
+def _review_note(note: str) -> str:
+    note = note.strip()
+    if not MIN_REASON_LENGTH <= len(note) <= MAX_REASON_LENGTH or not note.isprintable():
+        raise ConfigurationRefused(
+            f"A reason of {MIN_REASON_LENGTH} to {MAX_REASON_LENGTH} printable characters "
+            "is required."
+        )
+    return note
+
+
+def confirm_legacy_review(application: str, facility: str, note: str) -> None:
+    """Records that no unscoped identifier came from this sender, so it may register."""
+    note = _review_note(note)
+    with write_transaction() as conn:
+        interface_id = conn.execute(
+            update(INTERFACES)
+            .where(
+                INTERFACES.c.sending_application == application,
+                INTERFACES.c.sending_facility == facility,
+            )
+            .values(legacy_review_note=note)
+            .returning(INTERFACES.c.id)
+        ).scalar_one_or_none()
+        if interface_id is None:
+            raise ConfigurationRefused("No such interface.")
+        _configuration_event(conn, "identity.legacy_review", "hl7_interface", interface_id)
 
 
 def set_interface_active(application: str, facility: str, active: bool) -> None:
@@ -287,6 +342,7 @@ def list_interfaces() -> list[dict]:
             interfaces.assigning_authority,
             interfaces.allow_missing_authority,
             interfaces.is_active,
+            interfaces.legacy_review_note,
         )
         .select_from(
             INTERFACES.join(NAMESPACES, interfaces.namespace_id == namespaces.id).join(

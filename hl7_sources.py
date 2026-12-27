@@ -38,6 +38,18 @@ def build_parser() -> argparse.ArgumentParser:
     interface.add_argument("--namespace", required=True, help="namespace code")
     interface.add_argument("--assigning-authority", help="exact PID-3.4 the sender may state")
     interface.add_argument("--allow-missing-authority", action="store_true")
+    interface.add_argument(
+        "--no-legacy-identifiers",
+        metavar="REASON",
+        help="why no unscoped identifier can have come from this sender",
+    )
+
+    review = commands.add_parser(
+        "confirm-legacy-review", help="let a sender register despite unscoped identifiers"
+    )
+    review.add_argument("--application", required=True)
+    review.add_argument("--facility", required=True)
+    review.add_argument("--reason", required=True)
 
     for name in ("activate-interface", "deactivate-interface"):
         toggle = commands.add_parser(name)
@@ -65,7 +77,10 @@ def main(argv=None) -> int:
                 namespace=args.namespace,
                 assigning_authority=args.assigning_authority,
                 allow_missing_authority=args.allow_missing_authority,
+                legacy_review_note=args.no_legacy_identifiers,
             )
+        elif args.command == "confirm-legacy-review":
+            identity_service.confirm_legacy_review(args.application, args.facility, args.reason)
         elif args.command == "list":
             for row in identity_service.list_namespaces():
                 print(f"namespace {row['code']!r} {row['system']!r}")

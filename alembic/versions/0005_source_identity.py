@@ -70,6 +70,8 @@ def upgrade() -> None:
             "allow_missing_authority", sa.Boolean(), nullable=False, server_default=sa.text("FALSE")
         ),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("TRUE")),
+        # Why an operator says no unscoped identifier came from this sender; NULL until then.
+        sa.Column("legacy_review_note", sa.String(500)),
         _created_at(),
         sa.PrimaryKeyConstraint("id", name="hl7_interfaces_pkey"),
         sa.UniqueConstraint(
