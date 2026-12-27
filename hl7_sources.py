@@ -8,7 +8,7 @@ remove old message store records.
         --username north.feed --namespace north --assigning-authority NORTH
     python hl7_sources.py --database NAME deactivate-interface --application LAB --facility NORTH
     python hl7_sources.py --database NAME list
-    python hl7_sources.py --database NAME purge-messages --older-than-days 90
+    python hl7_sources.py --database NAME purge-messages --older-than-days 90 [--include-unresolved]
 
 It connects with the DB_* settings, like the application; --database must equal DB_NAME.
 Anyone who can run it can decide which account speaks for which source, so it is for
@@ -51,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     purge = commands.add_parser("purge-messages", help="delete old message store records")
     purge.add_argument("--older-than-days", type=int, required=True)
+    purge.add_argument("--include-unresolved", action="store_true")
     return parser
 
 
@@ -73,10 +74,14 @@ def main(argv=None) -> int:
                 allow_missing_authority=args.allow_missing_authority,
             )
         elif args.command == "purge-messages":
-            if args.older_than_days < 1:
-                print("refused: keep at least one day", file=sys.stderr)
+            if not 1 <= args.older_than_days <= message_store.MAX_PURGE_DAYS:
+                days = message_store.MAX_PURGE_DAYS
+                print(f"refused: keep between 1 and {days} days", file=sys.stderr)
                 return 2
-            print(f"removed {message_store.purge(args.older_than_days)}")
+            removed = message_store.purge(
+                args.older_than_days, include_unresolved=args.include_unresolved
+            )
+            print(f"removed {removed}")
             return 0
         elif args.command == "list":
             for row in identity_service.list_namespaces():

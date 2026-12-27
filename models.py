@@ -391,5 +391,4 @@ class HL7InboundAttempt(BaseModel):
 
 class HL7InboundDetail(HL7InboundItem):
     message_control_id: str
-    payload_sha256: str
     attempts: list[HL7InboundAttempt]

@@ -9,9 +9,10 @@ Lifecycle of one row (one account, sender, control ID and content):
              ├─> quarantined   needs a person: identity reconciliation or a reused control ID
              └─> failed        processing did not complete; the sender may send it again
 
-`received` is committed before processing starts, so it is not a claim of success: a row left
-in it means processing was interrupted. A redelivery counts on the same row and may move any
-status but `processed`. Only metadata is stored, never the payload, so nothing here can be
+`received` is committed before processing starts, so it is not a claim of success: a row left in
+it means processing is running or was interrupted. A redelivery counts on the same row and puts it
+back to `received`, unless it is `processed`. Only metadata is stored, never the
+payload, so nothing here can be
 replayed. Failures before authentication, over the size limit, or while the database cannot be
 written leave no row.
 """
@@ -21,7 +22,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import column, delete, func, insert, select, table, update
+from sqlalchemy import case, column, delete, func, insert, select, table, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 
 from audit import log_audit_event
@@ -75,6 +76,10 @@ _SENDER_FIELDS = ("sending_application", "sending_facility", "message_control_id
 MAX_ATTEMPT_ROWS = 20
 # Rejected records kept per account: a sender of invalid messages cannot grow the store.
 MAX_REJECTED_PER_ACCOUNT = 1000
+# Records deleted per purge transaction, so a large purge stays within the statement timeout.
+PURGE_BATCH = 5000
+MAX_PURGE_DAYS = 36500
+RESOLVED_STATUSES = ("processed", "rejected")
 LOGGER = logging.getLogger("medibridge.hl7")
 
 
@@ -117,9 +122,13 @@ def receive(user_id: int, raw: str | None, body: bytes) -> int:
             )
         ).scalar_one_or_none()
         statement = upsert(MESSAGES).values(correlation_id=uuid4(), **values)
+        done = MESSAGES.c.status == "processed"
         statement = statement.on_conflict_do_update(
             index_elements=list(_KEY),
             set_={
+                # This delivery has no outcome yet; the attempt rows keep the earlier ones.
+                "status": case((done, MESSAGES.c.status), else_="received"),
+                "error_code": case((done, MESSAGES.c.error_code), else_=None),
                 "attempt_count": MESSAGES.c.attempt_count + 1,
                 "last_received_at": func.current_timestamp(),
                 "interface_id": statement.excluded.interface_id,
@@ -134,6 +143,12 @@ def mark(conn, message_id: int, status: str, error_code: str | None = None) -> N
     later refused delivery of the same content is kept as an attempt only.
     """
     messages = MESSAGES.c
+    found = conn.execute(
+        select(messages.id).where(messages.id == message_id).with_for_update()
+    ).first()
+    if found is None:
+        # Removed meanwhile by the cap or a purge: the message's own outcome still stands.
+        return
     statement = update(MESSAGES).where(messages.id == message_id)
     if status != "processed":
         statement = statement.where(messages.status != "processed")
@@ -147,15 +162,26 @@ def mark(conn, message_id: int, status: str, error_code: str | None = None) -> N
         )
 
 
-def _drop_old_rejections(conn, user_id: int) -> None:
+def _drop_old_rejections(user_id: int) -> None:
+    """
+    Removes the rejected records refused longest ago beyond the cap, in a transaction of its
+    own. Rows someone else holds are left for the next time, so evictions cannot deadlock.
+    """
     messages = MESSAGES.c
-    kept = (
-        select(messages.id)
-        .where(messages.user_id == user_id, messages.status == "rejected")
-        .order_by(messages.id.desc())
-        .offset(MAX_REJECTED_PER_ACCOUNT)
-    )
-    conn.execute(delete(MESSAGES).where(messages.id.in_(kept)))
+    refused = (messages.user_id == user_id, messages.status == "rejected")
+    with write_transaction() as conn:
+        excess = conn.execute(
+            select(messages.id)
+            .where(*refused)
+            .order_by(messages.last_received_at.desc(), messages.id.desc())
+            .offset(MAX_REJECTED_PER_ACCOUNT)
+        ).scalars()
+        unused = (
+            select(messages.id)
+            .where(messages.id.in_(list(excess)), *refused)
+            .with_for_update(skip_locked=True)
+        )
+        conn.execute(delete(MESSAGES).where(messages.id.in_(unused)))
 
 
 def record_outcome(
@@ -176,14 +202,14 @@ def record_outcome(
             message_id = receive(user_id, raw, body)
         with write_transaction() as conn:
             mark(conn, message_id, status, error_code)
-            if status == "rejected":
-                _drop_old_rejections(conn, user_id)
+        if status == "rejected":
+            _drop_old_rejections(user_id)
     except Exception as exc:  # the answer already decided must still be sent
         LOGGER.warning("could not record an HL7 message outcome: %s", type(exc).__name__)
 
 
 def list_messages(limit: int, offset: int, status: str | None = None) -> list[dict]:
-    """Newest first. No control ID, digest or anything from the payload."""
+    """Newest first. No control ID or digest; of the message, only the sender fields and type."""
     messages = MESSAGES.c
     names = (
         "id",
@@ -214,7 +240,8 @@ def list_messages(limit: int, offset: int, status: str | None = None) -> list[di
 def get_message(message_id: int) -> dict | None:
     """One record with its control ID and attempt history."""
     messages, attempts = MESSAGES.c, ATTEMPTS.c
-    columns = [messages[c.name] for c in MESSAGES.columns if c.name != "user_id"]
+    hidden = ("user_id", "payload_sha256")
+    columns = [messages[c.name] for c in MESSAGES.columns if c.name not in hidden]
     with read_only_connection() as conn:
         row = conn.execute(select(*columns).where(messages.id == message_id)).mappings().first()
         if row is None:
@@ -227,23 +254,32 @@ def get_message(message_id: int) -> dict | None:
         return dict(row) | {"attempts": [dict(item) for item in history]}
 
 
-def purge(older_than_days: int) -> int:
+def purge(older_than_days: int, *, include_unresolved: bool = False) -> int:
     """
-    Deletes records last received more than this many days ago. Duplicate detection does not
-    use them, so deleting them changes nothing about how a message is processed.
+    Deletes processed and rejected records last received more than this many days ago, and
+    with include_unresolved also those still received, quarantined or failed. Duplicate
+    detection does not use them, so deleting them changes nothing about how a message is
+    processed. Each batch commits with its own audit event.
     """
-    if older_than_days < 1:
-        raise ValueError("Keep at least one day.")
-    cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
-    with write_transaction() as conn:
-        removed = conn.execute(
-            delete(MESSAGES).where(MESSAGES.c.last_received_at < cutoff).returning(MESSAGES.c.id)
-        ).all()
-        log_audit_event(
-            action="hl7.inbound_purge",
-            resource_type="hl7_message",
-            outcome="success",
-            details={"source": "operator", "removed": len(removed)},
-            connection=conn,
-        )
-    return len(removed)
+    if not 1 <= older_than_days <= MAX_PURGE_DAYS:
+        raise ValueError(f"Keep at least one day and at most {MAX_PURGE_DAYS}.")
+    messages = MESSAGES.c
+    old = [messages.last_received_at < datetime.now(UTC) - timedelta(days=older_than_days)]
+    if not include_unresolved:
+        old.append(messages.status.in_(RESOLVED_STATUSES))
+    batch = select(messages.id).where(*old).limit(PURGE_BATCH).with_for_update(skip_locked=True)
+    total = 0
+    while True:
+        with write_transaction() as conn:
+            removed = conn.execute(delete(MESSAGES).where(messages.id.in_(batch))).rowcount
+            if removed:
+                log_audit_event(
+                    action="hl7.inbound_purge",
+                    resource_type="hl7_message",
+                    outcome="success",
+                    details={"source": "operator", "removed": removed},
+                    connection=conn,
+                )
+        total += removed
+        if removed < PURGE_BATCH:
+            return total

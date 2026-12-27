@@ -115,11 +115,13 @@ async def receive_hl7_adt(
 
     except Exception as exc:
         unavailable = retryable_unavailability(exc) is not None
-        failed("failed", "database_unavailable" if unavailable else "processing_error")
+        # If the receipt itself could not be stored, a second try would only wait again.
+        if not (unavailable and inbound_id is None):
+            failed("failed", "database_unavailable" if unavailable else "processing_error")
         if wants_hl7_ack and "segments" in locals():
             status_code, headers = 500, None
             error_message = "Internal application processing error"
-            # Nothing was committed and the sender may resend: say so as the JSON path does.
+            # The sender may resend: say so as the JSON path does.
             reason = retryable_unavailability(exc)
             if reason is not None:
                 ERROR_LOGGER.warning(

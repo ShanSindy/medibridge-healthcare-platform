@@ -192,6 +192,71 @@ def test_interrupted_processing_stays_received_and_a_resend_completes_it(
     assert rows(disposable_database, MESSAGES) == [("processed", None, 2, "C1")]
 
 
+def test_an_interrupted_redelivery_shows_as_received(
+    north, client_for, disposable_database, monkeypatch
+):
+    client = client_for(north)
+    update = message(kind="ADT^A08")
+    post(client, update)
+
+    class Interrupted(BaseException):
+        pass
+
+    def interrupt(*args, **kwargs):
+        raise Interrupted
+
+    monkeypatch.setattr(routers.hl7, "update_patient_from_hl7", interrupt)
+    post(client, update)
+
+    assert rows(disposable_database, MESSAGES) == [("received", None, 2, "C1")]
+    assert rows(disposable_database, ATTEMPTS) == [("rejected", "unknown_patient")]
+
+
+def test_the_cap_drops_the_record_refused_longest_ago(
+    north, client_for, disposable_database, monkeypatch
+):
+    monkeypatch.setattr(message_store, "MAX_REJECTED_PER_ACCOUNT", 2)
+    client = client_for(north)
+
+    for control_id in ("A", "B", "A", "C"):
+        post(client, message(control_id=control_id).replace("19800101", "x"))
+
+    assert [row[3] for row in rows(disposable_database, MESSAGES)] == ["A", "C"]
+
+
+def test_a_record_removed_during_processing_does_not_fail_the_message(
+    north, client_for, disposable_database, monkeypatch
+):
+    real = message_store.receive
+
+    def receive_then_lose(*args):
+        message_id = real(*args)
+        with verified_connection(disposable_database) as conn:
+            conn.execute("DELETE FROM hl7_inbound_messages")
+        return message_id
+
+    monkeypatch.setattr(message_store, "receive", receive_then_lose)
+
+    assert post(client_for(north), message()).json()["status"] == "created"
+    assert rows(disposable_database, MESSAGES) == []
+
+
+def test_purge_leaves_unresolved_records_unless_asked(
+    north, client_for, disposable_database, monkeypatch
+):
+    monkeypatch.setattr(message_store, "PURGE_BATCH", 1)
+    client = client_for(north)
+    post(client, message())
+    post(client, message(given="Reused"))
+    post(client, message(control_id="C2").replace("19800101", "x"))
+    with verified_connection(disposable_database) as conn:
+        conn.execute("UPDATE hl7_inbound_messages SET last_received_at = now() - interval '9 days'")
+
+    assert message_store.purge(7) == 2
+    assert [row[0] for row in rows(disposable_database, MESSAGES)] == ["quarantined"]
+    assert message_store.purge(7, include_unresolved=True) == 1
+
+
 def test_an_unrecordable_rejection_is_still_answered(north, client_for, monkeypatch, caplog):
     def unavailable(*args):
         raise psycopg.OperationalError("secret detail")
@@ -287,3 +352,5 @@ def test_purging_old_records_keeps_duplicate_detection(north, client_for, dispos
 def test_purge_keeps_at_least_a_day(disposable_database):
     with pytest.raises(ValueError, match="one day"):
         message_store.purge(0)
+    with pytest.raises(ValueError, match="at most"):
+        message_store.purge(1_000_000)

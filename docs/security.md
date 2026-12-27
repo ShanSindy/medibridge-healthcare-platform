@@ -244,7 +244,7 @@ engineering documentation, not a compliance statement.
   sender put there, so they can contain anything it chose. The digest has the same guessing risk as
   above. Admins read it (`integration:read`); reads are not audited. Removal is the audited
   `purge-messages` operator command; rejected records are capped per account, other statuses are not,
-  and there is no rate limit on authenticated intake.
+  and there is no per-account or HL7-specific rate limit, only the general per-address one.
 
 **Audit retention.** The application does not delete audit events, and it enforces no retention
 period. Rows persist until they are removed through database operations. An operator who needs a

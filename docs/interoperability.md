@@ -243,10 +243,10 @@ record. The record is committed **before** processing starts.
 
 | Status | Meaning | Sending it again |
 |---|---|---|
-| `received` | Stored, with no outcome recorded: processing is running or was interrupted. Not a claim of success | Safe; processes it |
-| `processed` | The patient change (or the decision that none was needed) committed together with this status. Final | Answered as a duplicate |
+| `received` | The latest delivery has no outcome: processing is running or was interrupted. Not a claim of success | Safe; processes it |
+| `processed` | The patient change (or the decision that none was needed) committed together with this status. Final | Answered as a duplicate, while the sender is still configured |
 | `rejected` | Invalid, unsupported or not allowed | Succeeds only if what it depended on changed |
-| `quarantined` | Needs a person: identity reconciliation, or a reused control ID | After reconciliation, processes it |
+| `quarantined` | Needs a person: identity reconciliation, or a reused control ID | Processed after reconciliation; a reused control ID needs a new one |
 | `failed` | Processing did not complete | Safe; processes it |
 
 The store records no delivery to another system, because there is none.
@@ -271,17 +271,22 @@ type, or exceed the size limit, and anything received while the database cannot 
 record cannot be committed, nothing is applied and no success is answered. Recording a refusal is best
 effort: the sender's answer does not depend on it.
 
+One exception: if the connection is lost while the patient change is committing, the answer can be 500
+or 503 although it committed. The record then reads `processed`, and a resend is a duplicate.
+
 **Lost responses.** A sender that gets no answer resends the same message. If the first attempt
 committed, the resend is answered as a duplicate; if not, it is processed. Either way the change is
 applied once.
 
 **Reading it.** `GET /hl7/inbound` (filter `status`) lists records without control ID or digest;
-`GET /hl7/inbound/{id}` adds the control ID and up to 20 attempts. Both are admin only.
+`GET /hl7/inbound/{id}` adds the control ID and up to 20 attempts. Neither returns the digest. Both are admin only.
 
-**Limits and retention.** Rejected records are capped at 1,000 per account, oldest removed first. The
+**Limits and retention.** Rejected records are capped at 1,000 per account, those refused longest
+ago removed first. The
 other statuses have no cap, so an account that keeps sending distinct messages grows the table.
 Nothing expires by itself; an operator removes old records with
-`python hl7_sources.py --database NAME purge-messages --older-than-days N`, which is audited. Duplicate
+`python hl7_sources.py --database NAME purge-messages --older-than-days N`, which is audited. It
+removes `processed` and `rejected` records; add `--include-unresolved` for the others. Duplicate
 detection does not use the store, so purging changes no processing.
 
 **Not provided: replay.** Without the message there is nothing to replay, so recovery is the sender
@@ -516,7 +521,8 @@ The test creates and drops its own disposable database. It does not connect to a
 
 **What it does not demonstrate**
 
-- Rejected messages are not stored or reported as processed. No rejection metrics exist.
+- Rejected messages are never reported as processed; only their metadata is kept (see
+  [Message store](#message-store)). No rejection metrics exist.
 - HL7 tracking records processed messages only.
 - Only version 2.5 is accepted, and the message types are ADT A04 and A08 only.
 - The sender application and facility, which are externally supplied and may be sensitive, appear in
