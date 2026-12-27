@@ -22,6 +22,7 @@ import sys
 from dotenv import load_dotenv
 
 import identity_service
+import interface_credentials
 import message_store
 
 
@@ -60,6 +61,17 @@ def build_parser() -> argparse.ArgumentParser:
         toggle = commands.add_parser(name)
         toggle.add_argument("--application", required=True)
         toggle.add_argument("--facility", required=True)
+
+    issue = commands.add_parser("issue-credential", help="print a new interface credential once")
+    issue.add_argument("--application", required=True)
+    issue.add_argument("--facility", required=True)
+    issue.add_argument("--days", type=int, default=interface_credentials.DEFAULT_DAYS)
+    revoke = commands.add_parser("revoke-credential")
+    revoke.add_argument("--key-id", required=True)
+    for name in ("require-credential", "allow-account-token"):
+        switch = commands.add_parser(name)
+        switch.add_argument("--application", required=True)
+        switch.add_argument("--facility", required=True)
 
     commands.add_parser("list")
 
@@ -101,6 +113,16 @@ def main(argv=None) -> int:
             identity_service.confirm_legacy_review(args.namespace, args.reason)
         elif args.command == "withdraw-legacy-review":
             identity_service.withdraw_legacy_review(args.namespace)
+        elif args.command == "issue-credential":
+            credential = interface_credentials.issue(args.application, args.facility, args.days)
+            print(f"Authorization: {interface_credentials.SCHEME} {credential}")
+            return 0
+        elif args.command == "revoke-credential":
+            interface_credentials.revoke(args.key_id)
+        elif args.command in ("require-credential", "allow-account-token"):
+            interface_credentials.require_credential(
+                args.application, args.facility, args.command == "require-credential"
+            )
         elif args.command == "list":
             for row in identity_service.list_namespaces():
                 note, through = row["legacy_review_note"], row["legacy_reviewed_through"]
@@ -108,6 +130,8 @@ def main(argv=None) -> int:
                     f"namespace {row['code']!r} {row['system']!r} "
                     f"legacy_review={note!r} through_identifier={through}"
                 )
+            for row in interface_credentials.list_credentials():
+                print("credential " + " ".join(f"{name}={value!s}" for name, value in row.items()))
             for row in identity_service.list_interfaces():
                 print("interface " + " ".join(f"{name}={value!r}" for name, value in row.items()))
             return 0

@@ -55,6 +55,7 @@ checked before the request body is validated.
 | PUT | `/appointments/{appointment_id}` | `appointments:write` | 200 |
 | PATCH | `/appointments/{appointment_id}/cancel` | `appointments:write` | 200 |
 | POST | `/hl7/adt` | `patients:write` (admin, clinician) | 200 |
+| POST | `/hl7/interface/adt` | interface credential only, no user token | 200 |
 | GET | `/hl7/messages` | `integration:read` (admin) | 200 |
 | GET | `/identity/namespaces` | `identity:manage` (admin) | 200 |
 | GET | `/identity/unscoped-identifiers` | `identity:manage` (admin) | 200 |
@@ -544,6 +545,8 @@ unbounded text), `message_type` (exactly `ADT^A04` or `ADT^A08`), and `received_
 parameters are ignored. Malformed, naive, equal or inverted bounds and out-of-range values
 return `422`.
 
+
+`POST /hl7/interface/adt` is the same intake for an [interface credential](interoperability.md#interface-credentials).
 
 Messages received, including refused ones, are a separate list: `GET /hl7/inbound`
 (`limit`, `offset`, `status`) and `GET /hl7/inbound/{id}`, both admin only. See

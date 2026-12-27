@@ -86,7 +86,10 @@ backend's access-denied responses.
 An HL7 message is applied only when an operator has bound its sending application and facility to
 the submitting account (`hl7_sources.py`); that binding, not the message, chooses the identifier
 namespace. While identifiers from earlier releases are unreconciled, a sender creates no patient
-unless an operator has recorded why none of them belongs to its namespace's register. There is no interface authentication beyond the account's bearer token: whoever holds it
+unless an operator has recorded why none of them belongs to its namespace's register. An interface can instead be given its own credential (see "Interface credentials" in
+`interoperability.md`), which opens only `POST /hl7/interface/adt`. It reads no records, though its answers reveal whether
+an MRN is known. Someone with the application database role could clear a revocation. Until
+`require-credential` is set, account tokens are still accepted for it. Without a credential there is no interface authentication beyond the account's bearer token: whoever holds it
 can submit as every sender bound to that account, so give each feed its own account. That account
 needs `patients:write`, which also allows reading patients. Identifier reconciliation requires the
 administrator role.
@@ -154,7 +157,7 @@ Every request has a body limit, enforced on the bytes the application actually r
 
 - **Default: 1 MiB** for every route without its own limit.
 - **`POST /auth/login`: 16 KiB.** A login form is small.
-- **`POST /hl7/adt`: 1 MiB.**
+- **`POST /hl7/adt` and `POST /hl7/interface/adt`: 1 MiB.**
 
 A declared `Content-Length` above the limit is refused before the application runs, so no route
 reads the body and nothing is changed. A chunked or undeclared body is counted as it arrives; the

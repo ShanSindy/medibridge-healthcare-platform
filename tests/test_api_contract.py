@@ -27,6 +27,8 @@ from main import app
 ROLES = ("admin", "clinician", "scheduler", "viewer")
 PUBLIC = "PUBLIC"
 AUTHENTICATED = "AUTHENTICATED"
+# An interface credential only; no user token or role reaches it.
+INTERFACE = "interface"
 
 # (method, path, handler/route name, operationId, access, response model,
 #  declared status code (None = default 200), tags, documented success codes)
@@ -440,6 +442,17 @@ CONTRACT = [
         ("HL7 Integration",),
         ["200"],
     ),
+    (
+        "POST",
+        "/hl7/interface/adt",
+        "receive_interface_hl7_adt",
+        "receive_interface_hl7_adt_hl7_interface_adt_post",
+        INTERFACE,
+        None,
+        None,
+        ("HL7 Integration",),
+        ["200"],
+    ),
 ]
 
 # Routes FastAPI adds itself (documentation), kept separate from the API.
@@ -467,6 +480,7 @@ PROBES = {
     ("GET", "/fhir/Patient/{patient_id}"): ("/fhir/Patient/999999", {}, 404),
     ("GET", "/fhir/Patient"): ("/fhir/Patient", {}, 200),
     ("POST", "/hl7/adt"): ("/hl7/adt", {}, 415),
+    ("POST", "/hl7/interface/adt"): ("/hl7/interface/adt", {}, 401),
     ("GET", "/hl7/messages"): ("/hl7/messages", {}, 200),
     ("GET", "/hl7/inbound"): ("/hl7/inbound", {}, 200),
     ("GET", "/hl7/inbound/{message_id}"): ("/hl7/inbound/999999", {}, 404),
@@ -550,8 +564,8 @@ def _contract_id(entry):
 
 def test_contract_table_is_complete_and_unique():
     keys = [(m, p) for m, p, *_ in CONTRACT]
-    assert len(keys) == 39
-    assert len(set(keys)) == 39
+    assert len(keys) == 40
+    assert len(set(keys)) == 40
     assert set(keys) == set(PROBES)
 
 
@@ -563,7 +577,7 @@ def test_framework_routes_are_present_and_separate():
     routes = _effective_routes()
     framework = {(c.path, c.name) for c in routes if not isinstance(c.original_route, APIRoute)}
     assert framework == FRAMEWORK_ROUTES
-    assert len(routes) == 39 + 4
+    assert len(routes) == 40 + 4
 
 
 @pytest.mark.parametrize("entry", CONTRACT, ids=_contract_id)
@@ -603,7 +617,7 @@ def test_authentication_dependency_is_declared_exactly_where_required(entry):
 
     # The dependency must be the very object tests override, so that
     # app.dependency_overrides[get_current_user] keeps working.
-    assert uses_current_user is (access != PUBLIC)
+    assert uses_current_user is (access not in (PUBLIC, INTERFACE))
     named = [c for c in calls if getattr(c, "__name__", "") == "get_current_user"]
     assert all(c is auth_dependencies.get_current_user for c in named)
 
@@ -706,12 +720,15 @@ def test_unauthenticated_requests(entry):
     if access == PUBLIC:
         assert response.status_code == PROBES[(method, path)][2]
     else:
+        scheme = "Interface" if access == INTERFACE else "Bearer"
         assert response.status_code == 401
-        assert response.headers.get("www-authenticate") == "Bearer"
+        assert response.headers.get("www-authenticate") == scheme
 
 
 @pytest.mark.parametrize("role", ROLES)
-@pytest.mark.parametrize("entry", [e for e in CONTRACT if e[4] != PUBLIC], ids=_contract_id)
+@pytest.mark.parametrize(
+    "entry", [e for e in CONTRACT if e[4] not in (PUBLIC, INTERFACE)], ids=_contract_id
+)
 def test_each_role_is_allowed_or_denied_as_contracted(entry, role, as_role):
     method, path, _, _, access, *_ = entry
     as_role(role)

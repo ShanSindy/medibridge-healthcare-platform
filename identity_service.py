@@ -14,7 +14,7 @@ applied, until an authorized person reconciles the identifier.
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import bindparam, column, func, insert, select, table, update
+from sqlalchemy import bindparam, column, func, insert, select, table, text, update
 from sqlalchemy import exc as sa_exc
 
 from audit import log_audit_event
@@ -42,6 +42,7 @@ INTERFACES = table(
     column("assigning_authority"),
     column("allow_missing_authority"),
     column("is_active"),
+    column("requires_credential"),
 )
 RECONCILIATIONS = table(
     "identity_reconciliations",
@@ -95,7 +96,13 @@ class Source:
     legacy_reviewed_through: int | None
 
 
-def resolve_source(conn, metadata: dict, authority: str | None, actor_id: int | None) -> Source:
+def resolve_source(
+    conn,
+    metadata: dict,
+    authority: str | None,
+    actor_id: int | None,
+    interface_id: int | None = None,
+) -> Source:
     """
     The configured source of a message, or SourceNotAuthorized. The interface row is locked
     for share, so it cannot be deactivated or re-pointed while the message is applied. An
@@ -119,6 +126,12 @@ def resolve_source(conn, metadata: dict, authority: str | None, actor_id: int | 
         )
         .with_for_update(read=True, of=[INTERFACES, NAMESPACES])
     )
+    # An interface credential speaks for its own interface only; an account token only for
+    # interfaces that still accept one.
+    if interface_id is None:
+        query = query.where(interfaces.requires_credential.is_(False))
+    else:
+        query = query.where(interfaces.id == interface_id)
     row = conn.execute(
         query,
         {
@@ -239,6 +252,12 @@ def add_namespace(code: str, system: str, legacy_review_note: str | None = None)
     return namespace_id
 
 
+_CREDENTIALED = text(
+    "SELECT 1 FROM hl7_interface_credentials c JOIN hl7_interfaces i ON i.id = c.interface_id "
+    "WHERE i.user_id = :user_id LIMIT 1"
+)
+
+
 def add_interface(
     *,
     application: str,
@@ -270,6 +289,12 @@ def add_interface(
             ).scalar_one_or_none()
             if namespace_id is None:
                 raise ConfigurationRefused("Unknown namespace.")
+            # Serializes with issuing a credential for another interface of this account.
+            conn.execute(select(USERS.c.id).where(USERS.c.id == account.id).with_for_update())
+            if conn.execute(_CREDENTIALED, {"user_id": account.id}).first() is not None:
+                raise ConfigurationRefused(
+                    "That account owns an interface with a credential and takes no other."
+                )
             interface_id = conn.execute(
                 insert(INTERFACES)
                 .values(
@@ -367,6 +392,7 @@ def list_interfaces() -> list[dict]:
             interfaces.assigning_authority,
             interfaces.allow_missing_authority,
             interfaces.is_active,
+            interfaces.requires_credential,
         )
         .select_from(
             INTERFACES.join(NAMESPACES, interfaces.namespace_id == namespaces.id).join(

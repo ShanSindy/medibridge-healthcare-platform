@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from sqlalchemy import exc as sa_exc
 from sqlalchemy import insert, select, update
 
+import interface_credentials
 import message_store
 from audit import log_audit_event
 from database import PATIENT_IDENTIFIERS
@@ -34,7 +35,10 @@ class UnknownPatient(ValueError):
 
 
 def register_patient_from_hl7(
-    message: str, actor_id: int | None = None, inbound_id: int | None = None
+    message: str,
+    actor_id: int | None = None,
+    inbound_id: int | None = None,
+    credential: dict | None = None,
 ) -> dict:
     """
     Register a patient from an HL7 ADT^A04 message.
@@ -59,7 +63,7 @@ def register_patient_from_hl7(
     # stays recorded, so a replay of it is a duplicate. A refused source or an identity
     # that needs reconciliation rolls back, so the same message can be sent again.
     with _refusals_audited(metadata, actor_id), write_transaction() as conn:
-        source = resolve_source(conn, metadata, authority, actor_id)
+        source = _source(conn, metadata, authority, actor_id, credential)
         is_new_message = record_hl7_message(conn, metadata)
 
         if not is_new_message:
@@ -107,6 +111,14 @@ def register_patient_from_hl7(
         _settle(conn, inbound_id, "processed")
 
     return {"status": "created", "patient_id": patient_id, "mrn": patient["mrn"]}
+
+
+def _source(conn, metadata, authority, actor_id, credential: dict | None):
+    if credential is None:
+        return resolve_source(conn, metadata, authority, actor_id)
+    source = resolve_source(conn, metadata, authority, actor_id, credential["interface_id"])
+    interface_credentials.confirm(conn, credential)
+    return source
 
 
 @contextmanager
@@ -207,7 +219,10 @@ def _same_demographics(current, demographics: dict) -> bool:
 
 
 def update_patient_from_hl7(
-    message: str, actor_id: int | None = None, inbound_id: int | None = None
+    message: str,
+    actor_id: int | None = None,
+    inbound_id: int | None = None,
+    credential: dict | None = None,
 ) -> dict:
     """
     Update an existing patient from an HL7 ADT^A08 message.
@@ -231,7 +246,7 @@ def update_patient_from_hl7(
     earlier = extract_earlier_mrn_forms(segments)
 
     with _refusals_audited(metadata, actor_id), write_transaction() as conn:
-        source = resolve_source(conn, metadata, authority, actor_id)
+        source = _source(conn, metadata, authority, actor_id, credential)
         # Record the message before modifying patient data.
         is_new_message = record_hl7_message(conn, metadata)
 
