@@ -1,5 +1,8 @@
 # First-run container verification procedure
 
+> Since this run, revision `0004_hl7_message_digest` became the schema head. Where a step below expects
+> `0003_appointment_version`, a current checkout reports `0004_hl7_message_digest`. The recorded results are unchanged.
+
 Status: **run on 2026-12-09 and 2026-12-10; results in section 17.** The "Expected" lines were written without a container engine.
 Where the run showed that a line described the tools wrongly, it was corrected and section 17 says so. In any later
 run a difference is a finding: record it, do not adjust the expectation to match. Prerequisites and installation are in `windows-docker-setup.md`; the

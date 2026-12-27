@@ -182,7 +182,7 @@ def test_a_replayed_a04_is_a_duplicate_and_changes_nothing(client, direct, ack):
     first = post(client, adt("A04", "SYN-4")).json()
     before = state(direct)
 
-    replay = post(client, adt("A04", "SYN-4", last="Different"), ack=ack)
+    replay = post(client, adt("A04", "SYN-4"), ack=ack)
 
     assert replay.status_code == 200
     if ack:
@@ -229,7 +229,7 @@ def test_an_a04_for_a_registered_mrn_reports_the_patient_and_tracks_the_message(
         [tracked("SYN-6", "A04")],  # committed: a replay of SYN-6 is a duplicate
         0,
     )
-    assert post(client, adt("A04", "SYN-6")).json()["status"] == "duplicate"
+    assert post(client, adt("A04", "SYN-6", last="Ignored")).json()["status"] == "duplicate"
 
 
 # --- contract: a rejected A08 leaves nothing behind ------------------------------------------

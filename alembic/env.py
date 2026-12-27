@@ -1,8 +1,8 @@
 """
 Alembic migration environment (Phase 2 Milestone 6 candidate; ADR 0003).
 
-Supported: upgrading a fresh, empty database to head (the baseline, then revisions 0002 and
-0003), or upgrading a database at the baseline or at 0002 to head. A database already at
+Supported: upgrading a fresh, empty database to head (the baseline, then revisions 0002 to
+0004), or upgrading a database at the baseline, 0002 or 0003 to head. A database already at
 head is a no-op. Each run verifies the reached revision against its metadata (the
 baseline's for revision 0001, then each revision's own). Everything else is refused
 before any change, inside
@@ -65,6 +65,7 @@ def _require_supported_state(connection, database_name: str) -> None:
         if versions in (
             [schema_inspection.ALEMBIC_BASELINE],
             [schema_inspection.ALEMBIC_CREDENTIALS],
+            [schema_inspection.ALEMBIC_APPOINTMENT],
             [schema_inspection.ALEMBIC_HEAD],
         ):
             return  # the upgrade runs the remaining revisions, or is a no-op at head
@@ -80,6 +81,8 @@ def _target_metadata():
     target = context.get_revision_argument()
     if target in (None, "head", db_schema.HEAD_REVISION):
         return db_schema.head_metadata
+    if target == db_schema.APPOINTMENT_REVISION:
+        return db_schema.appointment_metadata
     if target == db_schema.CREDENTIALS_REVISION:
         return db_schema.credentials_metadata
     if target == db_schema.BASELINE_REVISION:

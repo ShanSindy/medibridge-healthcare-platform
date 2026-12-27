@@ -1,3 +1,4 @@
+import hashlib
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -47,6 +48,27 @@ def _has_control_characters(value: str) -> bool:
     return any(ord(character) < 32 or 127 <= ord(character) < 160 for character in value)
 
 
+def _segment_lines(message: str) -> list[str]:
+    """The non-empty segments, in order. Only CR and LF end a segment: str.splitlines()
+    would also split on characters such as U+2028 or a vertical tab inside a field."""
+    lines = (line.strip() for line in re.split(r"\r\n|\r|\n", message.strip()))
+    return [line for line in lines if line]
+
+
+def message_digest(message: str) -> str:
+    """
+    SHA-256 of a parsed message's segments, used to tell a resend from a different message
+    that reuses a control ID. Line endings and MSH-7 (date and time of the message), which
+    a sender may change when it resends, are not part of it.
+    """
+    lines = _segment_lines(message)
+    header = lines[0].split("|")
+    if len(header) > 6:
+        header[6] = ""
+    lines[0] = "|".join(header)
+    return hashlib.sha256("\r".join(lines).encode("utf-8")).hexdigest()
+
+
 def parse_hl7_message(message: str) -> dict:
     """
     Parse an HL7 v2 message into a dictionary of segments.
@@ -59,14 +81,7 @@ def parse_hl7_message(message: str) -> dict:
 
     segments = {}
 
-    # Only CR and LF end a segment: str.splitlines() would also split on characters such as
-    # U+2028 or a vertical tab inside a field.
-    for line in re.split(r"\r\n|\r|\n", message.strip()):
-        line = line.strip()
-
-        if not line:
-            continue
-
+    for line in _segment_lines(message):
         fields = line.split("|")
         segment_name = fields[0]
 
