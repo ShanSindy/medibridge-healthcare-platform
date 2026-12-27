@@ -15,6 +15,10 @@ docker compose up --build                # builds three images, initialises the 
 Open `http://127.0.0.1:8080`. Stop with `docker compose down` (data is kept in the `pgdata` volume);
 `docker compose down -v` deletes the data.
 
+**Restarts.** The long-running services use `restart: on-failure`: a crashed container is started again, but
+the stack does not start by itself when the Docker daemon or the machine restarts. Start it with
+`docker compose up -d`. Containers created before this setting keep their old policy until they are recreated.
+
 Create the first account, interactively (the tool refuses a non-interactive terminal):
 
 ```
