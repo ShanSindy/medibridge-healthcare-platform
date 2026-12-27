@@ -13,7 +13,9 @@ for each role. No patient data is taken from existing records.
 import pytest
 from fastapi.testclient import TestClient
 
+import identity_service
 import main
+import user_service
 from auth_dependencies import get_current_user
 from tests.pg_helpers import verified_connection
 
@@ -25,9 +27,13 @@ HL7_TEXT = {"Content-Type": "text/plain"}
 HL7_ACK = {"Content-Type": "text/plain", "Accept": "application/hl7-v2"}
 
 
+# The account the synthetic sender is configured for, set by the fixture below.
+_ACCOUNTS: dict[str, int] = {}
+
+
 def user(role):
     return {
-        "id": None,
+        "id": _ACCOUNTS.get(role),
         "username": f"synthetic.{role}",
         "email": f"{role}@example.org",
         "role": role,
@@ -49,6 +55,25 @@ def adt(event, control_id, *, mrn=MRN, last="Demo", first="Avery", gender="F", v
 def direct(disposable_database):
     with verified_connection(disposable_database) as conn:
         yield conn
+
+
+@pytest.fixture(autouse=True)
+def configured_source(disposable_database):
+    """The synthetic sender, configured as an operator would with hl7_sources.py."""
+    account = user_service.create_user(
+        "synthetic.clinician", "clinician@example.org", "synthetic-password-123", "clinician"
+    )
+    identity_service.add_namespace("demo", "https://medibridge.example.org/mrn/demo")
+    identity_service.add_interface(
+        application=SENDER,
+        facility=FACILITY,
+        username=account["username"],
+        namespace="demo",
+        assigning_authority=FACILITY,
+    )
+    _ACCOUNTS["clinician"] = account["id"]
+    yield
+    _ACCOUNTS.clear()
 
 
 @pytest.fixture(autouse=True)

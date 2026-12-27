@@ -220,11 +220,11 @@ def _value(raw: str, name: str, max_length: int) -> str:
     return value
 
 
-def _medical_record_number(field: str) -> str:
+def _record_number_repetitions(field: str) -> list[list[str]]:
     """
-    The MRN from PID-3, which may repeat. With one repetition, its ID number is used if its
-    type (CX.5) is empty, MR or PI. With several, exactly one distinct ID number must be typed
-    MR. Anything else is refused: another kind of identifier must not be stored as an MRN.
+    The PID-3 repetitions that carry the MRN. With one repetition, it is used if its type
+    (CX.5) is empty, MR or PI. With several, exactly one distinct ID number must be typed MR.
+    Anything else is refused: another kind of identifier must not be stored as an MRN.
     """
     repetitions = [repetition.split("^") for repetition in field.split("~") if repetition]
     if len(repetitions) > 1:
@@ -235,13 +235,45 @@ def _medical_record_number(field: str) -> str:
         identifier = repetitions[0]
         if len(identifier) > 4 and identifier[4].strip() not in _SINGLE_IDENTIFIER_TYPES:
             raise ValueError("PID-3 does not contain a medical record number.")
+    return repetitions
 
+
+def _medical_record_number(field: str) -> str:
+    repetitions = _record_number_repetitions(field)
     mrn = _value(repetitions[0][0], "MRN", _MAX_MRN_LENGTH) if repetitions else ""
 
     if not mrn:
         raise ValueError("PID segment must contain a patient MRN.")
 
     return mrn
+
+
+def extract_assigning_authority(segments: dict) -> str | None:
+    """
+    The assigning authority (CX.4) the message states for its MRN, exactly as sent, or None
+    when it states none. It is a claim to be checked against the sender's configuration, never
+    by itself a choice of namespace.
+    """
+    fields = segments["PID"][0]
+    repetitions = _record_number_repetitions(fields[3] if len(fields) > 3 else "")
+    stated = {r[3].strip() for r in repetitions if len(r) > 3} - {"", NULL_VALUE}
+    if len(stated) > 1:
+        raise ValueError("PID-3 names more than one assigning authority for the MRN.")
+    return stated.pop() if stated else None
+
+
+def extract_earlier_mrn_forms(segments: dict) -> set[str]:
+    """
+    Other texts under which the MRN of this message may already be stored: releases before the
+    field rules of 2026-12-26 stored the first component of the whole PID-3 field, undecoded.
+    The ID number of each repetition is included. Only for finding unscoped identifiers that
+    could be the same person; never stored.
+    """
+    fields = segments["PID"][0]
+    field = fields[3] if len(fields) > 3 else ""
+    forms = {field.split("^")[0].strip()}
+    forms.update(repetition.split("^")[0].strip() for repetition in field.split("~"))
+    return forms - {""}
 
 
 def extract_patient_from_pid(segments: dict) -> dict:

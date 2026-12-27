@@ -34,6 +34,8 @@ ignore = [
 "tests/**" = ["S101", "S105", "S106"]
 # Printing progress is the purpose of the migration command.
 "migrate.py" = ["T201"]
+# Command-line tool: its output is its result.
+"hl7_sources.py" = ["T201"]
 
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI's dependency markers are designed to be used as default arguments, and
@@ -83,6 +85,8 @@ include = [
     "hl7_ack.py",
     "hl7_parser.py",
     "hl7_service.py",
+    "hl7_sources.py",
+    "identity_service.py",
     "hl7_tracking.py",
     "http_policy.py",
     "main.py",
@@ -111,6 +115,7 @@ include = [
     "routers/dashboard.py",
     "routers/fhir.py",
     "routers/hl7.py",
+    "routers/identity.py",
     "routers/patients.py",
     "routers/providers.py",
     "routers/system.py",
@@ -121,11 +126,13 @@ include = [
     "alembic/versions/0002_credentials_version.py",
     "alembic/versions/0003_appointment_version.py",
     "alembic/versions/0004_hl7_message_digest.py",
+    "alembic/versions/0005_source_identity.py",
     # Test-database safety infrastructure
     "conftest.py",
     "tests/conftest.py",
     "tests/db_safety.py",
     "tests/disposable_database.py",
+    "tests/identity_helpers.py",
     "tests/isolation_guard.py",
     "tests/pg_helpers.py",
 ]

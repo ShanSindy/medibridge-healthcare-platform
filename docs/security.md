@@ -81,6 +81,23 @@ backend's access-denied responses.
   contains only placeholder examples. Frontend `VITE_*` variables are compiled into the
   browser bundle and must never contain secrets.
 
+## HL7 source identity
+
+An HL7 message is applied only when an operator has bound its sending application and facility to
+the submitting account (`hl7_sources.py`); that binding, not the message, chooses the identifier
+namespace. While identifiers from earlier releases are unreconciled, a sender creates no patient
+unless an operator has recorded why none of them belongs to its namespace's register. There is no interface authentication beyond the account's bearer token: whoever holds it
+can submit as every sender bound to that account, so give each feed its own account. That account
+needs `patients:write`, which also allows reading patients. Identifier reconciliation requires the
+administrator role.
+
+Limits: the application database role cannot change or delete reconciliation history, but it can
+insert rows there, delete audit events, and change identifiers, interfaces and namespaces directly,
+so source trust is only as strong as that credential. Operator changes are audited without a named
+person. A user bound to an interface cannot be removed. Reconciliation history keeps the MRN and the
+reason after the patient is deleted, with no automatic expiry: put no patient details in a reason. See
+[interoperability.md](interoperability.md#patient-identity).
+
 ## Development and test safeguards
 
 - **Disposable test databases.** Each test run creates its own PostgreSQL database with

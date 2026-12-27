@@ -30,6 +30,7 @@ PERMISSIONS = {
     "audit:read": ("admin",),
     "dashboard:read": ("admin", "clinician"),
     "integration:read": ("admin",),
+    "identity:manage": ("admin",),
 }
 
 

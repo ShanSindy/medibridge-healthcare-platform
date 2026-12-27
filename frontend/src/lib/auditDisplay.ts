@@ -117,6 +117,16 @@ const KNOWN_ACTIONS: Readonly<Record<string, string>> = {
   'appointment.update': 'Appointment updated',
   'appointment.cancel': 'Appointment cancelled',
   'hl7.control_id_conflict': 'HL7 control ID conflict',
+  'hl7.source_refused': 'HL7 sender refused',
+  'identity.legacy_review': 'Legacy identifiers reviewed for a namespace',
+  'identity.legacy_review_withdraw': 'Legacy identifier review withdrawn',
+  'hl7.sender_held': 'HL7 sender held for unreconciled identifiers',
+  'hl7.reconciliation_required': 'HL7 identity needs reconciliation',
+  'identity.reconcile': 'Identifier reconciled',
+  'identity.namespace_create': 'Identifier namespace declared',
+  'identity.interface_create': 'HL7 interface configured',
+  'identity.interface_activate': 'HL7 interface activated',
+  'identity.interface_deactivate': 'HL7 interface deactivated',
 }
 
 /** A friendlier label for a known action, or null: unknown actions are shown verbatim only. */

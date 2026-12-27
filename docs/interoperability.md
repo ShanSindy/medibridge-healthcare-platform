@@ -56,7 +56,7 @@ letters or digits. Segments other than `MSH` and `PID` are not read.
 | MSH-9 | Message type | `ADT^A04` or `ADT^A08`, optionally followed by the message structure `^ADT_A01` |
 | MSH-10 | Message control ID | Required, at most 199 characters; part of the duplicate key |
 | MSH-12 | Version | **Checked**: must be exactly `2.5`. Missing, empty, malformed or any other version is rejected with AR (P4-M2). |
-| PID-3 | MRN | Required, at most 100 characters. With one repetition, its ID number is used if its type (CX.5) is empty, `MR` or `PI` (case-sensitive; the type is not stored, so `PI` 1234 and `MR` 1234 are the same patient); with several, exactly one distinct ID number must have type `MR` (CX.5), otherwise the message is rejected. Stored with system `https://medibridge.example.org/mrn`; the assigning authority is ignored and other identifiers are not stored |
+| PID-3 | MRN | Required, at most 100 characters. With one repetition, its ID number is used if its type (CX.5) is empty, `MR` or `PI` (case-sensitive; the type is not stored, so `PI` 1234 and `MR` 1234 are the same patient); with several, exactly one distinct ID number must have type `MR` (CX.5), otherwise the message is rejected. Stored under the system of the sender's [namespace](#patient-identity); PID-3.4 is checked against the sender's configuration; other identifiers are not stored |
 | PID-5 | Name | `family^given` of the first repetition, both required, at most 100 characters each. The surname is the first subcomponent of `family`; later components are not stored |
 | PID-7 | Date of birth | Exactly `YYYYMMDD`, a real date (no time component) and not in the future |
 | PID-8 | Gender | First component. `M`, `F`, `O` → `male`, `female`, `other`; `U`, `A`, `N` and `""` → `unknown` (case-insensitive); any other value is rejected. Empty or omitted: see below |
@@ -70,6 +70,103 @@ or given name, and control characters are rejected rather than stored altered.
 `unknown`. An `ADT^A04` with an empty PID-8 stores `unknown`. `""` in a required field is
 treated as missing.
 
+### Patient identity
+
+An MRN means something only within a namespace. Identity is the pair (system, value) in
+`patient_identifiers`, unique by the `unique_patient_identifier` constraint.
+
+| Concept | Where it lives |
+|---|---|
+| Internal patient identifier | `patients.id`; never taken from a message |
+| External identifier value | `patient_identifiers.value`: the MRN from PID-3 |
+| Identifier type | PID-3 CX.5 selects the MRN; only medical record numbers are stored |
+| Namespace and FHIR `Identifier.system` | `identifier_namespaces`: a short code and an absolute URI |
+| Assigning authority | PID-3.4, compared exactly with the value configured for the interface |
+| Source interface | `hl7_interfaces`: sending application, sending facility, submitting account, namespace |
+| Provenance | `hl7_messages` (sender and control ID), audit events, `identity_reconciliations` |
+
+**Trust.** MSH-3, MSH-4 and PID-3.4 are claims anyone could type. A message is accepted only if an
+operator has configured its sending application and facility **for the account that submits it**.
+That configuration alone chooses the namespace. A stated PID-3.4 must equal the configured
+authority; an empty one is accepted only if the interface allows it. Otherwise the answer is
+HTTP 403 (`AR`), nothing is stored and an `hl7.source_refused` audit event is written. An unknown
+sender and another account's sender are refused with the same words.
+
+**Configuration** is done by an operator with database access, not through the API:
+
+```
+python hl7_sources.py --database medibridge add-namespace --code north \
+    --system https://medibridge.example.org/mrn/north
+python hl7_sources.py --database medibridge add-interface --application LAB --facility NORTH \
+    --username north.feed --namespace north --assigning-authority NORTH
+python hl7_sources.py --database medibridge list
+```
+
+In the Compose stack, prefix these with `docker compose run --rm -it api`. Several interfaces may
+share a namespace when they really issue numbers from one register. A sender's namespace cannot be
+changed in place; `deactivate-interface` stops a sender.
+
+**Unscoped identifiers.** Identifiers recorded before namespaces have the system
+`https://medibridge.example.org/mrn`. They are never assigned, ignored or merged automatically. A
+message whose MRN exists unscoped, even beside a scoped record with the same value, or in the form
+an earlier release stored it (undecoded, or another PID-3 repetition), is answered HTTP 409 (`AE`, "Patient identity requires
+reconciliation before this can be applied."): no patient is created or changed, the message is not
+recorded as processed, and an `hl7.reconciliation_required` audit event names the patient that holds
+the value. Send it again after reconciliation.
+
+**Held senders.** Matching stored text is not enough. An earlier release read the MRN as the first
+component of the whole PID-3 field, so it may have stored another identifier type, several repetitions
+as one text (`AN99~1001`) or an undecoded escape, and the same person's next message need not carry
+that text at all. No rule derives it. So while unscoped identifiers remain, a message for an
+MRN its namespace does not hold (an `ADT^A04` or an `ADT^A08`) gets the same HTTP 409, and nobody is
+created. Known MRNs are processed normally.
+
+The hold on a namespace ends in one of two ways:
+
+- every unscoped identifier has been reconciled; or
+- an operator records why **none of the unscoped identifiers held now belongs to a patient of that
+  namespace's register**, whichever sender issued it. The question is about the register, not one
+  sender: every interface of the namespace may then register. MediBridge cannot check the statement:
+  if it is wrong, an existing patient can be registered a second time.
+
+```
+python hl7_sources.py --database medibridge confirm-legacy-review --namespace north \
+    --reason "New register; none of its patients was ever sent to MediBridge."
+python hl7_sources.py --database medibridge withdraw-legacy-review --namespace north
+```
+
+`add-namespace --no-legacy-identifiers "<reason>"` records the same when the namespace is declared. A
+clearance covers only the identifiers that existed when it was recorded; unscoped identifiers written
+later (by an older release during a rollback) hold the namespace again. A held message is audited as
+`hl7.sender_held`. A new installation has no unscoped identifiers and holds nothing. The demonstration
+seeders write unscoped identifiers, so on a seeded database a namespace is held until cleared.
+
+**Reconciliation** (`identity:manage`, administrators):
+
+| Request | Purpose |
+|---|---|
+| `GET /identity/unscoped-identifiers?value=` | Identifiers with no namespace, with their patient ids |
+| `GET /identity/namespaces` | The declared namespaces |
+| `POST /identity/identifiers/{id}/reconcile` | `{"namespace", "expected_system", "expected_value", "value", "reason"}`: move one identifier |
+| `GET /identity/reconciliations` | Previous and new system and value, actor, time and reason of every move |
+
+It moves an identifier, never a patient, and merges nothing. `expected_system` and `expected_value`
+are what the caller last saw: if either has changed since, the request is refused (409). If the
+namespace already holds the value the request is also refused: two records may describe one person,
+which needs investigation outside this tool. The same request corrects an earlier wrong assignment.
+An A08 cannot change an MRN.
+
+**Before reconciling,** check the patient's audit history and the sender's records. Earlier releases
+treated one MRN from two sources as one patient, so a record may hold another source's demographics;
+moving its identifier does not separate them, and that source's next `ADT^A04` creates a new patient.
+**`value` is the MRN as the source issues it today, confirmed with the source.** The stored text can
+differ: an earlier release took the first component of PID-3, whatever its type, and did not decode
+escapes. Entering the stored text when the source issues another MRN removes the protection, and the
+next `ADT^A04` then creates a second patient. Where the
+same value is held both scoped and unscoped and the request is refused, the MRN stays blocked until
+someone resolves the records by hand: there is no merge tool. The `409` also tells a sender that the
+value exists unscoped, possibly from another source.
+
 ### Processing and transactions
 
 Validation happens before anything is written. Then one database transaction records
@@ -81,7 +178,7 @@ the patient change. JSON results:
 | New A04, MRN not yet known | `{"status": "created", "patient_id": …, "mrn": …}` | Message record, patient, MRN identifier |
 | New A04, MRN already registered | `{"status": "already_exists", "patient_id": …, "mrn": …}` | Message record only; the patient is not changed |
 | New A08, MRN found | `{"status": "updated", "patient_id": …, "mrn": …}` | Message record, patient update |
-| New A08, MRN not found | `400 {"detail": "Cannot update patient: MRN not found."}` | Nothing: the transaction is rolled back |
+| New A08, MRN not found (and the sender is not [held](#patient-identity)) | `400 {"detail": "Cannot update patient: MRN not found."}` | Nothing: the transaction is rolled back |
 | Same sender and control ID as an earlier processed message, same content | `{"status": "duplicate", "mrn": …, "message_control_id": …}` | Nothing |
 | Same sender and control ID, different content | `409 {"detail": "Message control ID was already used for a different message."}` | One `hl7.control_id_conflict` audit event; no patient or tracking change |
 | Validation error | `400 {"detail": "<reason>"}` | Nothing |
@@ -107,11 +204,7 @@ as a duplicate if it did. This covers this database only, not delivery to other 
 A patient created or changed by a message records
 one `patient.create` or `patient.update` audit event in the same transaction.
 
-Patient identity for HL7 is the pair (system, value) in `patient_identifiers`, protected by
-the `unique_patient_identifier` constraint. The system is always the constant
-`https://medibridge.example.org/mrn` and the value is the MRN chosen from PID-3 as above; the
-assigning authority is not part of the identity, so the same MRN from two authorities is
-treated as one patient.
+Identity is the pair (system, value) described under [Patient identity](#patient-identity).
 
 Two A04 messages for the same MRN with different control IDs can be processed at the same
 time. Which path the second one takes depends on timing:
@@ -140,6 +233,8 @@ When the client sends `Accept: application/hl7-v2`, the response has content typ
 |---|---|---|---|
 | `AA` | Application accept | 200 | Created, already exists, updated, or duplicate |
 | `AR` | Application reject | 409 | Control ID already used for different content |
+| `AR` | Application reject | 403 | The sender is not configured for this account, or names another assigning authority |
+| `AE` | Application error | 409 | The MRN needs reconciliation; nothing was recorded |
 | `AR` | Application reject | 400 | Rejections of a message whose structure was parsed (encoding characters, message type, MSH-12 version, PID fields, sender fields, unknown MRN for A08), with the reason in MSA-3 |
 | `AE` | Application error | 500 | Unexpected processing errors, with the text `Internal application processing error` |
 | `AE` | Application error | 503 | The database became temporarily unavailable after the request was authenticated, and nothing was committed: `Service temporarily unavailable`, with `Retry-After`. The sender may resend |
@@ -310,12 +405,18 @@ Example: `GET /fhir/Patient?family=Exam&_count=2` (abbreviated):
 
 ## Limitations
 
+- **Configuration required (identity change).** Every HL7 sender must be configured with
+  `hl7_sources.py` before its messages are accepted; an upgraded installation accepts none until
+  then. See [Patient identity](#patient-identity).
+- Any user with `patients:read` sees patients from every namespace: namespaces separate identity, not
+  access.
 - HL7 messages are accepted over HTTP only; there is no MLLP transport.
 - Only `ADT^A04` and `ADT^A08`; other ADT events and message types are rejected.
 - **Compatibility change (2026-12-26).** The MRN is now read by identifier type and with escapes
   decoded. A patient registered earlier from a repeating PID-3 or an escaped MRN may be stored
-  under a different value; an `ADT^A08` then reports the MRN as not found and an `ADT^A04` creates a
-  second patient. To find such rows: `SELECT patient_id, value FROM patient_identifiers WHERE
+  under a different value. Since the identity change that does not register a second patient: a sender
+  is [held](#patient-identity) until those identifiers are reconciled or an operator clears it. To find
+  rows that need care: `SELECT patient_id, value FROM patient_identifiers WHERE
   system = 'https://medibridge.example.org/mrn' AND (position('~' in value) > 0 OR position(chr(92) in value) > 0 OR position('&' in value) > 0);`
   The rows are candidates: a correctly decoded value can contain these characters too. A value taken from the first of several repetitions cannot be found this way.
 - **Newly refused, accepted or read differently (2026-12-26).** See

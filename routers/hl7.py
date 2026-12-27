@@ -13,6 +13,7 @@ from hl7_ack import generate_hl7_ack
 from hl7_parser import parse_hl7_message
 from hl7_service import register_patient_from_hl7, update_patient_from_hl7
 from hl7_tracking import list_hl7_messages
+from identity_service import ReconciliationRequired, SourceNotAuthorized
 from models import HL7MessageList
 
 router = APIRouter()
@@ -65,6 +66,19 @@ async def receive_hl7_adt(
 
         else:
             raise ValueError("Unsupported HL7 message type.")
+
+    except ReconciliationRequired as exc:
+        # Nothing was recorded or changed: the same message can be sent after reconciliation.
+        if wants_hl7_ack:
+            ack = generate_hl7_ack(segments, acknowledgment_code="AE", error_message=str(exc))
+            return Response(content=ack, media_type="application/hl7-v2", status_code=409)
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    except SourceNotAuthorized as exc:
+        if wants_hl7_ack:
+            ack = generate_hl7_ack(segments, acknowledgment_code="AR", error_message=str(exc))
+            return Response(content=ack, media_type="application/hl7-v2", status_code=403)
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
     except ValueError as exc:
         # A version rejection carries the parsed segments, so it is acknowledged with the

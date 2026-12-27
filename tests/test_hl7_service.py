@@ -6,7 +6,9 @@ import pytest
 from sqlalchemy import exc as sa_exc
 
 from database import get_connection
-from hl7_service import HL7_MRN_SYSTEM, register_patient_from_hl7, update_patient_from_hl7
+from hl7_service import register_patient_from_hl7, update_patient_from_hl7
+from identity_service import Source
+from tests.conftest import STAND_IN_SYSTEM as HL7_MRN_SYSTEM
 
 
 def test_register_patient_from_hl7():
@@ -157,7 +159,8 @@ def test_register_patient_from_hl7_transaction_rollback():
     )
 
     # Force the identifier insertion to fail (the engine's wrapper, psycopg's error inside).
-    with patch("hl7_service.HL7_MRN_SYSTEM", None):
+    # A source without a system, so the identifier row violates NOT NULL.
+    with patch("hl7_service.resolve_source", lambda *args: Source(0, None, 2**62)):
         with pytest.raises(sa_exc.IntegrityError) as raised:
             register_patient_from_hl7(message)
     assert isinstance(raised.value.orig, psycopg.errors.NotNullViolation)
@@ -376,7 +379,7 @@ def test_register_patient_from_hl7_duplicate_message():
                     WHERE system = %s AND value = %s
                     """,
                     (
-                        "https://medibridge.example.org/mrn",
+                        HL7_MRN_SYSTEM,
                         mrn,
                     ),
                 )
@@ -396,7 +399,7 @@ def test_register_patient_from_hl7_duplicate_message():
                     )
                     """,
                     (
-                        "https://medibridge.example.org/mrn",
+                        HL7_MRN_SYSTEM,
                         mrn,
                     ),
                 )
@@ -564,7 +567,7 @@ def test_register_patient_from_hl7_does_not_absorb_other_unique_violations(
 
     real_insert = hl7_service._insert_patient_with_mrn
 
-    def commit_same_mrn_elsewhere_then_violate_another_constraint(conn, patient):
+    def commit_same_mrn_elsewhere_then_violate_another_constraint(conn, patient, system):
         with verified_connection() as other:
             winner = other.execute(
                 "INSERT INTO patients (first_name, last_name, date_of_birth, gender) "
@@ -577,7 +580,7 @@ def test_register_patient_from_hl7_does_not_absorb_other_unique_violations(
         conn.exec_driver_sql(
             provider_sql, ("Sam", "Again", "Cardiology", "sam.specific@example.org")
         )
-        return real_insert(conn, patient)
+        return real_insert(conn, patient, system)
 
     monkeypatch.setattr(
         hl7_service,

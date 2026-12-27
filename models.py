@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     PlainSerializer,
     field_validator,
@@ -304,3 +305,57 @@ class AuditLogList(BaseModel):
     limit: int
     offset: int
     items: list[AuditLogItem]
+
+
+class IdentifierNamespace(BaseModel):
+    code: str
+    system: str
+
+
+class IdentifierNamespaceList(BaseModel):
+    items: list[IdentifierNamespace]
+
+
+class UnscopedIdentifier(BaseModel):
+    identifier_id: int
+    patient_id: int
+    value: str
+    system: str
+
+
+class UnscopedIdentifierList(BaseModel):
+    limit: int
+    offset: int
+    items: list[UnscopedIdentifier]
+
+
+class ReconciliationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    namespace: str = Field(min_length=1, max_length=63)
+    expected_system: str = Field(min_length=1, max_length=255)
+    expected_value: str = Field(min_length=1, max_length=100)
+    value: str = Field(min_length=1, max_length=100)
+    reason: str = Field(min_length=10, max_length=500)
+
+
+class ReconciliationRecord(BaseModel):
+    identifier_id: int
+    patient_id: int
+    previous_value: str
+    new_value: str
+    previous_system: str
+    new_system: str
+    actor_user_id: int
+    reason: str
+
+
+class ReconciliationHistoryItem(ReconciliationRecord):
+    id: int
+    created_at: UtcInstant
+
+
+class ReconciliationList(BaseModel):
+    limit: int
+    offset: int
+    items: list[ReconciliationHistoryItem]

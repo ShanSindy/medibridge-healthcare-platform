@@ -1,0 +1,9 @@
+# Switches HL7 intake off at the proxy (docs/operations/runbooks.md, R8). The proxy is the only
+# published way to the API. Apply and remove by recreating "web" alone:
+#
+#   docker compose -f compose.yaml -f compose.hl7-off.yaml up -d --no-deps --wait web
+#   docker compose up -d --no-deps --wait web
+services:
+  web:
+    volumes:
+      - ./deploy/nginx/hl7-intake-off.conf:/etc/nginx/medibridge-server.d/hl7-intake-off.conf:ro
