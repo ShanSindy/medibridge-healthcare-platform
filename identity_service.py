@@ -346,6 +346,7 @@ def reconcile_identifier(
     *,
     namespace: str,
     expected_system: str,
+    expected_value: str,
     value: str,
     reason: str,
     actor_id: int,
@@ -355,7 +356,8 @@ def reconcile_identifier(
     as that source issues it, which the caller asserts: it may differ from the stored text,
     which an earlier release could have taken from another PID-3 repetition or left undecoded.
     The identifier stays with its patient: no patient is merged or changed. `expected_system`
-    is what the caller last saw, so two people cannot both move it. The same call corrects an
+    and `expected_value` are what the caller last saw, so a change made from a stale view is
+    refused. The same call corrects an
     earlier wrong assignment or value. If the namespace already holds the value, nothing
     changes: two records may describe one person, which needs investigation.
     """
@@ -386,7 +388,7 @@ def reconcile_identifier(
             if current is None:
                 raise ReconciliationRefused("Identifier not found.", 404)
             patient_id, system, previous_value = current
-            if system != expected_system:
+            if (system, previous_value) != (expected_system, expected_value):
                 raise ReconciliationRefused("The identifier was changed by someone else.", 409)
             if system == new_system and previous_value == value:
                 raise ReconciliationRefused("The identifier is already recorded that way.", 409)

@@ -120,13 +120,14 @@ the value. Send it again after reconciliation.
 |---|---|
 | `GET /identity/unscoped-identifiers?value=` | Identifiers with no namespace, with their patient ids |
 | `GET /identity/namespaces` | The declared namespaces |
-| `POST /identity/identifiers/{id}/reconcile` | `{"namespace", "expected_system", "value", "reason"}`: move one identifier |
+| `POST /identity/identifiers/{id}/reconcile` | `{"namespace", "expected_system", "expected_value", "value", "reason"}`: move one identifier |
 | `GET /identity/reconciliations` | Previous and new system and value, actor, time and reason of every move |
 
-It moves an identifier, never a patient, and merges nothing. `expected_system` is what the caller
-last saw, so two people cannot both move it. If the namespace already holds the value the request is
-refused (409): two records may describe one person, which needs investigation outside this tool.
-The same request corrects an earlier wrong assignment. An A08 cannot change an MRN.
+It moves an identifier, never a patient, and merges nothing. `expected_system` and `expected_value`
+are what the caller last saw: if either has changed since, the request is refused (409). If the
+namespace already holds the value the request is also refused: two records may describe one person,
+which needs investigation outside this tool. The same request corrects an earlier wrong assignment.
+An A08 cannot change an MRN.
 
 **Before reconciling,** check the patient's audit history and the sender's records. Earlier releases
 treated one MRN from two sources as one patient, so a record may hold another source's demographics;

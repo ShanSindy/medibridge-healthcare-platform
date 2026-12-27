@@ -72,6 +72,7 @@ def reconcile(
             identifier_id,
             namespace=request.namespace,
             expected_system=request.expected_system,
+            expected_value=request.expected_value,
             value=request.value,
             reason=request.reason,
             actor_id=current_user["id"],

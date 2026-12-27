@@ -334,6 +334,7 @@ class ReconciliationRequest(BaseModel):
 
     namespace: str = Field(min_length=1, max_length=63)
     expected_system: str = Field(min_length=1, max_length=255)
+    expected_value: str = Field(min_length=1, max_length=100)
     value: str = Field(min_length=1, max_length=100)
     reason: str = Field(min_length=10, max_length=500)
 

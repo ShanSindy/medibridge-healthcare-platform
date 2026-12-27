@@ -44,6 +44,7 @@ def reconcile(client, identifier_id, **changes):
     body = {
         "namespace": "north",
         "expected_system": UNSCOPED_MRN_SYSTEM,
+        "expected_value": "1001",
         "value": "1001",
         "reason": REASON,
     }
@@ -113,7 +114,7 @@ def test_a_namespace_that_already_holds_the_value_is_not_merged_into(
     third, other_identifier = legacy_patient(disposable_database, value="2002")
     reconcile(client, identifier_id)
 
-    response = reconcile(client, other_identifier)
+    response = reconcile(client, other_identifier, expected_value="2002")
 
     assert response.status_code == 409
     assert "nothing was changed" in response.json()["detail"]
@@ -130,6 +131,7 @@ def test_a_namespace_that_already_holds_the_value_is_not_merged_into(
     [
         ({"namespace": "nowhere"}, 422),
         ({"expected_system": SOUTH}, 409),
+        ({"expected_value": "1002"}, 409),
         ({"reason": "too short"}, 422),
         ({"reason": "          x"}, 422),
         ({"patient_id": 5}, 422),
@@ -186,6 +188,7 @@ def test_two_people_cannot_both_move_one_identifier(admin, disposable_database):
                 identifier_id,
                 namespace=namespace,
                 expected_system=UNSCOPED_MRN_SYSTEM,
+                expected_value="1001",
                 value="1001",
                 reason=REASON,
                 actor_id=admin["id"],
@@ -206,9 +209,13 @@ def test_a_value_can_be_corrected_within_a_namespace_and_both_are_kept(
 ):
     _patient_id, identifier_id = legacy_patient(disposable_database, value="AN99")
     client = client_for(admin)
-    reconcile(client, identifier_id, value="AN99")
+    reconcile(client, identifier_id, expected_value="AN99", value="AN99")
 
-    response = reconcile(client, identifier_id, expected_system=NORTH, value="1001")
+    seen = {"expected_system": NORTH, "expected_value": "AN99"}
+    response = reconcile(client, identifier_id, value="1001", **seen)
+    # A second administrator still looking at the old value cannot overwrite the correction.
+    stale = reconcile(client, identifier_id, value="2002", **seen)
+    assert stale.status_code == 409
 
     assert response.status_code == 200
     assert rows(disposable_database, "SELECT system, value FROM patient_identifiers") == [
