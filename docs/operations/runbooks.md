@@ -155,6 +155,10 @@ FROM patient_identifiers u JOIN patient_identifiers s ON s.value = u.value AND s
 WHERE u.system = 'https://medibridge.example.org/mrn';
 ```
 
+The query compares stored text only. The previous code can store the same MRN in another form (another
+PID-3 repetition, or an escape left undecoded), so also check by hand every patient created while
+rolled back.
+
 After upgrading to `0005`, no HL7 message is accepted until each sender is configured (see "Patient
 identity" in `interoperability.md`). This applies to `0004` and `0005` only; check every later
 migration.
