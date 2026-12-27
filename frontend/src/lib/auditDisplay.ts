@@ -118,6 +118,7 @@ const KNOWN_ACTIONS: Readonly<Record<string, string>> = {
   'appointment.cancel': 'Appointment cancelled',
   'hl7.control_id_conflict': 'HL7 control ID conflict',
   'hl7.source_refused': 'HL7 sender refused',
+  'hl7.inbound_purge': 'HL7 message records purged',
   'hl7.reconciliation_required': 'HL7 identity needs reconciliation',
   'identity.reconcile': 'Identifier reconciled',
   'identity.namespace_create': 'Identifier namespace declared',

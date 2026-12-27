@@ -1,5 +1,6 @@
 """
-Operator tool: declare identifier namespaces and the HL7 interfaces that may submit.
+Operator tool: declare identifier namespaces and the HL7 interfaces that may submit, and
+remove old message store records.
 
     python hl7_sources.py --database NAME add-namespace --code north \\
         --system https://medibridge.example.org/mrn/north
@@ -7,6 +8,7 @@ Operator tool: declare identifier namespaces and the HL7 interfaces that may sub
         --username north.feed --namespace north --assigning-authority NORTH
     python hl7_sources.py --database NAME deactivate-interface --application LAB --facility NORTH
     python hl7_sources.py --database NAME list
+    python hl7_sources.py --database NAME purge-messages --older-than-days 90
 
 It connects with the DB_* settings, like the application; --database must equal DB_NAME.
 Anyone who can run it can decide which account speaks for which source, so it is for
@@ -20,6 +22,7 @@ import sys
 from dotenv import load_dotenv
 
 import identity_service
+import message_store
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -45,6 +48,9 @@ def build_parser() -> argparse.ArgumentParser:
         toggle.add_argument("--facility", required=True)
 
     commands.add_parser("list")
+
+    purge = commands.add_parser("purge-messages", help="delete old message store records")
+    purge.add_argument("--older-than-days", type=int, required=True)
     return parser
 
 
@@ -66,6 +72,12 @@ def main(argv=None) -> int:
                 assigning_authority=args.assigning_authority,
                 allow_missing_authority=args.allow_missing_authority,
             )
+        elif args.command == "purge-messages":
+            if args.older_than_days < 1:
+                print("refused: keep at least one day", file=sys.stderr)
+                return 2
+            print(f"removed {message_store.purge(args.older_than_days)}")
+            return 0
         elif args.command == "list":
             for row in identity_service.list_namespaces():
                 print(f"namespace {row['code']!r} {row['system']!r}")

@@ -7,14 +7,15 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
+import message_store
 from auth_dependencies import get_current_user, require_permission
 from db_errors import RETRY_AFTER_SECONDS, retryable_unavailability
 from hl7_ack import generate_hl7_ack
-from hl7_parser import parse_hl7_message
-from hl7_service import register_patient_from_hl7, update_patient_from_hl7
+from hl7_parser import HL7RejectionError, parse_hl7_message
+from hl7_service import UnknownPatient, register_patient_from_hl7, update_patient_from_hl7
 from hl7_tracking import list_hl7_messages
 from identity_service import ReconciliationRequired, SourceNotAuthorized
-from models import HL7MessageList
+from models import HL7InboundDetail, HL7InboundList, HL7MessageList
 
 router = APIRouter()
 ERROR_LOGGER = logging.getLogger("medibridge.errors")
@@ -46,35 +47,49 @@ async def receive_hl7_adt(
     if content_type != "text/plain":
         raise HTTPException(status_code=415, detail="Content-Type must be text/plain.")
 
+    body = await request.body()
+    actor_id = current_user["id"]
     try:
-        raw_message = (await request.body()).decode("utf-8")
+        raw_message = body.decode("utf-8")
     except UnicodeDecodeError:
         # Replacing undecodable bytes would silently alter names and identifiers.
+        message_store.record_outcome(None, actor_id, None, body, "rejected", "invalid_encoding")
         raise HTTPException(status_code=400, detail="HL7 message must be valid UTF-8.") from None
+
+    inbound_id = None
+
+    def failed(status: str, error_code: str) -> None:
+        message_store.record_outcome(inbound_id, actor_id, raw_message, body, status, error_code)
 
     wants_hl7_ack = "application/hl7-v2" in request.headers.get("accept", "").lower()
 
     try:
         segments = parse_hl7_message(raw_message)
         message_type = segments["MSH"][0][8]
+        # Committed before processing: if this fails, nothing is applied or claimed.
+        inbound_id = message_store.receive(actor_id, raw_message, body)
 
         if message_type == "ADT^A04":
-            result = register_patient_from_hl7(raw_message, actor_id=current_user["id"])
+            result = register_patient_from_hl7(
+                raw_message, actor_id=actor_id, inbound_id=inbound_id
+            )
 
         elif message_type == "ADT^A08":
-            result = update_patient_from_hl7(raw_message, actor_id=current_user["id"])
+            result = update_patient_from_hl7(raw_message, actor_id=actor_id, inbound_id=inbound_id)
 
         else:
             raise ValueError("Unsupported HL7 message type.")
 
     except ReconciliationRequired as exc:
-        # Nothing was recorded or changed: the same message can be sent after reconciliation.
+        # Nothing was applied: the same message can be sent after reconciliation.
+        failed("quarantined", "reconciliation_required")
         if wants_hl7_ack:
             ack = generate_hl7_ack(segments, acknowledgment_code="AE", error_message=str(exc))
             return Response(content=ack, media_type="application/hl7-v2", status_code=409)
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     except SourceNotAuthorized as exc:
+        failed("rejected", "source_not_authorized")
         if wants_hl7_ack:
             ack = generate_hl7_ack(segments, acknowledgment_code="AR", error_message=str(exc))
             return Response(content=ack, media_type="application/hl7-v2", status_code=403)
@@ -83,6 +98,12 @@ async def receive_hl7_adt(
     except ValueError as exc:
         # A version rejection carries the parsed segments, so it is acknowledged with the
         # message's control ID like other validation rejections.
+        if isinstance(exc, UnknownPatient):
+            failed("rejected", "unknown_patient")
+        elif isinstance(exc, HL7RejectionError):
+            failed("rejected", "unsupported_profile")
+        else:
+            failed("rejected", "invalid_message")
         rejected = getattr(exc, "segments", None)
         if rejected is None and "segments" in locals():
             rejected = segments
@@ -93,6 +114,8 @@ async def receive_hl7_adt(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     except Exception as exc:
+        unavailable = retryable_unavailability(exc) is not None
+        failed("failed", "database_unavailable" if unavailable else "processing_error")
         if wants_hl7_ack and "segments" in locals():
             status_code, headers = 500, None
             error_message = "Internal application processing error"
@@ -158,3 +181,33 @@ def list_hl7_message_activity(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get(
+    "/hl7/inbound",
+    tags=["HL7 Integration"],
+    response_model=HL7InboundList,
+    dependencies=[Depends(require_permission("integration:read"))],
+)
+def list_inbound_messages(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=9223372036854775807),
+    status: Literal["received", "processed", "rejected", "quarantined", "failed"] | None = None,
+):
+    """Messages received, including refused ones, newest first (metadata only). Admin only."""
+    items = message_store.list_messages(limit, offset, status)
+    return {"limit": limit, "offset": offset, "items": items}
+
+
+@router.get(
+    "/hl7/inbound/{message_id}",
+    tags=["HL7 Integration"],
+    response_model=HL7InboundDetail,
+    dependencies=[Depends(require_permission("integration:read"))],
+)
+def get_inbound_message(message_id: int):
+    """One received message's control ID and delivery history. Admin only."""
+    found = message_store.get_message(message_id) if 0 < message_id <= 2**63 - 1 else None
+    if found is None:
+        raise HTTPException(status_code=404, detail="Message not found.")
+    return found

@@ -15,6 +15,11 @@ has been reviewed.
 | Scoped identity and a message store come first; an outbox only once both are reviewed and stable | |
 | No Kafka, RabbitMQ or Redis in this phase | |
 
+**Implementation (in review):** decision 1 is implemented by revision `0005_source_identity`, and the
+metadata part of decision 2 by `0006_hl7_message_store`. They differ from the proposal below in two
+places: `quarantined` is used for identity and control ID conflicts only (there is no automatic retry
+or attempt limit), and nothing replays. See [interoperability.md](../interoperability.md#message-store).
+
 ## Context
 
 The HL7 path today is one synchronous request: parse, validate, write the patient and a tracking row in one

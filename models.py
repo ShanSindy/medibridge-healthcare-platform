@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import (
     BaseModel,
@@ -359,3 +360,36 @@ class ReconciliationList(BaseModel):
     limit: int
     offset: int
     items: list[ReconciliationHistoryItem]
+
+
+class HL7InboundItem(BaseModel):
+    id: int
+    correlation_id: UUID
+    interface_id: int | None
+    sending_application: str
+    sending_facility: str
+    message_type: str
+    payload_bytes: int
+    status: str
+    error_code: str | None
+    attempt_count: int
+    first_received_at: UtcInstant
+    last_received_at: UtcInstant
+
+
+class HL7InboundList(BaseModel):
+    limit: int
+    offset: int
+    items: list[HL7InboundItem]
+
+
+class HL7InboundAttempt(BaseModel):
+    outcome: str
+    error_code: str | None
+    attempted_at: UtcInstant
+
+
+class HL7InboundDetail(HL7InboundItem):
+    message_control_id: str
+    payload_sha256: str
+    attempts: list[HL7InboundAttempt]

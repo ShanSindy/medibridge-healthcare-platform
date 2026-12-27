@@ -545,6 +545,10 @@ parameters are ignored. Malformed, naive, equal or inverted bounds and out-of-ra
 return `422`.
 
 
+Messages received, including refused ones, are a separate list: `GET /hl7/inbound`
+(`limit`, `offset`, `status`) and `GET /hl7/inbound/{id}`, both admin only. See
+[Message store](interoperability.md#message-store).
+
 ## Frontend API readiness
 
 Status as inspected in `frontend/src` at the synchronized main. The frontend uses demo data

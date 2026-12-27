@@ -29,6 +29,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     literal_column,
     text,
@@ -43,18 +44,20 @@ TIMESTAMPTZ = TIMESTAMP(timezone=True)
 # Alembic revisions. The historical schema (migrations 000-007) is the baseline revision;
 # revision 0002 adds users.credentials_version, revision 0003 adds appointments.version
 # (optimistic concurrency for appointment writes), revision 0004 adds
-# hl7_messages.payload_sha256 (conflicting control ID detection) and revision 0005, the current
-# head, adds the source-scoped identity tables.
+# hl7_messages.payload_sha256 (conflicting control ID detection), revision 0005 the source-scoped
+# identity tables and revision 0006, the current head, the inbound message store.
 BASELINE_REVISION = "0001_baseline"
 CREDENTIALS_REVISION = "0002_credentials_version"
 APPOINTMENT_REVISION = "0003_appointment_version"
 DIGEST_REVISION = "0004_hl7_message_digest"
-HEAD_REVISION = "0005_source_identity"
+IDENTITY_REVISION = "0005_source_identity"
+HEAD_REVISION = "0006_hl7_message_store"
 REVISIONS = (
     BASELINE_REVISION,
     CREDENTIALS_REVISION,
     APPOINTMENT_REVISION,
     DIGEST_REVISION,
+    IDENTITY_REVISION,
     HEAD_REVISION,
 )
 
@@ -242,8 +245,10 @@ def build_metadata(revision: str = BASELINE_REVISION) -> MetaData:
         ),
         CheckConstraint("outcome IN ('success', 'failure')", name="audit_logs_outcome_check"),
     )
-    if reached >= REVISIONS.index(HEAD_REVISION):
+    if reached >= REVISIONS.index(IDENTITY_REVISION):
         _identity_tables(metadata)
+    if reached >= REVISIONS.index(HEAD_REVISION):
+        _message_store_tables(metadata)
     return metadata
 
 
@@ -323,9 +328,75 @@ def _identity_tables(metadata: MetaData) -> None:
     )
 
 
+def _message_store_tables(metadata: MetaData) -> None:
+    """Revision 0006: the inbound message store."""
+
+    def now(name: str) -> Column:
+        return Column(name, TIMESTAMPTZ, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+
+    def bounded(name: str, length: int) -> Column:
+        return Column(name, String(length), nullable=False, server_default=text("''"))
+
+    Table(
+        "hl7_inbound_messages",
+        metadata,
+        _id(BigInteger),
+        Column("correlation_id", Uuid, nullable=False),
+        Column("user_id", Integer, nullable=False),
+        Column("interface_id", Integer),
+        bounded("sending_application", 227),
+        bounded("sending_facility", 227),
+        bounded("message_control_id", 199),
+        bounded("message_type", 10),
+        Column("payload_sha256", Text, nullable=False),
+        Column("payload_bytes", Integer, nullable=False),
+        Column("status", String(20), nullable=False, server_default=text("'received'")),
+        Column("error_code", String(40)),
+        Column("attempt_count", Integer, nullable=False, server_default=text("1")),
+        now("first_received_at"),
+        now("last_received_at"),
+        PrimaryKeyConstraint("id", name="hl7_inbound_messages_pkey"),
+        UniqueConstraint(
+            "user_id",
+            "sending_application",
+            "sending_facility",
+            "message_control_id",
+            "payload_sha256",
+            name="uq_hl7_inbound_messages_identity",
+        ),
+        CheckConstraint(
+            "status IN ('received', 'processed', 'rejected', 'quarantined', 'failed')",
+            name="hl7_inbound_messages_status",
+        ),
+        CheckConstraint(
+            "payload_sha256 ~ '^[0-9a-f]{64}$'", name="hl7_inbound_messages_digest_format"
+        ),
+        Index("idx_hl7_inbound_messages_status", "status", "id"),
+        Index("idx_hl7_inbound_messages_last_received", "last_received_at"),
+    )
+    Table(
+        "hl7_inbound_attempts",
+        metadata,
+        _id(BigInteger),
+        Column("message_id", BigInteger, nullable=False),
+        Column("outcome", String(20), nullable=False),
+        Column("error_code", String(40)),
+        now("attempted_at"),
+        PrimaryKeyConstraint("id", name="hl7_inbound_attempts_pkey"),
+        ForeignKeyConstraint(
+            ["message_id"],
+            ["hl7_inbound_messages.id"],
+            name="hl7_inbound_attempts_message_id_fkey",
+            ondelete="CASCADE",
+        ),
+        Index("idx_hl7_inbound_attempts_message", "message_id"),
+    )
+
+
 # The historical baseline (what migrate.py and revision 0001 build), and the current schema.
 metadata = build_metadata(BASELINE_REVISION)
 credentials_metadata = build_metadata(CREDENTIALS_REVISION)  # the schema at revision 0002
 appointment_metadata = build_metadata(APPOINTMENT_REVISION)  # the schema at revision 0003
 digest_metadata = build_metadata(DIGEST_REVISION)  # the schema at revision 0004
+identity_metadata = build_metadata(IDENTITY_REVISION)  # the schema at revision 0005
 head_metadata = build_metadata(HEAD_REVISION)
