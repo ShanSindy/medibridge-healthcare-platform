@@ -266,6 +266,8 @@ def _identity_tables(metadata: MetaData) -> None:
         _id(),
         Column("code", String(63), nullable=False),
         Column("system", String(255), nullable=False),
+        Column("legacy_review_note", String(500)),
+        Column("legacy_reviewed_through", BigInteger),
         created_at(),
         PrimaryKeyConstraint("id", name="identifier_namespaces_pkey"),
         UniqueConstraint("code", name="uq_identifier_namespaces_code"),
@@ -274,6 +276,10 @@ def _identity_tables(metadata: MetaData) -> None:
         CheckConstraint(
             f"system <> '{UNSCOPED_MRN_SYSTEM}' AND system ~ '^[a-z][a-z0-9+.-]*:'",
             name="identifier_namespaces_system_scoped",
+        ),
+        CheckConstraint(
+            "(legacy_review_note IS NULL) = (legacy_reviewed_through IS NULL)",
+            name="identifier_namespaces_legacy_review",
         ),
     )
     Table(

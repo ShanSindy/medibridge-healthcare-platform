@@ -23,6 +23,7 @@ from identity_service import (
     ReconciliationRequired,
     SourceNotAuthorized,
     patient_id_for_mrn,
+    require_legacy_review,
     resolve_source,
 )
 from patient_service import PATIENTS
@@ -69,6 +70,8 @@ def register_patient_from_hl7(
         if existing_id is not None:
             _settle(conn, inbound_id, "processed", "already_exists")
             return _already_exists(existing_id, patient["mrn"])
+
+        require_legacy_review(conn, source)
 
         try:
             # Savepoint: if a concurrent registration commits the same MRN first,
@@ -126,9 +129,10 @@ def _refusals_audited(metadata: dict, actor_id: int | None):
         raise
     except ReconciliationRequired as exc:
         log_audit_event(
-            action="hl7.reconciliation_required",
+            # No patient: the sender is held, not one MRN matched.
+            action="hl7.sender_held" if exc.patient_id is None else "hl7.reconciliation_required",
             resource_type="patient",
-            resource_id=str(exc.patient_id),
+            resource_id=None if exc.patient_id is None else str(exc.patient_id),
             outcome="failure",
             user_id=actor_id,
             details=details,
@@ -247,6 +251,7 @@ def update_patient_from_hl7(
             )
         # Read again under the patient lock: it may have been deleted or reconciled meanwhile.
         if current is None or patient_id_for_mrn(*lookup) != patient_id:
+            require_legacy_review(conn, source)
             raise UnknownPatient("Cannot update patient: MRN not found.")
 
         if not _same_demographics(current, demographics):

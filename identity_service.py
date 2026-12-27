@@ -14,7 +14,7 @@ applied, until an authorized person reconciles the identifier.
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import bindparam, column, insert, select, table, update
+from sqlalchemy import bindparam, column, func, insert, select, table, update
 from sqlalchemy import exc as sa_exc
 
 from audit import log_audit_event
@@ -24,7 +24,13 @@ from db_errors import sqlstate, violated_constraint
 from permissions import get_allowed_roles
 
 NAMESPACES = table(
-    "identifier_namespaces", column("id"), column("code"), column("system"), column("created_at")
+    "identifier_namespaces",
+    column("id"),
+    column("code"),
+    column("system"),
+    column("legacy_review_note"),
+    column("legacy_reviewed_through"),
+    column("created_at"),
 )
 INTERFACES = table(
     "hl7_interfaces",
@@ -65,9 +71,10 @@ class SourceNotAuthorized(ValueError):
 
 
 class ReconciliationRequired(Exception):
-    """The MRN exists only unscoped: whose it is cannot be decided automatically."""
+    """Whose record this is cannot be decided automatically. `patient_id` is the record the
+    message's MRN may belong to, or None when no particular one can be named."""
 
-    def __init__(self, patient_id: int):
+    def __init__(self, patient_id: int | None = None):
         super().__init__("Patient identity requires reconciliation before this can be applied.")
         self.patient_id = patient_id
 
@@ -84,6 +91,8 @@ class ReconciliationRefused(Exception):
 class Source:
     interface_id: int
     system: str
+    # Highest unscoped identifier id an operator has cleared this namespace of, or None.
+    legacy_reviewed_through: int | None
 
 
 def resolve_source(conn, metadata: dict, authority: str | None, actor_id: int | None) -> Source:
@@ -99,6 +108,7 @@ def resolve_source(conn, metadata: dict, authority: str | None, actor_id: int | 
             interfaces.assigning_authority,
             interfaces.allow_missing_authority,
             namespaces.system,
+            namespaces.legacy_reviewed_through,
         )
         .select_from(INTERFACES.join(NAMESPACES, interfaces.namespace_id == namespaces.id))
         .where(
@@ -107,7 +117,7 @@ def resolve_source(conn, metadata: dict, authority: str | None, actor_id: int | 
             interfaces.user_id == bindparam("user_id"),
             interfaces.is_active,
         )
-        .with_for_update(read=True, of=INTERFACES)
+        .with_for_update(read=True, of=[INTERFACES, NAMESPACES])
     )
     row = conn.execute(
         query,
@@ -120,13 +130,30 @@ def resolve_source(conn, metadata: dict, authority: str | None, actor_id: int | 
     if row is None:
         raise SourceNotAuthorized("This sender is not configured for the submitting account.")
 
-    interface_id, expected_authority, allow_missing, system = row
+    interface_id, expected_authority, allow_missing, system, reviewed_through = row
     if authority is None:
         if not allow_missing:
             raise SourceNotAuthorized("PID-3 must name the assigning authority of the MRN.")
     elif authority != expected_authority:
         raise SourceNotAuthorized("PID-3 names an assigning authority this sender may not use.")
-    return Source(interface_id, system)
+    return Source(interface_id, system, reviewed_through)
+
+
+def require_legacy_review(conn, source: Source) -> None:
+    """
+    For a message whose MRN the namespace does not hold. An earlier release may have stored
+    the same person under another text (another PID-3 repetition, or a message shaped
+    differently then), which no rule can derive from this message. So while an unscoped
+    identifier remains that the namespace has not been cleared of, nobody is created. One
+    written after the clearance (by an older release during a rollback) is not covered by it.
+    """
+    query = select(PATIENT_IDENTIFIERS.c.id).where(
+        PATIENT_IDENTIFIERS.c.system == UNSCOPED_MRN_SYSTEM
+    )
+    if source.legacy_reviewed_through is not None:
+        query = query.where(PATIENT_IDENTIFIERS.c.id > source.legacy_reviewed_through)
+    if conn.execute(query.limit(1)).first() is not None:
+        raise ReconciliationRequired()
 
 
 def patient_id_for_mrn(
@@ -177,7 +204,9 @@ def _configuration_event(conn, action: str, resource_type: str, resource_id: int
     )
 
 
-def add_namespace(code: str, system: str) -> int:
+def add_namespace(code: str, system: str, legacy_review_note: str | None = None) -> int:
+    if legacy_review_note is not None:
+        legacy_review_note = _review_note(legacy_review_note)
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", code):
         raise ConfigurationRefused("The code must be lower-case letters, digits, - or _.")
     if not re.fullmatch(r"[a-z][a-z0-9+.-]*:\S+", system) or len(system) > 255:
@@ -198,6 +227,8 @@ def add_namespace(code: str, system: str) -> int:
             namespace_id = conn.execute(
                 insert(NAMESPACES).values(code=code, system=system).returning(NAMESPACES.c.id)
             ).scalar_one()
+            if legacy_review_note is not None:
+                _set_legacy_review(conn, namespace_id, legacy_review_note)
             _configuration_event(
                 conn, "identity.namespace_create", "identifier_namespace", namespace_id
             )
@@ -257,6 +288,55 @@ def add_interface(
             raise
         raise ConfigurationRefused("That sending application and facility exist already.") from None
     return interface_id
+
+
+def _review_note(note: str) -> str:
+    note = note.strip()
+    if not MIN_REASON_LENGTH <= len(note) <= MAX_REASON_LENGTH or not note.isprintable():
+        raise ConfigurationRefused(
+            f"A reason of {MIN_REASON_LENGTH} to {MAX_REASON_LENGTH} printable characters "
+            "is required."
+        )
+    return note
+
+
+def _set_legacy_review(conn, namespace_id: int, note: str | None) -> None:
+    through = None
+    if note is not None:
+        through = conn.execute(
+            select(func.coalesce(func.max(PATIENT_IDENTIFIERS.c.id), 0)).where(
+                PATIENT_IDENTIFIERS.c.system == UNSCOPED_MRN_SYSTEM
+            )
+        ).scalar_one()
+    conn.execute(
+        update(NAMESPACES)
+        .where(NAMESPACES.c.id == namespace_id)
+        .values(legacy_review_note=note, legacy_reviewed_through=through)
+    )
+    action = "identity.legacy_review_withdraw" if note is None else "identity.legacy_review"
+    _configuration_event(conn, action, "identifier_namespace", namespace_id)
+
+
+def _change_legacy_review(namespace: str, note: str | None) -> None:
+    with write_transaction() as conn:
+        namespace_id = conn.execute(
+            select(NAMESPACES.c.id).where(NAMESPACES.c.code == namespace).with_for_update()
+        ).scalar_one_or_none()
+        if namespace_id is None:
+            raise ConfigurationRefused("Unknown namespace.")
+        _set_legacy_review(conn, namespace_id, note)
+
+
+def confirm_legacy_review(namespace: str, note: str) -> None:
+    """
+    Records that no unscoped identifier now held belongs to a patient of this namespace's
+    register, whichever sender issued it. Every interface of the namespace may then register.
+    """
+    _change_legacy_review(namespace, _review_note(note))
+
+
+def withdraw_legacy_review(namespace: str) -> None:
+    _change_legacy_review(namespace, None)
 
 
 def set_interface_active(application: str, facility: str, active: bool) -> None:
@@ -324,7 +404,12 @@ def list_unscoped_identifiers(limit: int, offset: int, value: str | None = None)
 
 def list_namespaces() -> list[dict]:
     namespaces = NAMESPACES.c
-    query = select(namespaces.code, namespaces.system).order_by(namespaces.code)
+    query = select(
+        namespaces.code,
+        namespaces.system,
+        namespaces.legacy_review_note,
+        namespaces.legacy_reviewed_through,
+    ).order_by(namespaces.code)
     with read_only_connection() as conn:
         return [dict(row) for row in conn.execute(query).mappings()]
 

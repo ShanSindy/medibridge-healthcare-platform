@@ -48,6 +48,10 @@ def upgrade() -> None:
         _id(),
         sa.Column("code", sa.String(63), nullable=False),
         sa.Column("system", sa.String(255), nullable=False),
+        # An operator's statement that no unscoped identifier up to legacy_reviewed_through
+        # belongs to a patient of this register. NULL until then.
+        sa.Column("legacy_review_note", sa.String(500)),
+        sa.Column("legacy_reviewed_through", sa.BigInteger()),
         _created_at(),
         sa.PrimaryKeyConstraint("id", name="identifier_namespaces_pkey"),
         sa.UniqueConstraint("code", name="uq_identifier_namespaces_code"),
@@ -56,6 +60,10 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "system <> 'https://medibridge.example.org/mrn' AND system ~ '^[a-z][a-z0-9+.-]*:'",
             name="identifier_namespaces_system_scoped",
+        ),
+        sa.CheckConstraint(
+            "(legacy_review_note IS NULL) = (legacy_reviewed_through IS NULL)",
+            name="identifier_namespaces_legacy_review",
         ),
     )
     op.create_table(

@@ -160,7 +160,7 @@ def test_register_patient_from_hl7_transaction_rollback():
 
     # Force the identifier insertion to fail (the engine's wrapper, psycopg's error inside).
     # A source without a system, so the identifier row violates NOT NULL.
-    with patch("hl7_service.resolve_source", lambda *args: Source(0, None)):
+    with patch("hl7_service.resolve_source", lambda *args: Source(0, None, 2**62)):
         with pytest.raises(sa_exc.IntegrityError) as raised:
             register_patient_from_hl7(message)
     assert isinstance(raised.value.orig, psycopg.errors.NotNullViolation)

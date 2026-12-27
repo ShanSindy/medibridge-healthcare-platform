@@ -10,6 +10,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+import identity_service
 import main
 import message_store
 import routers.hl7
@@ -117,6 +118,25 @@ def test_identity_reconciliation_and_reused_control_ids_are_quarantined(
         ("quarantined", "reconciliation_required"),
         ("quarantined", "control_id_conflict"),
     ]
+
+
+@pytest.mark.parametrize("kind", ["ADT^A04", "ADT^A08"])
+def test_a_held_message_is_quarantined_and_processed_after_clearance(
+    north, client_for, disposable_database, kind
+):
+    client = client_for(north)
+    legacy_patient(disposable_database, value="AN99")
+
+    assert post(client, message(kind=kind)).status_code == 409
+    assert rows(disposable_database, MESSAGES) == [
+        ("quarantined", "reconciliation_required", 1, "C1")
+    ]
+
+    identity_service.confirm_legacy_review("north", "None of them is north's (synthetic).")
+    post(client, message(kind=kind))
+
+    expected = ("processed", None) if kind == "ADT^A04" else ("rejected", "unknown_patient")
+    assert rows(disposable_database, MESSAGES)[0][:2] == expected
 
 
 def test_processed_is_final(north, client_for, disposable_database):
