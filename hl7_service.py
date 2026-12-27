@@ -7,10 +7,11 @@ from db_engine import write_transaction
 from db_errors import sqlstate, violated_constraint
 from hl7_parser import (
     extract_hl7_message_metadata,
+    message_digest,
     parse_hl7_message,
     process_hl7_adt_message,
 )
-from hl7_tracking import record_hl7_message
+from hl7_tracking import conflicting_message_id, record_hl7_message
 from patient_service import PATIENTS
 
 HL7_MRN_SYSTEM = "https://medibridge.example.org/mrn"
@@ -35,6 +36,7 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
 
     patient = process_hl7_adt_message(message)
     metadata = extract_hl7_message_metadata(segments)
+    metadata["payload_sha256"] = message_digest(message)
 
     # The duplicate and already_exists results also commit: an already_exists message
     # stays recorded, so a replay of it is a duplicate.
@@ -42,11 +44,7 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
         is_new_message = record_hl7_message(conn, metadata)
 
         if not is_new_message:
-            return {
-                "status": "duplicate",
-                "mrn": patient["mrn"],
-                "message_control_id": metadata["message_control_id"],
-            }
+            return _resent(conn, metadata, patient["mrn"], actor_id)
 
         existing_id = _patient_id_for_mrn(conn, patient["mrn"])
 
@@ -87,6 +85,29 @@ def register_patient_from_hl7(message: str, actor_id: int | None = None) -> dict
     return {"status": "created", "patient_id": patient_id, "mrn": patient["mrn"]}
 
 
+def _resent(conn, metadata: dict, mrn: str, actor_id: int | None) -> dict:
+    """
+    The result for a sender and control ID already recorded: "duplicate" when the content
+    matches, otherwise "conflict", which changes no patient and records an audit event.
+    """
+    conflicting_id = conflicting_message_id(conn, metadata)
+    status = "duplicate"
+
+    if conflicting_id is not None:
+        status = "conflict"
+        log_audit_event(
+            action="hl7.control_id_conflict",
+            resource_type="hl7_message",
+            resource_id=str(conflicting_id),
+            outcome="failure",
+            user_id=actor_id,
+            details={"source": "hl7", "message_type": metadata["message_type"]},
+            connection=conn,
+        )
+
+    return {"status": status, "mrn": mrn, "message_control_id": metadata["message_control_id"]}
+
+
 def _patient_id_for_mrn(conn, mrn: str) -> int | None:
     identifiers = PATIENT_IDENTIFIERS.c
     query = select(identifiers.patient_id).where(
@@ -102,7 +123,9 @@ def _already_exists(patient_id: int, mrn: str) -> dict:
 
 def _insert_patient_with_mrn(conn, patient: dict) -> int:
     patient_id = conn.execute(
-        insert(PATIENTS).values(_demographics(patient)).returning(PATIENTS.c.id)
+        insert(PATIENTS)
+        .values({"gender": "unknown", **_demographics(patient)})
+        .returning(PATIENTS.c.id)
     ).scalar_one()
 
     conn.execute(
@@ -115,7 +138,9 @@ def _insert_patient_with_mrn(conn, patient: dict) -> int:
 
 
 def _demographics(patient: dict) -> dict:
-    return {name: patient[name] for name in ("first_name", "last_name", "date_of_birth", "gender")}
+    """The values the message carries. A field the sender left empty (None) is omitted."""
+    names = ("first_name", "last_name", "date_of_birth", "gender")
+    return {name: patient[name] for name in names if patient[name] is not None}
 
 
 def _same_demographics(current, demographics: dict) -> bool:
@@ -142,6 +167,7 @@ def update_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
 
     patient = process_hl7_adt_message(message)
     metadata = extract_hl7_message_metadata(segments)
+    metadata["payload_sha256"] = message_digest(message)
     demographics = _demographics(patient)
 
     with write_transaction() as conn:
@@ -149,11 +175,7 @@ def update_patient_from_hl7(message: str, actor_id: int | None = None) -> dict:
         is_new_message = record_hl7_message(conn, metadata)
 
         if not is_new_message:
-            return {
-                "status": "duplicate",
-                "mrn": patient["mrn"],
-                "message_control_id": metadata["message_control_id"],
-            }
+            return _resent(conn, metadata, patient["mrn"], actor_id)
 
         patient_id = _patient_id_for_mrn(conn, patient["mrn"])
 

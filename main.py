@@ -30,7 +30,7 @@ from sqlalchemy import exc as sa_exc
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import db_engine
-from db_errors import retryable_unavailability, sqlstate
+from db_errors import RETRY_AFTER_SECONDS, retryable_unavailability, sqlstate
 from fhir import create_operation_outcome
 from http_policy import http_policy_origins, wrap_with_http_policy
 from rate_limit import RateLimitMiddleware, rate_limiter_from_environ
@@ -373,7 +373,6 @@ async def fhir_validation_exception_handler(request: Request, exc: RequestValida
     )
 
 
-RETRY_AFTER_SECONDS = {"pool_exhausted": 5, "database_unreachable": 10}
 UNAVAILABLE_DETAIL = "Service temporarily unavailable"
 
 
