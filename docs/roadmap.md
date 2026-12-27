@@ -6,8 +6,26 @@ hypothetical reference only (`docs/deployment/reference-architecture.md`).
 
 Status key: done / not started / deferred / needs a person.
 
-**Closed on 2026-12-10:** the engineering work of Phases 7 to 9 is complete and application feature development is
-frozen. What remains is human verification, demonstration and portfolio preparation.
+**Closed on 2026-12-10:** the engineering work of Phases 7 to 9 is complete.
+
+**Feature freeze lifted on 2026-12-27** (maintainer decision) for controlled, staged MediBridge 2.0 work on healthcare
+integration. The lifting authorizes no deployment, no infrastructure change, no paid service and no real data, and it is
+not a licence for unrelated features. Existing behaviour is preserved unless a change says otherwise.
+
+## MediBridge 2.0
+
+In order; each stage starts after the one before it has been independently reviewed. Direction:
+`docs/decisions/0006-interface-identity-and-durable-processing.md`.
+
+| Stage | Item |
+|---|---|
+| 1 | Source-scoped patient identity, trusted interface configuration and reconciliation |
+| 2 | Durable message store with bounded rejection records and a defined lifecycle |
+| 3 | Authorized replay, with payload retention rules |
+| 4 | Transactional outbox, worker and a synthetic destination |
+| 5 | Ordering rule for late updates; further ADT events and an Encounter model |
+
+Not in scope: Kafka, RabbitMQ or Redis in the current stages, clinical decision support, real interfaces or data.
 
 ## Phase 7: reproducible local deployment
 
@@ -69,7 +87,7 @@ Needs a person:
 - [ ] Rehearse `docs/portfolio/demo-script.md`; record it if wanted.
 - [ ] Repository settings: decide on branch protection and required checks.
 
-Not planned while feature development is frozen (deferred items are listed above):
+Not scheduled (deferred items are listed above):
 
 - [ ] Alert notification.
 - [ ] Request identifiers in logs and responses.
