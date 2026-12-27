@@ -114,8 +114,9 @@ Check row counts, then point the stack at the copy and start it (PowerShell:
 before the API starts. Keep the old database until the restored one is verified, and remove the variable to switch
 back. Backups hold synthetic data only, are not encrypted, and `backups/` is git-ignored.
 
-**Rollback of a bad release.** Check out the previous commit and `docker compose up -d --build --wait`. Restore a
-backup taken before the upgrade if the newer release added a migration (`docs/operations/runbooks.md`, R8). Data written since that backup is lost.
+**Rollback of a bad release.** Check out the previous commit and `docker compose up -d --build --wait`. If the newer
+release added a migration that command fails and leaves the application down: follow `docs/operations/runbooks.md`, R8,
+which for `0004` rolls back the application alone and loses no data.
 
 **Abuse and cost.** Nothing is exposed beyond the loopback address, there is no registration endpoint (accounts
 are created by an operator), login is limited to 10 per minute per client address, and nothing can incur a charge.

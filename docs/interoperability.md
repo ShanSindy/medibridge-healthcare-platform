@@ -193,6 +193,7 @@ running the previous parser on it.
 | U+2028 or a vertical tab inside a field | Split the segment, so refused | Kept as part of the field |
 | Unsupported message type or MSH-2, ACK requested | JSON `400` | `AR` |
 | Database outage after authentication, ACK requested | `AE`, HTTP 500 | `AE`, HTTP 503 |
+| Recorded sender and control ID, different content | Answered as a duplicate (success) | Refused: HTTP 409, `AR` |
 
 A missing or empty field never erases a stored value: names, date of birth and MRN are required,
 and an empty PID-8 is not applied.

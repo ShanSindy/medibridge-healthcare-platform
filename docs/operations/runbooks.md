@@ -112,9 +112,41 @@ back up first. Containers use Docker's `local` log driver, which rotates logs by
 3. `docker compose up -d --build --wait`.
 4. Confirm `/api/ready` and sign in.
 
-This works only while both releases have the same schema head: there is no downgrade, and the older release's
-`migrate` step refuses a database at a revision it does not know, so the API does not start. If the newer release
-added a migration (for example `0004_hl7_message_digest`), take a backup before upgrading (R4) and restore that
-backup to roll back, before step 3 (`up` fails until then). Restoring discards everything written since the
-backup, including tracked control IDs, so a message from that period that is sent again is applied as new. In the drill, rebuilding the previous build and
+These steps work only while both releases have the same schema head. There is no downgrade, and the older release's
+`migrate` step refuses a newer revision, so a plain `up` fails at step 3. **The failed `up` also leaves the
+application unreachable**, so decide which path applies first.
+
+### Across migration `0004_hl7_message_digest`
+
+The schema change is one nullable column, and the previous release's API works with it. Only its `migrate` step
+refuses. Roll back the application and leave the database alone:
+
+```
+git checkout <previous commit>
+docker compose up -d --build --no-deps --wait api web
+```
+
+`db` must already be running. Every write made since the upgrade is kept, and no restore is needed. Until you roll
+forward again:
+
+- Do not run a plain `docker compose up` on the old checkout: it runs `migrate` and fails.
+- The previous release's behaviour is back, including what the newer one corrected (see "Compatibility with the
+  previous release" in `interoperability.md`). Pause HL7 senders if that matters.
+- A reused control ID with different content is answered as a duplicate again. Messages recorded during this time
+  have no digest, so this stays true for them after rolling forward.
+
+Roll forward with `git checkout <newer commit>` and `docker compose up -d --build --wait`. Prefer fixing forward to
+rolling back. Rehearsed on 2026-12-27 in an isolated copy of the stack with synthetic data.
+
+This applies to `0004` only. Check it again for every later migration.
+
+### Restoring a backup
+
+Restore only if the data itself is wrong. Take a backup before every upgrade that adds a migration (R4). The
+recovery point is that backup: **everything written after it is lost**, including patients, audit events and tracked
+control IDs, so a message from that period that is sent again is applied as new. Follow section 7 of
+`local-deployment.md` to restore into a new database with the previous release checked out, and check row counts and
+`alembic current` before using it.
+
+In the drill, rebuilding the previous build and
 returning took about 20 s each with a warm build cache; a first build takes longer.
