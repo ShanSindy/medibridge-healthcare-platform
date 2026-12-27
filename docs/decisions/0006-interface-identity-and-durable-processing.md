@@ -8,9 +8,12 @@ has been reviewed.
 |---|---|
 | The 2026-12-10 feature freeze is lifted for controlled, staged development | How trusted interface configuration names an assigning authority and namespace |
 | Patient identifiers are scoped to a source | Schema, constraints and migration for identity and reconciliation |
+| A sending application or facility is not assumed to be an assigning authority | The HTTP status, acknowledgment code and wording of each outcome |
 | Unscoped identifiers are not assigned a source automatically, ignored or merged | Message statuses, retention periods and payload access |
-| An ambiguous identifier stops patient creation and change until reconciled | The ordering rule for late updates |
-| PostgreSQL first: scoped identity, then a message store, then an outbox; no new broker | Outbox leases, retry schedule and dead-letter handling |
+| An ambiguous identifier stops patient creation and change, with a reconciliation-required outcome | The ordering rule for late updates |
+| Reconciliation is authorized and records previous state, actor, time and reason | Outbox leases, retry schedule and dead-letter handling |
+| Scoped identity and a message store come first; an outbox only once both are reviewed and stable | |
+| No Kafka, RabbitMQ or Redis in this phase | |
 
 ## Context
 
@@ -35,15 +38,17 @@ Accepted:
 - An identifier is a value within a namespace. Identical values in different namespaces are different
   identifiers.
 - No automatic matching or merging on name, date of birth or matching identifier text.
+- A sending application or facility is not assumed to be an assigning authority.
 - Identifiers already stored without a source stay as they are. A message whose value exists only unscoped
-  is not applied, and no second patient is created for it, until an authorized person reconciles the
-  identifier, with the previous state, actor, time and reason recorded.
+  gets a reconciliation-required outcome, never success: it is not applied, and no second patient is created
+  for it, until an authorized person reconciles the identifier, with the previous state, actor, time and
+  reason recorded.
 
 To be validated:
 
 - The namespace comes from configuration an operator controls, bound to the authenticated sender. Message
   fields (MSH-3, MSH-4, PID-3.4) are claims checked against that configuration; they do not by themselves
-  choose a namespace. A sending application or facility is not assumed to be an assigning authority.
+  choose a namespace.
 - Each namespace has its own identifier system URI, which is what FHIR `Patient.identifier.system` reports.
 
 | Alternative for unscoped identifiers | Why not |
