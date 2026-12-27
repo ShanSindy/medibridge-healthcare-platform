@@ -12,12 +12,12 @@ from auth_dependencies import get_current_user
 from db_schema import UNSCOPED_MRN_SYSTEM
 from identity_service import ReconciliationRefused
 from tests.identity_helpers import NORTH, SOUTH, account, legacy_patient, rows, two_sources
-from tests.pg_helpers import verified_connection
 
 REASON = "Matched against the north registration log (synthetic)."
 SYSTEMS = "SELECT patient_id, system FROM patient_identifiers ORDER BY id"
 HISTORY = (
-    "SELECT identifier_id, patient_id, value, previous_system, new_system, actor_user_id, reason "
+    "SELECT identifier_id, patient_id, previous_value, new_value, previous_system, new_system, "
+    "actor_user_id, reason "
     "FROM identity_reconciliations ORDER BY id"
 )
 
@@ -41,7 +41,12 @@ def client_for():
 
 
 def reconcile(client, identifier_id, **changes):
-    body = {"namespace": "north", "expected_system": UNSCOPED_MRN_SYSTEM, "reason": REASON}
+    body = {
+        "namespace": "north",
+        "expected_system": UNSCOPED_MRN_SYSTEM,
+        "value": "1001",
+        "reason": REASON,
+    }
     return client.post(f"/identity/identifiers/{identifier_id}/reconcile", json=body | changes)
 
 
@@ -58,7 +63,16 @@ def test_an_administrator_reconciles_and_the_history_says_so(
     assert response.status_code == 200
     assert rows(disposable_database, SYSTEMS) == [(patient_id, NORTH)]
     assert rows(disposable_database, HISTORY) == [
-        (identifier_id, patient_id, "1001", UNSCOPED_MRN_SYSTEM, NORTH, admin["id"], REASON)
+        (
+            identifier_id,
+            patient_id,
+            "1001",
+            "1001",
+            UNSCOPED_MRN_SYSTEM,
+            NORTH,
+            admin["id"],
+            REASON,
+        )
     ]
     assert rows(
         disposable_database,
@@ -84,7 +98,7 @@ def test_a_wrong_assignment_can_be_corrected_and_both_steps_are_kept(
 
     assert response.status_code == 200
     assert rows(disposable_database, SYSTEMS) == [(patient_id, SOUTH)]
-    assert [row[3:5] for row in rows(disposable_database, HISTORY)] == [
+    assert [row[4:6] for row in rows(disposable_database, HISTORY)] == [
         (UNSCOPED_MRN_SYSTEM, NORTH),
         (NORTH, SOUTH),
     ]
@@ -98,11 +112,6 @@ def test_a_namespace_that_already_holds_the_value_is_not_merged_into(
     second, identifier_id = legacy_patient(disposable_database, value="1001", given="Other")
     third, other_identifier = legacy_patient(disposable_database, value="2002")
     reconcile(client, identifier_id)
-    # Unscoped values are unique, so only now can another one be given the reconciled value.
-    with verified_connection(disposable_database) as conn:
-        conn.execute(
-            "UPDATE patient_identifiers SET value = '1001' WHERE id = %s", (other_identifier,)
-        )
 
     response = reconcile(client, other_identifier)
 
@@ -124,6 +133,8 @@ def test_a_namespace_that_already_holds_the_value_is_not_merged_into(
         ({"reason": "too short"}, 422),
         ({"reason": "          x"}, 422),
         ({"patient_id": 5}, 422),
+        ({"value": "   "}, 422),
+        ({"value": "a\x00b"}, 422),
         ({"namespace": "no\x00rth"}, 422),
         ({"reason": "a synthetic reason\x00"}, 422),
     ],
@@ -175,6 +186,7 @@ def test_two_people_cannot_both_move_one_identifier(admin, disposable_database):
                 identifier_id,
                 namespace=namespace,
                 expected_system=UNSCOPED_MRN_SYSTEM,
+                value="1001",
                 reason=REASON,
                 actor_id=admin["id"],
             )
@@ -187,3 +199,22 @@ def test_two_people_cannot_both_move_one_identifier(admin, disposable_database):
 
     assert outcomes == [200, 409]
     assert len(rows(disposable_database, HISTORY)) == 1
+
+
+def test_a_value_can_be_corrected_within_a_namespace_and_both_are_kept(
+    admin, client_for, disposable_database
+):
+    _patient_id, identifier_id = legacy_patient(disposable_database, value="AN99")
+    client = client_for(admin)
+    reconcile(client, identifier_id, value="AN99")
+
+    response = reconcile(client, identifier_id, expected_system=NORTH, value="1001")
+
+    assert response.status_code == 200
+    assert rows(disposable_database, "SELECT system, value FROM patient_identifiers") == [
+        (NORTH, "1001")
+    ]
+    assert [row[2:4] for row in rows(disposable_database, HISTORY)] == [
+        ("AN99", "AN99"),
+        ("AN99", "1001"),
+    ]

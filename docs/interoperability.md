@@ -120,8 +120,8 @@ the value. Send it again after reconciliation.
 |---|---|
 | `GET /identity/unscoped-identifiers?value=` | Identifiers with no namespace, with their patient ids |
 | `GET /identity/namespaces` | The declared namespaces |
-| `POST /identity/identifiers/{id}/reconcile` | `{"namespace", "expected_system", "reason"}`: move one identifier |
-| `GET /identity/reconciliations` | Previous and new system, actor, time and reason of every move |
+| `POST /identity/identifiers/{id}/reconcile` | `{"namespace", "expected_system", "value", "reason"}`: move one identifier |
+| `GET /identity/reconciliations` | Previous and new system and value, actor, time and reason of every move |
 
 It moves an identifier, never a patient, and merges nothing. `expected_system` is what the caller
 last saw, so two people cannot both move it. If the namespace already holds the value the request is
@@ -131,7 +131,10 @@ The same request corrects an earlier wrong assignment. An A08 cannot change an M
 **Before reconciling,** check the patient's audit history and the sender's records. Earlier releases
 treated one MRN from two sources as one patient, so a record may hold another source's demographics;
 moving its identifier does not separate them, and that source's next `ADT^A04` creates a new patient.
-Reconciliation moves a value as stored; it cannot correct one stored in an earlier form. Where the
+**`value` is the MRN as the source issues it today, confirmed with the source.** The stored text can
+differ: an earlier release took the first component of PID-3, whatever its type, and did not decode
+escapes. Entering the stored text when the source issues another MRN removes the protection, and the
+next `ADT^A04` then creates a second patient. Where the
 same value is held both scoped and unscoped and the request is refused, the MRN stays blocked until
 someone resolves the records by hand: there is no merge tool. The `409` also tells a sender that the
 value exists unscoped, possibly from another source.

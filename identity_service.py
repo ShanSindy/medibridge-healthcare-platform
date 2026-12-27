@@ -42,7 +42,8 @@ RECONCILIATIONS = table(
     column("id"),
     column("identifier_id"),
     column("patient_id"),
-    column("value"),
+    column("previous_value"),
+    column("new_value"),
     column("previous_system"),
     column("new_system"),
     column("actor_user_id"),
@@ -341,15 +342,26 @@ def list_reconciliations(limit: int, offset: int) -> list[dict]:
 
 
 def reconcile_identifier(
-    identifier_id: int, *, namespace: str, expected_system: str, reason: str, actor_id: int
+    identifier_id: int,
+    *,
+    namespace: str,
+    expected_system: str,
+    value: str,
+    reason: str,
+    actor_id: int,
 ) -> dict:
     """
-    Moves one identifier into a namespace and records who did it and why. The identifier
-    stays with its patient: no patient is merged or changed. `expected_system` is what the
-    caller last saw, so two people cannot both move it. The same call corrects an earlier
-    wrong assignment. If the namespace already holds the value, nothing changes: two records
-    may describe one person, which needs investigation.
+    Moves one identifier into a namespace and records who did it and why. `value` is the MRN
+    as that source issues it, which the caller asserts: it may differ from the stored text,
+    which an earlier release could have taken from another PID-3 repetition or left undecoded.
+    The identifier stays with its patient: no patient is merged or changed. `expected_system`
+    is what the caller last saw, so two people cannot both move it. The same call corrects an
+    earlier wrong assignment or value. If the namespace already holds the value, nothing
+    changes: two records may describe one person, which needs investigation.
     """
+    value = value.strip()
+    if not value or len(value) > 100 or not value.isprintable():
+        raise ReconciliationRefused("A value of 1 to 100 printable characters is required.", 422)
     reason = reason.strip()
     if not (namespace.isprintable() and expected_system.isprintable() and reason.isprintable()):
         raise ReconciliationRefused("Control characters are not accepted.", 422)
@@ -373,21 +385,22 @@ def reconcile_identifier(
             ).first()
             if current is None:
                 raise ReconciliationRefused("Identifier not found.", 404)
-            patient_id, system, value = current
+            patient_id, system, previous_value = current
             if system != expected_system:
                 raise ReconciliationRefused("The identifier was changed by someone else.", 409)
-            if system == new_system:
-                raise ReconciliationRefused("The identifier is already in that namespace.", 409)
+            if system == new_system and previous_value == value:
+                raise ReconciliationRefused("The identifier is already recorded that way.", 409)
 
             conn.execute(
                 update(PATIENT_IDENTIFIERS)
                 .where(identifiers.id == identifier_id)
-                .values(system=new_system)
+                .values(system=new_system, value=value)
             )
             record = {
                 "identifier_id": identifier_id,
                 "patient_id": patient_id,
-                "value": value,
+                "previous_value": previous_value,
+                "new_value": value,
                 "previous_system": system,
                 "new_system": new_system,
                 "actor_user_id": actor_id,

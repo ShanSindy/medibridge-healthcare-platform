@@ -307,7 +307,8 @@ def _identity_tables(metadata: MetaData) -> None:
         _id(),
         Column("identifier_id", Integer, nullable=False),
         Column("patient_id", Integer, nullable=False),
-        Column("value", String(100), nullable=False),
+        Column("previous_value", String(100), nullable=False),
+        Column("new_value", String(100), nullable=False),
         Column("previous_system", String(255), nullable=False),
         Column("new_system", String(255), nullable=False),
         Column("actor_user_id", Integer, nullable=False),
@@ -316,7 +317,8 @@ def _identity_tables(metadata: MetaData) -> None:
         PrimaryKeyConstraint("id", name="identity_reconciliations_pkey"),
         CheckConstraint("length(trim(reason)) >= 10", name="identity_reconciliations_reason"),
         CheckConstraint(
-            "previous_system <> new_system", name="identity_reconciliations_changes_system"
+            "previous_system <> new_system OR previous_value <> new_value",
+            name="identity_reconciliations_changes_identifier",
         ),
     )
 

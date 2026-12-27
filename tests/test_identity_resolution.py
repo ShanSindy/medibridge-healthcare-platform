@@ -208,6 +208,7 @@ def test_the_same_message_applies_once_the_identifier_is_reconciled(
         identifier_id,
         namespace="north",
         expected_system="https://medibridge.example.org/mrn",
+        value="1001",
         reason="Registered by the north feed (synthetic).",
         actor_id=admin["id"],
     )
@@ -298,14 +299,14 @@ def test_an_unscoped_identifier_blocks_even_beside_a_scoped_one(
 
 
 @pytest.mark.parametrize(
-    ("stored", "identifiers"),
+    ("stored", "identifiers", "issued"),
     [
-        ("AN99", "AN99^^^NORTH^AN~1001^^^NORTH^MR"),
-        ("A\\T\\B", "A\\T\\B^^^NORTH^MR"),
+        ("AN99", "AN99^^^NORTH^AN~1001^^^NORTH^MR", "1001"),
+        ("A\\T\\B", "A\\T\\B^^^NORTH^MR", "A&B"),
     ],
 )
 def test_an_identifier_stored_in_an_earlier_form_needs_reconciliation(
-    sources, send, disposable_database, stored, identifiers
+    sources, send, disposable_database, stored, identifiers, issued
 ):
     north_user, _ = sources
     legacy_patient(disposable_database, value=stored)
@@ -314,6 +315,21 @@ def test_an_identifier_stored_in_an_earlier_form_needs_reconciliation(
     response = send(north_user, body)
 
     assert response.status_code == 409
+    assert rows(disposable_database, "SELECT count(*) FROM patients") == [(1,)]
+
+    # The administrator enters the MRN as the source issues it; the resend then finds the
+    # patient under it and creates nobody.
+    identifier_id = identity_service.list_unscoped_identifiers(1, 0)[0]["identifier_id"]
+    identity_service.reconcile_identifier(
+        identifier_id,
+        namespace="north",
+        expected_system=identity_service.UNSCOPED_MRN_SYSTEM,
+        value=issued,
+        reason="Corrected from the north registration log (synthetic).",
+        actor_id=account("admin.one", "admin")["id"],
+    )
+
+    assert send(north_user, body).json()["status"] == "already_exists"
     assert rows(disposable_database, "SELECT count(*) FROM patients") == [(1,)]
 
 

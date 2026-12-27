@@ -334,13 +334,15 @@ class ReconciliationRequest(BaseModel):
 
     namespace: str = Field(min_length=1, max_length=63)
     expected_system: str = Field(min_length=1, max_length=255)
+    value: str = Field(min_length=1, max_length=100)
     reason: str = Field(min_length=10, max_length=500)
 
 
 class ReconciliationRecord(BaseModel):
     identifier_id: int
     patient_id: int
-    value: str
+    previous_value: str
+    new_value: str
     previous_system: str
     new_system: str
     actor_user_id: int

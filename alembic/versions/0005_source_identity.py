@@ -95,7 +95,8 @@ def upgrade() -> None:
         # No foreign keys to the identifier or patient: the history outlives them.
         sa.Column("identifier_id", sa.Integer(), nullable=False),
         sa.Column("patient_id", sa.Integer(), nullable=False),
-        sa.Column("value", sa.String(100), nullable=False),
+        sa.Column("previous_value", sa.String(100), nullable=False),
+        sa.Column("new_value", sa.String(100), nullable=False),
         sa.Column("previous_system", sa.String(255), nullable=False),
         sa.Column("new_system", sa.String(255), nullable=False),
         sa.Column("actor_user_id", sa.Integer(), nullable=False),
@@ -104,7 +105,8 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name="identity_reconciliations_pkey"),
         sa.CheckConstraint("length(trim(reason)) >= 10", name="identity_reconciliations_reason"),
         sa.CheckConstraint(
-            "previous_system <> new_system", name="identity_reconciliations_changes_system"
+            "previous_system <> new_system OR previous_value <> new_value",
+            name="identity_reconciliations_changes_identifier",
         ),
     )
 
