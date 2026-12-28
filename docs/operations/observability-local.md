@@ -30,8 +30,10 @@ latency (a stand-in for readiness latency, not request latency), web and proxy r
 the monitoring itself can no longer measure). One provisioned dashboard, "MediBridge availability (local)", shows
 each check's state and history, probe duration, HTTP status and firing alerts, all from the probe metrics. Without an Alertmanager they only show as firing; nothing pages.
 
-**Not available**, because they need metrics from inside the application (a new runtime dependency that has not been
-approved): request rate, error ratio, latency percentiles per route, pool usage, rate-limit refusals. Until then, use
+**Added after that run, not yet run here:** Prometheus also scrapes the API's HL7 intake counters
+([interoperability](../interoperability.md#intake-metrics)); no dashboard panel or alert uses them.
+
+**Not available**, because the application does not measure them: request rate, error ratio, latency percentiles per route, pool usage, rate-limit refusals. Until then, use
 the sanitized access log (`docker compose logs api`): each line holds the method, route template, status and
 duration, and nothing else. No summarising script exists yet.
 
