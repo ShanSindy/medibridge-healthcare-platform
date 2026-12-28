@@ -101,6 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
     purge = commands.add_parser("purge-messages", help="delete old message store records")
     purge.add_argument("--older-than-days", type=int, required=True)
     purge.add_argument("--include-unresolved", action="store_true")
+    purge.add_argument("--application", help="with --facility: only this sender; allows 0 days")
+    purge.add_argument("--facility")
     return parser
 
 
@@ -133,12 +135,14 @@ def main(argv=None) -> int:
                 allow_missing_authority=args.allow_missing_authority,
             )
         elif args.command == "purge-messages":
-            if not 1 <= args.older_than_days <= message_store.MAX_PURGE_DAYS:
-                days = message_store.MAX_PURGE_DAYS
-                print(f"refused: keep between 1 and {days} days", file=sys.stderr)
+            if (args.application is None) != (args.facility is None):
+                print("refused: give --application and --facility together", file=sys.stderr)
                 return 2
+            sender = None if args.application is None else (args.application, args.facility)
             removed = message_store.purge(
-                args.older_than_days, include_unresolved=args.include_unresolved
+                args.older_than_days,
+                include_unresolved=args.include_unresolved,
+                sender=sender,
             )
             print(f"removed {removed}")
             return 0

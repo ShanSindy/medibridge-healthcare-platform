@@ -22,6 +22,7 @@ Every message is fixed and never echoes a configured value.
 from collections import Counter
 
 import hl7_payloads
+import intake_limits
 from http_policy import ConfigurationError, environment_name
 
 MIN_SIGNING_KEY_LENGTH = 48
@@ -110,3 +111,4 @@ def validate_runtime_configuration(environ) -> None:
     """Every check that applies at application start, in one place."""
     validate_production(environ)
     hl7_payloads.validate_settings(environ)
+    intake_limits.validate_settings(environ)

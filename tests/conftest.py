@@ -26,11 +26,14 @@ ISOLATION_ATTRIBUTE = "_medibridge_database_isolation"  # set by the root confte
 @pytest.fixture(autouse=True)
 def _reset_rate_limits():
     """Each test starts with empty rate-limit windows, so requests never throttle other tests."""
+    import intake_limits
     import main
 
     main.RATE_LIMITER.reset()
+    intake_limits.RATE.reset()
     yield
     main.RATE_LIMITER.reset()
+    intake_limits.RATE.reset()
 
 
 # Modules that test how HL7 messages are read and applied, using many made-up senders. For them

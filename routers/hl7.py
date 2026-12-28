@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 
+import intake_limits
 import interface_credentials
 import message_store
 from auth_dependencies import get_current_user, require_permission
@@ -72,6 +73,26 @@ async def receive_interface_hl7_adt(
     return result
 
 
+def _try_later(status_code: int, detail: str, wait: int, raw_message: str, request: Request):
+    """A refusal the sender should retry: an application error, never an acceptance."""
+    headers = {"Retry-After": str(wait)}
+    if "application/hl7-v2" in request.headers.get("accept", "").lower():
+        try:
+            ack = generate_hl7_ack(
+                parse_hl7_message(raw_message), acknowledgment_code="AE", error_message=detail
+            )
+        except ValueError:
+            pass  # not a message that can be acknowledged
+        else:
+            return Response(
+                content=ack,
+                media_type="application/hl7-v2",
+                status_code=status_code,
+                headers=headers,
+            )
+    raise HTTPException(status_code=status_code, detail=detail, headers=headers)
+
+
 async def _receive(request: Request, actor_id: int, credential: dict | None = None):
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
 
@@ -82,6 +103,15 @@ async def _receive(request: Request, actor_id: int, credential: dict | None = No
     # Passed on only when set, so an account submission calls the service as before.
     bound = {} if credential is None else {"credential": credential}
     route = "/hl7/adt" if credential is None else "/hl7/interface/adt"
+    # Counted before anything is stored, an undecodable body included.
+    wait = intake_limits.rate_refusal(actor_id)
+    if wait:
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            text = ""
+        return _try_later(429, "Too many messages from this sender.", wait, text, request)
+
     try:
         raw_message = body.decode("utf-8")
     except UnicodeDecodeError:
@@ -114,6 +144,10 @@ async def _receive(request: Request, actor_id: int, credential: dict | None = No
 
         else:
             raise ValueError("Unsupported HL7 message type.")
+
+    except intake_limits.Backlogged as exc:
+        wait = intake_limits.BACKLOG_RETRY_SECONDS
+        return _try_later(503, str(exc), wait, raw_message, request)
 
     except ReconciliationRequired as exc:
         # Nothing was applied: the same message can be sent after reconciliation.

@@ -348,8 +348,8 @@ applied once.
 `GET /hl7/inbound/{id}` adds the control ID and up to 20 attempts. Neither returns the digest. Both are admin only.
 
 **Limits and retention.** Rejected records are capped at 1,000 per account, those refused longest
-ago removed first. The
-other statuses have no cap, so an account that keeps sending distinct messages grows the table.
+ago removed first. Unresolved ones are
+capped by the [intake limits](#intake-limits); `processed` ones grow with the messages applied.
 Nothing expires by itself; an operator removes old records with
 `python hl7_sources.py --database NAME purge-messages --older-than-days N`, which is audited. It
 removes `processed` and `rejected` records; add `--include-unresolved` for the others. It works in
@@ -395,6 +395,28 @@ remembered, and for a record made before this revision the first delivery after 
   is off are remembered; an update without one leaves no trace, so check affected patients after
   switching back on. A registration answered `already_exists` with different demographics changes neither
   the record nor its time.
+
+### Intake limits
+
+| Limit | Default | Setting | Answer |
+|---|---|---|---|
+| Messages per minute for one sending account | 120 | `HL7_MESSAGES_PER_MINUTE` | 429, `AE`, `Retry-After` |
+| Unresolved records (`received`, `quarantined`, `failed`) for one account | 5,000 | `HL7_UNRESOLVED_LIMIT` | 503, `AE`, `Retry-After: 300` |
+
+- Neither refusal stores or applies anything, and neither is an acceptance: keep the message and send
+  it again. Interfaces that share an account share its limits.
+- At the backlog limit a message already recorded can still be resent. A reused control ID or a held
+  older update never resolves by resending. An operator frees room for one sender with
+  `purge-messages --include-unresolved --older-than-days 0 --application A --facility F`, or raises the
+  limit and restarts. Purging forgets those records, including the first times that
+  [event ordering](#message-store) relies on for held messages.
+- A refused message has no record, so with ordering on a later resend with a new MSH-7 is judged by
+  that time, and with ordering off a late retry can overwrite a newer update. Resend unchanged and in
+  the original order.
+- The rate is kept in the API process: it is per process and empties on restart. The general limit
+  per client address and the 1 MiB body limit still apply. Unauthenticated requests store nothing.
+- `processed` records have no cap: purge them by age. Rejected records are capped at 1,000 per
+  account.
 
 ### Payload retention
 

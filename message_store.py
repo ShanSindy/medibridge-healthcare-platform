@@ -27,6 +27,7 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 
 import event_order
 import hl7_payloads
+import intake_limits
 from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
 from hl7_parser import (
@@ -83,6 +84,7 @@ MAX_REJECTED_PER_ACCOUNT = 1000
 PURGE_BATCH = 5000
 MAX_PURGE_DAYS = 36500
 RESOLVED_STATUSES = ("processed", "rejected")
+UNRESOLVED_STATUSES = ("received", "quarantined", "failed")
 LOGGER = logging.getLogger("medibridge.hl7")
 
 
@@ -145,11 +147,30 @@ def receive(user_id: int, raw: str | None, body: bytes) -> int:
             },
         ).returning(MESSAGES.c.id, MESSAGES.c.attempt_count)
         message_id, attempt = conn.execute(statement).one()
+        if attempt == 1:
+            _refuse_a_backlog(conn, user_id, message_id)
         # Only for a sender this account may speak for, and only the first time.
         if attempt == 1 and sender is not None and sender.is_active:
             hl7_payloads.keep(conn, message_id, user_id, body)
     hl7_payloads.expire_some()
     return message_id
+
+
+def _refuse_a_backlog(conn, user_id: int, message_id: int) -> None:
+    """Raising rolls the new record back, so a refused message stores nothing."""
+    limit = intake_limits.setting("HL7_UNRESOLVED_LIMIT")
+    unresolved = (
+        select(MESSAGES.c.id)
+        .where(
+            MESSAGES.c.user_id == user_id,
+            # Named, not excluded: the status index then skips the processed history.
+            MESSAGES.c.status.in_(UNRESOLVED_STATUSES),
+            MESSAGES.c.id != message_id,
+        )
+        .limit(limit)
+    )
+    if conn.execute(select(func.count()).select_from(unresolved.subquery())).scalar_one() >= limit:
+        raise intake_limits.Backlogged()
 
 
 def first_message_time(conn, message_id: int) -> str | None:
@@ -283,19 +304,32 @@ def get_message(message_id: int) -> dict | None:
         return dict(row) | {"attempts": [dict(item) for item in history]}
 
 
-def purge(older_than_days: int, *, include_unresolved: bool = False) -> int:
+def purge(
+    older_than_days: int,
+    *,
+    include_unresolved: bool = False,
+    sender: tuple[str, str] | None = None,
+) -> int:
     """
     Deletes processed and rejected records last received more than this many days ago, and
     with include_unresolved also those still received, quarantined or failed. Duplicate
     detection does not use them, so deleting them changes nothing about how a message is
     processed. Each batch commits with its own audit event.
+
+    `sender` (sending application and facility) limits it to one sender's records, and only then
+    may older_than_days be 0, to clear a backlog at once.
     """
-    if not 1 <= older_than_days <= MAX_PURGE_DAYS:
-        raise ValueError(f"Keep at least one day and at most {MAX_PURGE_DAYS}.")
+    least = 1 if sender is None else 0
+    if not least <= older_than_days <= MAX_PURGE_DAYS:
+        days = "at least one day" if least else "no fewer than 0 days"
+        raise ValueError(f"Keep {days} and at most {MAX_PURGE_DAYS}.")
     messages = MESSAGES.c
     old = [messages.last_received_at < datetime.now(UTC) - timedelta(days=older_than_days)]
     if not include_unresolved:
         old.append(messages.status.in_(RESOLVED_STATUSES))
+    if sender is not None:
+        old.append(messages.sending_application == sender[0])
+        old.append(messages.sending_facility == sender[1])
     batch = select(messages.id).where(*old).limit(PURGE_BATCH).with_for_update(skip_locked=True)
     total = 0
     while True:
