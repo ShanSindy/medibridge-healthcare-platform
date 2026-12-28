@@ -2,6 +2,7 @@
 
 import pytest
 
+import hl7_sources
 import intake_limits
 from http_policy import ConfigurationError
 from tests.pg_helpers import verified_connection
@@ -88,3 +89,31 @@ def test_at_the_backlog_limit_only_a_recorded_message_is_taken(
 def test_settings_outside_their_bounds_are_refused(name, value):
     with pytest.raises(ConfigurationError, match=name):
         intake_limits.validate_settings({name: value})
+
+
+def test_an_undecodable_body_counts_toward_the_rate(send, disposable_database, monkeypatch):
+    monkeypatch.setenv("HL7_MESSAGES_PER_MINUTE", "1")
+    assert send(b"\xff").status_code == 400
+
+    refused = send(b"\xff1", Accept="application/hl7-v2")
+
+    assert refused.status_code == 429
+    assert rows(disposable_database, RECORDS) == [(1,)]
+
+
+def test_one_senders_backlog_can_be_cleared_at_once(send, disposable_database, monkeypatch):
+    monkeypatch.setenv("HL7_UNRESOLVED_LIMIT", "1")
+    monkeypatch.setenv("DB_NAME", disposable_database.name)
+    _leave_one_unresolved(send, disposable_database)
+
+    def purge(*extra):
+        target = ["--database", disposable_database.name, "purge-messages"]
+        days = ["--older-than-days", "0", "--include-unresolved"]
+        return hl7_sources.main([*target, *days, *extra])
+
+    assert purge() == 2
+    assert purge("--application", "APP") == 2
+    assert purge("--application", "APP", "--facility", "SOUTH") == 0
+    assert send(held("C9")).status_code == 503
+    assert purge("--application", "APP", "--facility", "NORTH") == 0
+    assert send(held("C9")).status_code == 200

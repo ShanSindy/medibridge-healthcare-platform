@@ -53,7 +53,7 @@ Not in scope: Kafka, RabbitMQ or Redis in the current stages, clinical decision 
 | 8.6 | Two-hour soak | done once locally at a light load |
 | 8.7 | Containerized backup and restore | done |
 | 8.8 | Runbooks | done; drilled once by their author |
-| 8.9 | Request identifiers and application metrics | deferred (2026-12-10) |
+| 8.9 | Request identifiers and application metrics | deferred (2026-12-10); HL7 intake metrics added 2026-12-27 |
 
 ## Phase 9: portfolio presentation
 

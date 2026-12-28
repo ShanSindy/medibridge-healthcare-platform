@@ -85,6 +85,7 @@ MAX_REJECTED_PER_ACCOUNT = 1000
 PURGE_BATCH = 5000
 MAX_PURGE_DAYS = 36500
 RESOLVED_STATUSES = ("processed", "rejected")
+UNRESOLVED_STATUSES = ("received", "quarantined", "failed")
 LOGGER = logging.getLogger("medibridge.hl7")
 
 
@@ -164,7 +165,8 @@ def _refuse_a_backlog(conn, user_id: int, message_id: int) -> None:
         select(MESSAGES.c.id)
         .where(
             MESSAGES.c.user_id == user_id,
-            MESSAGES.c.status.not_in(RESOLVED_STATUSES),
+            # Named, not excluded: the status index then skips the processed history.
+            MESSAGES.c.status.in_(UNRESOLVED_STATUSES),
             MESSAGES.c.id != message_id,
         )
         .limit(limit)
@@ -304,19 +306,32 @@ def get_message(message_id: int) -> dict | None:
         return dict(row) | {"attempts": [dict(item) for item in history]}
 
 
-def purge(older_than_days: int, *, include_unresolved: bool = False) -> int:
+def purge(
+    older_than_days: int,
+    *,
+    include_unresolved: bool = False,
+    sender: tuple[str, str] | None = None,
+) -> int:
     """
     Deletes processed and rejected records last received more than this many days ago, and
     with include_unresolved also those still received, quarantined or failed. Duplicate
     detection does not use them, so deleting them changes nothing about how a message is
     processed. Each batch commits with its own audit event.
+
+    `sender` (sending application and facility) limits it to one sender's records, and only then
+    may older_than_days be 0, to clear a backlog at once.
     """
-    if not 1 <= older_than_days <= MAX_PURGE_DAYS:
-        raise ValueError(f"Keep at least one day and at most {MAX_PURGE_DAYS}.")
+    least = 1 if sender is None else 0
+    if not least <= older_than_days <= MAX_PURGE_DAYS:
+        days = "at least one day" if least else "no fewer than 0 days"
+        raise ValueError(f"Keep {days} and at most {MAX_PURGE_DAYS}.")
     messages = MESSAGES.c
     old = [messages.last_received_at < datetime.now(UTC) - timedelta(days=older_than_days)]
     if not include_unresolved:
         old.append(messages.status.in_(RESOLVED_STATUSES))
+    if sender is not None:
+        old.append(messages.sending_application == sender[0])
+        old.append(messages.sending_facility == sender[1])
     batch = select(messages.id).where(*old).limit(PURGE_BATCH).with_for_update(skip_locked=True)
     total = 0
     while True:

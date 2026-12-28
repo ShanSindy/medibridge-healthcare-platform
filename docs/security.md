@@ -151,6 +151,12 @@ secure.
   application, which also serves plain HTTP in development. These headers do not replace
   authentication or authorization, and CORS does not restrict non-browser clients.
 
+## Metrics route
+
+`GET /metrics` has no authentication. It answers 404 unless `METRICS_ENABLED` is set, serves only
+counts and timings with fixed labels, and is not forwarded by the web proxy. The Vite development
+proxy does forward it. Keep the API on an internal network when it is on.
+
 ## Request body limits
 
 Every request has a body limit, enforced on the bytes the application actually receives:
