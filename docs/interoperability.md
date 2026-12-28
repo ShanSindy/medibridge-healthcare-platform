@@ -396,6 +396,23 @@ remembered, and for a record made before this revision the first delivery after 
   switching back on. A registration answered `already_exists` with different demographics changes neither
   the record nor its time.
 
+### Intake metrics
+
+With `METRICS_ENABLED=1` (set by `compose.observability.yaml`), `GET /metrics` on the API serves the
+Prometheus text format. It has no authentication, so it must stay on an internal network; the web
+proxy answers 404 for `/api/metrics`.
+
+| Metric | Meaning |
+|---|---|
+| `medibridge_hl7_received_total` | Receipts committed. Not a count of successes |
+| `medibridge_hl7_outcomes_total{outcome}` | How each delivery ended: `created`, `updated`, `already_exists`, `duplicate`, `conflict`, `rate_limited`, `backlogged`, or the refusal's code |
+| `medibridge_hl7_intake_seconds` | Time from the body being read to the outcome |
+| `medibridge_hl7_credential_refused_total` | Failed interface authentication |
+| `medibridge_hl7_unresolved_records{status}` | Records `received`, `quarantined` or `failed` now; left out if the database cannot answer |
+
+Counters are per API process and start at zero with it. No label or value holds an identifier, a
+sender field, a user or message content. Retention removals are in the audit log, not here.
+
 ### Intake limits
 
 | Limit | Default | Setting | Answer |

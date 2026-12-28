@@ -89,6 +89,8 @@ include = [
     "identity_service.py",
     "hl7_payloads.py",
     "intake_limits.py",
+    "metrics.py",
+    "routers/metrics.py",
     "event_order.py",
     "interface_credentials.py",
     "message_store.py",

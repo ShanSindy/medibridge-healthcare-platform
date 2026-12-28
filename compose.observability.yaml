@@ -11,6 +11,11 @@
 # the internal backend network only, so neither can reach the internet. Prometheus has no published port.
 
 services:
+  # Counters only, scraped over the internal network; the web proxy does not forward the route.
+  api:
+    environment:
+      METRICS_ENABLED: "1"
+
   blackbox:
     image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
     command: ["--config.file=/etc/blackbox/blackbox.yml"]

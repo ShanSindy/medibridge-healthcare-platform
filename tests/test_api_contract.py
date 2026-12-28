@@ -34,6 +34,17 @@ INTERFACE = "interface"
 #  declared status code (None = default 200), tags, documented success codes)
 CONTRACT = [
     ("GET", "/", "home", "home__get", PUBLIC, None, None, (), ["200"]),
+    (
+        "GET",
+        "/metrics",
+        "metrics_text",
+        "metrics_text_metrics_get",
+        PUBLIC,
+        None,
+        None,
+        (),
+        ["200"],
+    ),
     ("GET", "/health", "health_check", "health_check_health_get", PUBLIC, None, None, (), ["200"]),
     (
         "GET",
@@ -470,6 +481,7 @@ PROBES = {
     ("GET", "/"): ("/", {}, 200),
     ("GET", "/health"): ("/health", {}, 200),
     ("GET", "/ready"): ("/ready", {}, 200),
+    ("GET", "/metrics"): ("/metrics", {}, 404),
     ("GET", "/audit-logs"): ("/audit-logs", {}, 200),
     ("GET", "/patients"): ("/patients", {}, 200),
     ("GET", "/patients/{patient_id}"): ("/patients/999999", {}, 404),
@@ -564,8 +576,8 @@ def _contract_id(entry):
 
 def test_contract_table_is_complete_and_unique():
     keys = [(m, p) for m, p, *_ in CONTRACT]
-    assert len(keys) == 40
-    assert len(set(keys)) == 40
+    assert len(keys) == 41
+    assert len(set(keys)) == 41
     assert set(keys) == set(PROBES)
 
 
@@ -577,7 +589,7 @@ def test_framework_routes_are_present_and_separate():
     routes = _effective_routes()
     framework = {(c.path, c.name) for c in routes if not isinstance(c.original_route, APIRoute)}
     assert framework == FRAMEWORK_ROUTES
-    assert len(routes) == 40 + 4
+    assert len(routes) == 41 + 4
 
 
 @pytest.mark.parametrize("entry", CONTRACT, ids=_contract_id)

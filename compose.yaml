@@ -107,6 +107,7 @@ services:
       # HL7 payload retention, for synthetic data only. Unset keeps no payload in production.
       HL7_MESSAGES_PER_MINUTE: ${HL7_MESSAGES_PER_MINUTE:-}
       HL7_UNRESOLVED_LIMIT: ${HL7_UNRESOLVED_LIMIT:-}
+      METRICS_ENABLED: ${METRICS_ENABLED:-}
       HL7_PAYLOAD_DAYS: ${HL7_PAYLOAD_DAYS:-}
       HL7_REJECTED_PAYLOAD_DAYS: ${HL7_REJECTED_PAYLOAD_DAYS:-}
       HL7_PAYLOAD_STORAGE_MB: ${HL7_PAYLOAD_STORAGE_MB:-}

@@ -47,6 +47,7 @@ from routers import (
     system,
 )
 from routers import fhir as fhir_routes
+from routers import metrics as metrics_routes
 from runtime_config import validate_runtime_configuration
 
 # Unexpected-error diagnostics. Exception text is never logged: database DETAIL and chained
@@ -430,3 +431,4 @@ app.include_router(appointments.router)
 app.include_router(auth.router)
 app.include_router(dashboard.router)
 app.include_router(identity.router)
+app.include_router(metrics_routes.router)

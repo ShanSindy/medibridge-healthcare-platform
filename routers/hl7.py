@@ -1,6 +1,7 @@
 """HL7 v2 ADT message intake (A04 registration, A08 update) with optional HL7 ACK responses."""
 
 import logging
+import time
 from datetime import datetime
 from typing import Literal
 
@@ -10,6 +11,7 @@ from fastapi.responses import Response
 import intake_limits
 import interface_credentials
 import message_store
+import metrics
 from auth_dependencies import get_current_user, require_permission
 from db_errors import RETRY_AFTER_SECONDS, retryable_unavailability
 from event_order import StaleUpdate
@@ -40,6 +42,7 @@ def interface_principal(request: Request) -> dict:
     """The interface proven by its own credential. User tokens are not accepted here."""
     principal = interface_credentials.authenticate(request.headers.get("authorization"))
     if principal is None:
+        metrics.credential_refused()
         raise HTTPException(
             status_code=401,
             detail="Invalid or missing authentication credentials",
@@ -100,6 +103,11 @@ async def _receive(request: Request, actor_id: int, credential: dict | None = No
         raise HTTPException(status_code=415, detail="Content-Type must be text/plain.")
 
     body = await request.body()
+    started = time.perf_counter()
+
+    def counted(name: str) -> None:
+        metrics.outcome(name, time.perf_counter() - started)
+
     # Passed on only when set, so an account submission calls the service as before.
     bound = {} if credential is None else {"credential": credential}
     route = "/hl7/adt" if credential is None else "/hl7/interface/adt"
@@ -108,17 +116,20 @@ async def _receive(request: Request, actor_id: int, credential: dict | None = No
     except UnicodeDecodeError:
         # Replacing undecodable bytes would silently alter names and identifiers.
         message_store.record_outcome(None, actor_id, None, body, "rejected", "invalid_encoding")
+        counted("invalid_encoding")
         raise HTTPException(status_code=400, detail="HL7 message must be valid UTF-8.") from None
 
     inbound_id = None
 
     def failed(status: str, error_code: str) -> None:
         message_store.record_outcome(inbound_id, actor_id, raw_message, body, status, error_code)
+        counted(error_code)
 
     wants_hl7_ack = "application/hl7-v2" in request.headers.get("accept", "").lower()
 
     wait = intake_limits.rate_refusal(actor_id)
     if wait:
+        counted("rate_limited")
         return _try_later(429, "Too many messages from this sender.", wait, raw_message, request)
 
     try:
@@ -141,6 +152,7 @@ async def _receive(request: Request, actor_id: int, credential: dict | None = No
             raise ValueError("Unsupported HL7 message type.")
 
     except intake_limits.Backlogged as exc:
+        counted("backlogged")
         wait = intake_limits.BACKLOG_RETRY_SECONDS
         return _try_later(503, str(exc), wait, raw_message, request)
 
@@ -187,7 +199,9 @@ async def _receive(request: Request, actor_id: int, credential: dict | None = No
     except Exception as exc:
         unavailable = retryable_unavailability(exc) is not None
         # If the receipt itself could not be stored, a second try would only wait again.
-        if not (unavailable and inbound_id is None):
+        if unavailable and inbound_id is None:
+            counted("database_unavailable")
+        else:
             failed("failed", "database_unavailable" if unavailable else "processing_error")
         if wants_hl7_ack and "segments" in locals():
             status_code, headers = 500, None
@@ -211,6 +225,7 @@ async def _receive(request: Request, actor_id: int, credential: dict | None = No
 
         raise
 
+    counted(result["status"])
     if result["status"] == "conflict":
         if wants_hl7_ack:
             ack = generate_hl7_ack(
