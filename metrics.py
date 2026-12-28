@@ -81,7 +81,7 @@ def _unresolved() -> dict | None:
     """Records waiting on a retry or a person, or None if the database cannot say."""
     try:
         with read_only_connection() as conn:
-            # A hung database must cost the scrape its gauge, not its counters.
+            # A slow or locked table costs the scrape its gauge, not its counters.
             conn.execute(select(func.set_config("statement_timeout", "2s", True)))
             found = dict(
                 conn.execute(

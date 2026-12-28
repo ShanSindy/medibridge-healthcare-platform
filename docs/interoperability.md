@@ -425,7 +425,7 @@ sender field, a user or message content. Retention removals are in the audit log
 - At the backlog limit a message already recorded can still be resent. A reused control ID or a held
   older update never resolves by resending. An operator frees room for one sender with
   `purge-messages --include-unresolved --older-than-days 0 --application A --facility F`, or raises the
-  limit and restarts. Purging forgets those records, including the first times that
+  limit and restarts. Interfaces sharing the account are purged one at a time. Purging forgets those records, including the first times that
   [event ordering](#message-store) relies on for held messages.
 - A refused message has no record, so with ordering on a later resend with a new MSH-7 is judged by
   that time, and with ordering off a late retry can overwrite a newer update. Resend unchanged and in
