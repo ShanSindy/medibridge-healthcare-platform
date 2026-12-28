@@ -7,6 +7,7 @@ import pytest
 import event_order
 import hl7_sources
 from identity_service import ConfigurationRefused
+from tests.pg_helpers import verified_connection
 from tests.test_interface_credentials import (  # noqa: F401
     client,
     rows,
@@ -164,3 +165,22 @@ def test_a_registration_without_a_usable_time_is_held(send, disposable_database)
 
     assert send(adt("C1", "Avery", "20260301120000", kind="ADT^A04")).status_code == 409
     assert rows(disposable_database, NAMES) == []
+
+
+def test_a_repeated_registration_counts_while_ordering_is_off(ordered, disposable_database):
+    event_order.require_order("APP", "NORTH", False)
+    ordered(adt("C2", "Avery", "20260301130000+0000", kind="ADT^A04"))
+    event_order.require_order("APP", "NORTH", True)
+
+    assert ordered(adt("C3", "Stale", "20260301123000+0000")).status_code == 409
+
+
+def test_a_record_without_a_first_time_takes_the_next_one(ordered, disposable_database):
+    stale = "20260301110000+0000"
+    assert ordered(adt("C2", "Old", stale)).status_code == 409
+    with verified_connection(disposable_database) as conn:
+        conn.execute("UPDATE hl7_inbound_messages SET first_message_time = NULL")
+
+    assert ordered(adt("C2", "Old", stale)).status_code == 409
+    assert ordered(adt("C2", "Old", "20260301130000+0000")).status_code == 409
+    assert rows(disposable_database, NAMES) == [("Avery",)]

@@ -72,8 +72,7 @@ def register_patient_from_hl7(
 
         sent = _sent(conn, segments, inbound_id)
         lookup = (conn, source.system, patient["mrn"], earlier)
-        if source.ordered_updates:
-            _confirm_time(conn, source, lookup, _demographics(patient), sent)
+        _confirm_time(conn, source, lookup, _demographics(patient), sent)
         existing_id = patient_id_for_mrn(*lookup)
 
         if existing_id is not None:
@@ -103,7 +102,9 @@ def register_patient_from_hl7(
             # MediBridge): this statement takes a new snapshot that includes the
             # committed winner. Under REPEATABLE READ or SERIALIZABLE the winner may
             # be invisible here, and the violation is then re-raised below.
-            existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"], earlier)
+            # The winner may carry an earlier time than this message.
+            _confirm_time(conn, source, lookup, _demographics(patient), sent)
+            existing_id = patient_id_for_mrn(*lookup)
             if existing_id is None:
                 raise
             _settle(conn, inbound_id, "processed", "already_exists")

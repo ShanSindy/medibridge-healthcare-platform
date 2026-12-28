@@ -138,6 +138,10 @@ def receive(user_id: int, raw: str | None, body: bytes) -> int:
                 "attempt_count": MESSAGES.c.attempt_count + 1,
                 "last_received_at": func.current_timestamp(),
                 "interface_id": statement.excluded.interface_id,
+                # The first time seen stays; a record from before it was kept takes this one.
+                "first_message_time": func.coalesce(
+                    MESSAGES.c.first_message_time, statement.excluded.first_message_time
+                ),
             },
         ).returning(MESSAGES.c.id, MESSAGES.c.attempt_count)
         message_id, attempt = conn.execute(statement).one()

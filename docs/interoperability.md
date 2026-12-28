@@ -372,8 +372,10 @@ of its changes, an operator switches on ordering:
 patient. It is also held when MSH-7 is missing, lacks seconds or an offset, or is more than 10
 minutes ahead of the server, and so is an `ADT^A04` that would create a patient with such an MSH-7.
 The MSH-7 judged is the one the message carried when first received, so resending it rebuilt with a
-new time changes nothing. That memory is its message record: `purge-messages --include-unresolved`
-forgets it.
+new time changes nothing. That memory is its message record, so it is forgotten when the record goes:
+`purge-messages` (rejected records; with `--include-unresolved` held ones too) and the cap on rejected
+records per account. A delivery that got no record (failed authentication, database down) is not
+remembered, and for a record made before this revision the first delivery after it is the one kept.
 
 - **A retransmission** has the same control ID and content, so it is answered as a duplicate before
   any time is compared. **A correction** is a new message with a new control ID and a later MSH-7.
@@ -387,9 +389,11 @@ forgets it.
   that fills it. Deleting a patient forgets its times.
 - **Not covered:** two interfaces sharing a namespace are not compared, so either can overwrite the
   other; edits made through the API are not ordered; a sender that stamps a new MSH-7 and control ID
-  on an old change looks new; and nothing is known about messages applied before this revision or by a
-  previous release, so check affected patients after a rollback. Times applied while ordering is off
-  are remembered. A registration answered `already_exists` with different demographics changes neither
+  on an old change looks new, and so does a held control ID resent with a new time and any other
+  difference in content; and nothing is known about messages applied before this revision or by a
+  previous release, so check affected patients after a rollback. Usable times applied while ordering
+  is off are remembered; an update without one leaves no trace, so check affected patients after
+  switching back on. A registration answered `already_exists` with different demographics changes neither
   the record nor its time.
 
 ### Payload retention
