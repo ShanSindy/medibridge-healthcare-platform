@@ -56,6 +56,7 @@ checked before the request body is validated.
 | PATCH | `/appointments/{appointment_id}/cancel` | `appointments:write` | 200 |
 | POST | `/hl7/adt` | `patients:write` (admin, clinician) | 200 |
 | POST | `/hl7/interface/adt` | interface credential only, no user token | 200 |
+| GET | `/metrics` | none; 404 unless `METRICS_ENABLED`, not forwarded by the web proxy | 200 |
 | GET | `/hl7/messages` | `integration:read` (admin) | 200 |
 | GET | `/identity/namespaces` | `identity:manage` (admin) | 200 |
 | GET | `/identity/unscoped-identifiers` | `identity:manage` (admin) | 200 |

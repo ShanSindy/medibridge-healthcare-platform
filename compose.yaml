@@ -104,9 +104,11 @@ services:
       DB_TCP_USER_TIMEOUT_SECONDS: "15"
       # Only the web proxy (fixed address below) may supply the client address.
       TRUSTED_PROXY_IPS: 172.28.0.10
-      # HL7 payload retention, for synthetic data only. Unset keeps no payload in production.
+      # HL7 intake limits for each sending account, and the internal metrics route.
       HL7_MESSAGES_PER_MINUTE: ${HL7_MESSAGES_PER_MINUTE:-}
       HL7_UNRESOLVED_LIMIT: ${HL7_UNRESOLVED_LIMIT:-}
+      METRICS_ENABLED: ${METRICS_ENABLED:-}
+      # HL7 payload retention, for synthetic data only. Unset keeps no payload in production.
       HL7_PAYLOAD_DAYS: ${HL7_PAYLOAD_DAYS:-}
       HL7_REJECTED_PAYLOAD_DAYS: ${HL7_REJECTED_PAYLOAD_DAYS:-}
       HL7_PAYLOAD_STORAGE_MB: ${HL7_PAYLOAD_STORAGE_MB:-}

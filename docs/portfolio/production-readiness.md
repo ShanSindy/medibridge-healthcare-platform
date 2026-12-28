@@ -23,7 +23,7 @@ States: **verified locally** (run on one development machine, 2026-12-09), **CI*
 | Read, write and login latency; paging to 10,000 rows | verified locally | load results in the same document | Same-host generator, limits raised for the run; not a capacity figure |
 | Two-hour soak without growth in memory, connections or latency | verified locally (one run) | [load-and-fault-testing.md](../operations/load-and-fault-testing.md) | 3 requests per second, one machine; says nothing about days of uptime |
 | Backup and restore in containers, including running the application on the copy | verified locally | [local-deployment.md](../deployment/local-deployment.md) section 7 | Small synthetic database; manual, unencrypted, no schedule, no off-host copy |
-| Monitoring: probes, alert rules, dashboard | verified locally | [observability-local.md](../operations/observability-local.md) | Probe-based only; no application metrics; **no notification is sent** |
+| Monitoring: probes, alert rules, dashboard | verified locally | [observability-local.md](../operations/observability-local.md) | Probes, plus HL7 intake counters that no dashboard or alert uses yet; **no notification is sent** |
 | Runbooks | verified locally (one drill) | [runbooks.md](../operations/runbooks.md) | Drilled by their author only |
 | Dependency vulnerability scanning | CI | pip-audit and npm audit on every pull request | Known-vulnerability databases only; **container images are not scanned** |
 | Security posture | self-assessment | [security-assessment.md](security-assessment.md) | No penetration test or independent review |

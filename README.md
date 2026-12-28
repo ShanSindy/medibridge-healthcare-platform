@@ -263,7 +263,7 @@ fictional dataset using `seed_synthetic_dataset.py` ([docs/synthetic-data.md](do
 | 5. Security and audit foundations | Broader audit coverage; login rate limiting and other authentication hardening |
 | 6. Frontend and clinical dashboard | Connect appointments and the integration and audit screens |
 | 7. Local deployment | Zero-cost Docker Compose stack with least-privilege roles, file secrets, pinned images, backup and restore: built and verified locally. No cloud deployment (strict zero-cost budget; the AWS design is a hypothetical reference) |
-| 8. Observability and reliability | Probe-based monitoring, load and fault-injection runs, a soak and runbook drills done locally; no application metrics (needs an approved dependency) and no alert notification |
+| 8. Observability and reliability | Probe-based monitoring, load and fault-injection runs, a soak and runbook drills done locally; application metrics for HL7 intake only, and no alert notification |
 | 9. Portfolio presentation | Demonstration environment and script, browser and automated accessibility checks, self-assessments and diagrams; screen-reader and other human checks not done |
 
 The detailed, current roadmap is [docs/roadmap.md](docs/roadmap.md).

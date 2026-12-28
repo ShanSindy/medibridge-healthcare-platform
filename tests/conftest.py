@@ -28,9 +28,11 @@ def _reset_rate_limits():
     """Each test starts with empty rate-limit windows, so requests never throttle other tests."""
     import intake_limits
     import main
+    import metrics
 
     main.RATE_LIMITER.reset()
     intake_limits.RATE.reset()
+    metrics.reset()
     yield
     main.RATE_LIMITER.reset()
     intake_limits.RATE.reset()

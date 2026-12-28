@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 import event_order
 import hl7_payloads
 import intake_limits
+import metrics
 from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
 from hl7_parser import (
@@ -152,6 +153,7 @@ def receive(user_id: int, raw: str | None, body: bytes) -> int:
         # Only for a sender this account may speak for, and only the first time.
         if attempt == 1 and sender is not None and sender.is_active:
             hl7_payloads.keep(conn, message_id, user_id, body)
+    metrics.received()
     hl7_payloads.expire_some()
     return message_id
 
