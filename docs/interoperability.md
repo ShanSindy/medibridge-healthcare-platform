@@ -697,8 +697,8 @@ The test creates and drops its own disposable database. It does not connect to a
 
 **What it does not demonstrate**
 
-- Rejected messages are never reported as processed; only their metadata is kept (see
-  [Message store](#message-store)). No rejection metrics exist.
+- Rejected messages are never reported as processed. The demonstration does not cover the
+  [message store](#message-store), payload retention, event ordering, intake limits or metrics.
 - HL7 tracking records processed messages only.
 - Only version 2.5 is accepted, and the message types are ADT A04 and A08 only.
 - The sender application and facility, which are externally supplied and may be sensitive, appear in
