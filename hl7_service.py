@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from sqlalchemy import exc as sa_exc
 from sqlalchemy import insert, select, update
 
+import event_order
 import interface_credentials
 import message_store
 from audit import log_audit_event
@@ -69,13 +70,19 @@ def register_patient_from_hl7(
         if not is_new_message:
             return _resent(conn, metadata, patient["mrn"], actor_id, inbound_id)
 
-        existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"], earlier)
+        sent = _sent(conn, segments, inbound_id)
+        lookup = (conn, source.system, patient["mrn"], earlier)
+        _confirm_time(conn, source, lookup, _demographics(patient), sent)
+        existing_id = patient_id_for_mrn(*lookup)
 
         if existing_id is not None:
             _settle(conn, inbound_id, "processed", "already_exists")
             return _already_exists(existing_id, patient["mrn"])
 
         require_legacy_review(conn, source)
+        # A record with no time would let an older update of any age apply to it.
+        if source.ordered_updates and sent is None:
+            raise event_order.StaleUpdate()
 
         try:
             # Savepoint: if a concurrent registration commits the same MRN first,
@@ -83,6 +90,8 @@ def register_patient_from_hl7(
             # tracking row and the surrounding transaction stay usable.
             with conn.begin_nested():
                 patient_id = _insert_patient_with_mrn(conn, patient, source.system)
+                if sent is not None:
+                    event_order.record(conn, source.interface_id, patient_id, sent)
         except sa_exc.IntegrityError as exc:
             if (
                 sqlstate(exc) != UNIQUE_VIOLATION
@@ -93,7 +102,9 @@ def register_patient_from_hl7(
             # MediBridge): this statement takes a new snapshot that includes the
             # committed winner. Under REPEATABLE READ or SERIALIZABLE the winner may
             # be invisible here, and the violation is then re-raised below.
-            existing_id = patient_id_for_mrn(conn, source.system, patient["mrn"], earlier)
+            # The winner may carry an earlier time than this message.
+            _confirm_time(conn, source, lookup, _demographics(patient), sent)
+            existing_id = patient_id_for_mrn(*lookup)
             if existing_id is None:
                 raise
             _settle(conn, inbound_id, "processed", "already_exists")
@@ -111,6 +122,31 @@ def register_patient_from_hl7(
         _settle(conn, inbound_id, "processed")
 
     return {"status": "created", "patient_id": patient_id, "mrn": patient["mrn"]}
+
+
+def _sent(conn, segments: dict, inbound_id: int | None):
+    """The time to order this message by: the one it carried when first received."""
+    first = None
+    if inbound_id is not None:
+        first = message_store.first_message_time(conn, inbound_id)
+    return event_order.message_time(segments["MSH"][0][6] if first is None else first)
+
+
+def _confirm_time(conn, source, lookup: tuple, demographics: dict, sent) -> None:
+    """
+    A registration repeating what the record already holds moves its time forward. The patient
+    is locked before the identifier, as for an update.
+    """
+    patient_id = patient_id_for_mrn(*lookup, lock=False)
+    if patient_id is None or sent is None:
+        return
+    current = (
+        conn.execute(select(PATIENTS).where(PATIENTS.c.id == patient_id).with_for_update())
+        .mappings()
+        .first()
+    )
+    if current is not None and _same_demographics(current, demographics):
+        event_order.record(conn, source.interface_id, patient_id, sent)
 
 
 def _source(conn, metadata, authority, actor_id, credential: dict | None):
@@ -134,6 +170,16 @@ def _refusals_audited(metadata: dict, actor_id: int | None):
         log_audit_event(
             action="hl7.source_refused",
             resource_type="hl7_message",
+            outcome="failure",
+            user_id=actor_id,
+            details=details,
+        )
+        raise
+    except event_order.StaleUpdate as exc:
+        log_audit_event(
+            action="hl7.update_held",
+            resource_type="patient",
+            resource_id=None if exc.patient_id is None else str(exc.patient_id),
             outcome="failure",
             user_id=actor_id,
             details=details,
@@ -269,7 +315,13 @@ def update_patient_from_hl7(
             require_legacy_review(conn, source)
             raise UnknownPatient("Cannot update patient: MRN not found.")
 
-        if not _same_demographics(current, demographics):
+        changes = not _same_demographics(current, demographics)
+        sent = _sent(conn, segments, inbound_id)
+        if source.ordered_updates:
+            event_order.check_update(conn, source.interface_id, patient_id, sent, changes)
+        elif sent is not None:
+            event_order.record(conn, source.interface_id, patient_id, sent)
+        if changes:
             conn.execute(update(PATIENTS).where(PATIENTS.c.id == patient_id).values(demographics))
             log_audit_event(
                 action="patient.update",

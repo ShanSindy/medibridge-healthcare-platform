@@ -211,3 +211,9 @@ and nothing expires the stored ones while it runs. If they should not outlive th
 `docker compose run --rm api python hl7_sources.py --database medibridge purge-payloads --all --reason "rollback"`.
 Backups taken after the upgrade, including the one taken for the rollback, can contain payloads.
 Not rehearsed in the Compose stack.
+
+### Across migration `0009_hl7_event_order`
+
+The change adds an off-by-default column and an empty table. The previous release runs on the new
+schema and applies updates in arrival order, **including for interfaces with ordering on**: hold
+those senders' intake while it runs. Not rehearsed in the Compose stack.

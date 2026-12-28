@@ -21,6 +21,7 @@ import sys
 
 from dotenv import load_dotenv
 
+import event_order
 import hl7_payloads
 import identity_service
 import interface_credentials
@@ -86,6 +87,14 @@ def build_parser() -> argparse.ArgumentParser:
         payload.add_argument("--reason", required=True, help="audited; no patient data")
         if name == "show-payload":
             payload.add_argument("--raw", action="store_true", help="the exact bytes")
+    for name, text in (
+        ("require-event-order", "hold this sender's older ADT^A08 instead of applying it"),
+        ("ignore-event-order", "apply this sender's updates in arrival order"),
+        ("reset-event-order", "forget the message times seen from this sender"),
+    ):
+        order = commands.add_parser(name, help=text)
+        order.add_argument("--application", required=True)
+        order.add_argument("--facility", required=True)
     expired = commands.add_parser("purge-payloads", help="delete every expired payload now")
     expired.add_argument("--all", action="store_true", help="delete every payload, expired or not")
     expired.add_argument("--reason", required=True, help="audited; no patient data")
@@ -132,6 +141,13 @@ def main(argv=None) -> int:
                 args.older_than_days, include_unresolved=args.include_unresolved
             )
             print(f"removed {removed}")
+            return 0
+        elif args.command in ("require-event-order", "ignore-event-order"):
+            event_order.require_order(
+                args.application, args.facility, args.command == "require-event-order"
+            )
+        elif args.command == "reset-event-order":
+            print(f"removed {event_order.reset(args.application, args.facility)}")
             return 0
         elif args.command == "show-payload":
             body = hl7_payloads.read_payload(args.message_id, args.reason)

@@ -519,7 +519,7 @@ exclusive). Naive, malformed, equal or inverted bounds and out-of-range values r
 
 Successful REST patient, provider and appointment writes, and successful HL7 patient
 registrations and updates, write audit events, as does a reused HL7 control ID with different
-content (`hl7.control_id_conflict`). Other failed, duplicate and no-op requests write none, and logins and reads are not audited. See
+content (`hl7.control_id_conflict`), as do identity refusals and held updates (`hl7.update_held`). Other failed, duplicate and no-op requests write none, and logins and reads are not audited. See
 [security.md](security.md#known-limitations).
 
 ### HL7 messages
