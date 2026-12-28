@@ -103,6 +103,15 @@ async def _receive(request: Request, actor_id: int, credential: dict | None = No
     # Passed on only when set, so an account submission calls the service as before.
     bound = {} if credential is None else {"credential": credential}
     route = "/hl7/adt" if credential is None else "/hl7/interface/adt"
+    # Counted before anything is stored, an undecodable body included.
+    wait = intake_limits.rate_refusal(actor_id)
+    if wait:
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            text = ""
+        return _try_later(429, "Too many messages from this sender.", wait, text, request)
+
     try:
         raw_message = body.decode("utf-8")
     except UnicodeDecodeError:
@@ -116,10 +125,6 @@ async def _receive(request: Request, actor_id: int, credential: dict | None = No
         message_store.record_outcome(inbound_id, actor_id, raw_message, body, status, error_code)
 
     wants_hl7_ack = "application/hl7-v2" in request.headers.get("accept", "").lower()
-
-    wait = intake_limits.rate_refusal(actor_id)
-    if wait:
-        return _try_later(429, "Too many messages from this sender.", wait, raw_message, request)
 
     try:
         segments = parse_hl7_message(raw_message)

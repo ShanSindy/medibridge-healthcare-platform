@@ -405,8 +405,14 @@ remembered, and for a record made before this revision the first delivery after 
 
 - Neither refusal stores or applies anything, and neither is an acceptance: keep the message and send
   it again. Interfaces that share an account share its limits.
-- At the backlog limit a message already recorded can still be resent. An operator frees room with
-  `purge-messages --include-unresolved`, which also forgets those records.
+- At the backlog limit a message already recorded can still be resent. A reused control ID or a held
+  older update never resolves by resending. An operator frees room for one sender with
+  `purge-messages --include-unresolved --older-than-days 0 --application A --facility F`, or raises the
+  limit and restarts. Purging forgets those records, including the first times that
+  [event ordering](#message-store) relies on for held messages.
+- A refused message has no record, so with ordering on a later resend with a new MSH-7 is judged by
+  that time, and with ordering off a late retry can overwrite a newer update. Resend unchanged and in
+  the original order.
 - The rate is kept in the API process: it is per process and empties on restart. The general limit
   per client address and the 1 MiB body limit still apply. Unauthenticated requests store nothing.
 - `processed` records have no cap: purge them by age. Rejected records are capped at 1,000 per
