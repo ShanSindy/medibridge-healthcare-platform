@@ -88,6 +88,7 @@ include = [
     "hl7_sources.py",
     "identity_service.py",
     "hl7_payloads.py",
+    "intake_limits.py",
     "event_order.py",
     "interface_credentials.py",
     "message_store.py",

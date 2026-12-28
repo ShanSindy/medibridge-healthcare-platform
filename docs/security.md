@@ -247,8 +247,8 @@ engineering documentation, not a compliance statement.
   deliveries, including refused ones; not the message. Sender fields and control ID are whatever the
   sender put there, so they can contain anything it chose. The digest has the same guessing risk as
   above. Admins read it (`integration:read`); reads are not audited. Removal is the audited
-  `purge-messages` operator command; rejected records are capped per account, other statuses are not,
-  and there is no per-account or HL7-specific rate limit, only the general per-address one.
+  `purge-messages` operator command; rejected and unresolved records are capped per account,
+  processed ones are not. Intake is also rate limited per account.
 - **HL7 payloads** (`hl7_inbound_payloads`): whole messages, so demographics, when
   [retention](interoperability.md#payload-retention) is on. Not encrypted by the application and not
   logged. The application database role can read them without leaving an audit event, as can a

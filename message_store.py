@@ -27,6 +27,7 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 
 import event_order
 import hl7_payloads
+import intake_limits
 from audit import log_audit_event
 from db_engine import read_only_connection, write_transaction
 from hl7_parser import (
@@ -145,11 +146,29 @@ def receive(user_id: int, raw: str | None, body: bytes) -> int:
             },
         ).returning(MESSAGES.c.id, MESSAGES.c.attempt_count)
         message_id, attempt = conn.execute(statement).one()
+        if attempt == 1:
+            _refuse_a_backlog(conn, user_id, message_id)
         # Only for a sender this account may speak for, and only the first time.
         if attempt == 1 and sender is not None and sender.is_active:
             hl7_payloads.keep(conn, message_id, user_id, body)
     hl7_payloads.expire_some()
     return message_id
+
+
+def _refuse_a_backlog(conn, user_id: int, message_id: int) -> None:
+    """Raising rolls the new record back, so a refused message stores nothing."""
+    limit = intake_limits.setting("HL7_UNRESOLVED_LIMIT")
+    unresolved = (
+        select(MESSAGES.c.id)
+        .where(
+            MESSAGES.c.user_id == user_id,
+            MESSAGES.c.status.not_in(RESOLVED_STATUSES),
+            MESSAGES.c.id != message_id,
+        )
+        .limit(limit)
+    )
+    if conn.execute(select(func.count()).select_from(unresolved.subquery())).scalar_one() >= limit:
+        raise intake_limits.Backlogged()
 
 
 def first_message_time(conn, message_id: int) -> str | None:

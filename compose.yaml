@@ -105,6 +105,8 @@ services:
       # Only the web proxy (fixed address below) may supply the client address.
       TRUSTED_PROXY_IPS: 172.28.0.10
       # HL7 payload retention, for synthetic data only. Unset keeps no payload in production.
+      HL7_MESSAGES_PER_MINUTE: ${HL7_MESSAGES_PER_MINUTE:-}
+      HL7_UNRESOLVED_LIMIT: ${HL7_UNRESOLVED_LIMIT:-}
       HL7_PAYLOAD_DAYS: ${HL7_PAYLOAD_DAYS:-}
       HL7_REJECTED_PAYLOAD_DAYS: ${HL7_REJECTED_PAYLOAD_DAYS:-}
       HL7_PAYLOAD_STORAGE_MB: ${HL7_PAYLOAD_STORAGE_MB:-}
