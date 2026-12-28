@@ -62,7 +62,7 @@ def test_receipt_and_outcome_are_counted_apart(send, scrape):
 def test_a_refused_credential_and_a_rate_limit_are_counted(
     send,
     scrape,
-    client,
+    client,  # noqa: F811
     monkeypatch,
 ):
     client.post("/hl7/interface/adt", content=message())
